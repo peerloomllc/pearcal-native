@@ -24,6 +24,7 @@ import { calendarListLine, calendarsLine, personalLine } from '../ui-shared/lib/
 import { linksInText, pearLinkLabel, parsePearLink, eventLink, findLinkedEvent, openPearLink, MISSING_EVENT_MESSAGE } from '../ui-shared/lib/pearLinks.js'
 import { eventAddedByName } from '../ui-shared/lib/addedBy.js'
 import { FONT, colors, injectGlobalStyles, setTheme as applyTheme } from './theme.js'
+import { NoServersPicture } from './OnboardingPicture.jsx'
 import {
   parseIcs, icsCalendarName, generateIcs, icsFileGroups, routeIcsImport,
   MAX_COLOR_SEGMENTS,
@@ -3997,10 +3998,10 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
 
     // Slide 1 — How P2P works
     <div key={1} style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:20, flex:1, justifyContent:'center' }}>
-      <ShareNetwork size={48} weight="thin" color="var(--color-accent)" />
+      <NoServersPicture />
       <div style={{ fontSize:22, fontWeight:400, color: colors.text.primary, textAlign:'center' }}>No servers. No accounts.</div>
       <div style={{ fontSize:14, color:colors.text.muted, textAlign:'center', lineHeight:'1.6', maxWidth:290 }}>
-        PearCal syncs directly between devices using peer-to-peer technology. Your calendar data never touches a server — it lives only on the devices you share it with.
+        PearCal syncs directly between devices. Your calendar never goes to a server: it lives only on the devices you share it with.
       </div>
       <div style={{ fontSize:13, color:colors.text.muted, textAlign:'center', maxWidth:290 }}>
         Share invite links or QR codes to connect with group members.
