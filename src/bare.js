@@ -52,6 +52,7 @@ const { createStoreFlusher } = require('./lib/storeFlush.js')
 const { RELAY_PUBLIC_KEY, RELAY_PUBLIC_KEY_Z, relayThroughFor, relayingDht, lastDirectFailure, relayDialCount, resetRelayStats } = require('./lib/relay.js')
 const { shouldBounceSwarm } = require('./lib/swarmBounce.js')
 const { createLookAgain, baseHasPeer } = require('./lib/lookAgain.js')
+const { createGroupTopics } = require('./lib/groupTopics.js')
 const { resetPlan } = require('./lib/resetPlan.js')
 const { classifySyncHealth, shouldStampSync } = require('./lib/syncHealth.js')
 const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
@@ -4184,6 +4185,8 @@ async function _joinGroupImpl (group) {
   const topicKey = group.groupKey
   const topic = groupSwarmTopic(topicKey, group.encryptionKey)
   swarm.join(topic, { server: true, client: true })
+  // Remembered so leaveGroup can leave it after the group record is gone.
+  groupTopics.joined(group.id, topic)
   // The join's single lookup often runs before the inviter's announce has
   // landed, and the next one is 10 minutes away. Look again a few times until
   // a peer connects (src/lib/lookAgain.js).
@@ -4227,6 +4230,12 @@ const groupLookAgain = createLookAgain({
   onLookup: (groupId, n) => console.log('[join] looking again for peers:', groupId, 'n=' + n),
 })
 
+// The topic each group joined (src/lib/groupTopics.js).
+const groupTopics = createGroupTopics({
+  getSwarm: () => swarm,
+  log: (m) => console.warn('[leave]', m),
+})
+
 function hasInviterPlaceholder (group) {
   return (group?.members ?? []).some(m => m?.name === 'Inviter')
 }
@@ -4257,6 +4266,17 @@ function armJoinWatchdog (groupId) {
 
 async function leaveGroup (groupId) {
   groupLookAgain.stop(groupId)
+  // Stop announcing and looking up the group's topic. Most callers have
+  // already deleted the group record, so the topic recorded at join is used;
+  // the record is the fallback for a group whose base never opened. A member
+  // leaving with a notice still to deliver keeps looking it up as client only,
+  // as startup does, until the notice reaches a peer.
+  try {
+    const rec = groupTopics.topicOf(groupId) ? null : (await db.get(NS.groups + groupId).catch(() => null))?.value
+    const fallback = rec?.groupKey ? groupSwarmTopic(rec.groupKey, rec.encryptionKey) : null
+    const keepLookingUp = [...pendingMemberLeaves].some((k) => { try { return JSON.parse(k).groupId === groupId } catch { return false } })
+    await groupTopics.leave(groupId, { fallback, keepLookingUp })
+  } catch (e) { console.warn('[leave] swarm leave:', groupId, e?.message) }
   const pendingWatchdog = _joinWatchdogs.get(groupId)
   if (pendingWatchdog) {
     clearTimeout(pendingWatchdog)
@@ -6315,6 +6335,8 @@ async function purgeMigratedGroup (oldGroupId, opts = {}) {
     bases.delete(oldGroupId)
     groupLookAgain.stop(oldGroupId)
   }
+  // Step 2 below leaves the topic itself.
+  groupTopics.forget(oldGroupId)
 
   // Also pull any cores alias-registered under the groupId namespace (covers
   // the auto-purge path where the base was never reopened this session).
