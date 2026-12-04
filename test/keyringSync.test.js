@@ -25,11 +25,14 @@ function fakeSeeder () {
   }
 }
 
-function device ({ seederMap, phrase = PHRASE, entries = [], gone = new Set(), paired = [...seederMap.keys()] }) {
+function device ({ seederMap, phrase = PHRASE, entries = [], gone = new Set(), paired = [...seederMap.keys()], skip = new Set(), opens = null }) {
   const db = new Map()
   const d = {
-    entries, gone, paired, db,
+    entries, gone, paired, db, skip, opened: [],
     sync: createKeyringSync({
+      // Like bare.js: opening a calendar makes it this device's own.
+      addGroup: opens ? async (e, seederKeys) => { d.opened.push({ groupId: e.groupId, seederKeys }); d.entries = [...d.entries, e] } : null,
+      skipGroup: async (id) => d.skip.has(id),
       getMnemonic: async () => d.phrase,
       listGroups: async () => d.entries,
       isGone: async (id) => d.gone.has(id),
@@ -185,4 +188,95 @@ test('refusals map to reasons Settings can act on', () => {
   assert.equal(refusalOf('This file list belongs to someone else'), 'taken')
   assert.equal(refusalOf('seeder did not answer'), 'offline')
   assert.equal(refusalOf('something new'), 'other')
+})
+
+// proposals/2026-12-04-new-calendars-via-seeder.md: calendars a linked device
+// made while this one was not online with it.
+test('a calendar a linked device listed is opened on the next check, with no change here', async () => {
+  const s = fakeSeeder()
+  const m = new Map([[K('d'), s]])
+  const phone = device({ seederMap: m, entries: [entry('g1')] })
+  const desk = device({ seederMap: m, entries: [entry('g1')], opens: true })
+  await phone.sync.run()
+  await desk.sync.run()
+  assert.deepEqual(desk.opened, [])
+  phone.entries = [entry('g1'), entry('g2')]
+  await phone.sync.run()
+  // Nothing changed on the desk: no write, but it reads the seeder and opens g2.
+  const r = await desk.sync.run()
+  assert.equal(r.written, false)
+  assert.equal(r.opened, 1)
+  assert.deepEqual(desk.opened.map((o) => o.groupId), ['g2'])
+  assert.equal(desk.opened[0].seederKeys[0], K('d'))
+  // Its own list now has it, so the next check writes it back once.
+  assert.equal((await desk.sync.run()).written, true)
+  assert.deepEqual(desk.opened.map((o) => o.groupId), ['g2'], 'not opened twice')
+  assert.deepEqual(await desk.sync.run(), { written: false })
+})
+
+test('removed or skipped calendars are not opened', async () => {
+  const s = fakeSeeder()
+  const m = new Map([[K('d'), s]])
+  const phone = device({ seederMap: m, entries: [entry('g1'), entry('g2'), entry('g3')] })
+  await phone.sync.run()
+  phone.entries = [entry('g2'), entry('g3')]
+  phone.gone.add('g1')
+  await phone.sync.run()
+  const desk = device({ seederMap: m, entries: [], opens: true, skip: new Set(['g3']) })
+  await desk.sync.run()
+  assert.deepEqual(desk.opened.map((o) => o.groupId), ['g2'], 'g1 was left on the phone, g3 is skipped here')
+})
+
+test('an open that fails is tried again on the next check', async () => {
+  const s = fakeSeeder()
+  const m = new Map([[K('d'), s]])
+  await device({ seederMap: m, entries: [entry('g1')] }).sync.run()
+  let tries = 0
+  const db = new Map()
+  const sync = createKeyringSync({
+    getMnemonic: async () => PHRASE,
+    listGroups: async () => [],
+    isGone: async () => false,
+    listSeeders: async () => [K('d')],
+    keyringGet: (k, locator) => s.get(locator),
+    keyringPut: (k, rec) => s.put(rec),
+    store: { get: async (k) => db.get(k), put: async (k, v) => { db.set(k, v) } },
+    addGroup: async () => { tries++; if (tries === 1) throw new Error('no base yet') },
+  })
+  await sync.run()
+  await sync.run()
+  assert.equal(tries, 2)
+})
+
+test('only the seeders that answered are passed on', async () => {
+  const good = fakeSeeder()
+  const empty = fakeSeeder()
+  const down = { get: async () => { throw new Error('seeder did not answer') }, put: async () => { throw new Error('seeder did not answer') } }
+  await device({ seederMap: new Map([[K('d'), good]]), entries: [entry('g1')] }).sync.run()
+  const desk = device({ seederMap: new Map([[K('d'), good], [K('e'), empty], [K('f'), down]]), entries: [], opens: true })
+  await desk.sync.run()
+  assert.deepEqual(desk.opened, [{ groupId: 'g1', seederKeys: [K('d')] }])
+})
+
+test('a change is written within the settle time, not after the one-minute gap', async () => {
+  const s = fakeSeeder()
+  const db = new Map()
+  const d = { entries: [entry('g1')] }
+  const sync = createKeyringSync({
+    getMnemonic: async () => PHRASE,
+    listGroups: async () => d.entries,
+    isGone: async () => false,
+    listSeeders: async () => [K('d')],
+    keyringGet: (k, locator) => s.get(locator),
+    keyringPut: (k, rec) => s.put(rec),
+    store: { get: async (k) => db.get(k), put: async (k, v) => { db.set(k, v) } },
+    settleMs: 10,
+    gapMs: 60 * 60 * 1000,
+  })
+  await sync.run()
+  d.entries = [entry('g1'), entry('g2')]
+  sync.poke()
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  sync.close()
+  assert.deepEqual(groups(stored(s)).map((e) => e.groupId).sort(), ['g1', 'g2'])
 })

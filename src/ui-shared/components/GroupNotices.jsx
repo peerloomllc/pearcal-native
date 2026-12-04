@@ -112,6 +112,16 @@ export function SyncHealthNotice ({ group, theme, icon = null }) {
  * the way out is a copy this person owns. `onCopy` returns a promise.
  */
 export function RecoveryNotice ({ group, theme, icon = null, onCopy = null, busy = false, error = '' }) {
+  if (group?.recovery === 'waiting' && group?.recoveryVia === 'keyring') {
+    // proposals/2026-12-04-new-calendars-via-seeder.md: another of this
+    // person's devices made or joined it while this one was not online.
+    return (
+      <Notice tone={NEUTRAL} theme={theme} icon={icon} title="Waiting for your other device">
+        Another of your devices added this calendar. You can see it, and once a device already in
+        it opens PearCal you can change it here too.
+      </Notice>
+    )
+  }
   if (group?.recovery === 'waiting') {
     return (
       <Notice tone={NEUTRAL} theme={theme} icon={icon} title="Waiting for another member to come online">

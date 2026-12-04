@@ -344,7 +344,9 @@ async function handle (method, args) {
     case 'getGroup':         return getGroup(args[0])
     case 'listGroups':       return listGroups()
     case 'putGroup':         return putGroup(args[0])
-    case 'deleteGroup':      return deleteGroup(args[0])
+    // The person's own leave or delete (App.jsx deleteGroup): turn off their
+    // seeder rows first, while the base is open.
+    case 'deleteGroup':      return plsLeaveRows(args[0]).catch(() => 0).then(() => deleteGroup(args[0]))
     case 'removeBrokenGroup': return removeBrokenGroup(args[0])
     case 'keylessGroupStatus':      return keylessGroupStatus(args[0])
     case 'repairKeylessGroup':      return repairKeylessGroupFromInvite(args[0], args[1])
@@ -1932,6 +1934,91 @@ async function plsWriteRow (groupId, seederKey, on) {
   plsSweep()
 }
 
+// Joining a calendar adds this device's paired seeders to it
+// (proposals/2026-12-04-new-calendars-via-seeder.md). Runs once this device
+// can write, after its member record, and once per calendar
+// (`plsJoinAdded:`), so a restart does not undo what the person changed
+// since. A seeder the calendar already has a row for, live or turned off, is
+// left alone: a turned-off row is someone's choice, and only the owner or
+// whoever added it may turn it back on.
+async function plsAddOnJoin (groupId) {
+  if ((await db.get('plsJoinAdded:' + groupId).catch(() => null))?.value) return
+  const base = bases.get(groupId)
+  if (!base?.writable) return
+  let added = 0
+  for (const seederKey of await pairedSeederKeys()) {
+    if (await plsGroupRow(base, seederKey)) continue
+    try { await plsWriteRow(groupId, seederKey, true); added++ } catch (e) { console.warn('[pls] add on join failed:', e?.message) }
+  }
+  if (bases.get(groupId) !== base) return
+  await db.put('plsJoinAdded:' + groupId, { ts: Date.now(), added })
+  if (added) console.log('[pls] joined', groupId, ': added', added, 'seeder(s)')
+}
+
+// Leaving or deleting a calendar here: turn off the seeder rows this person
+// added, while the base is still open, then ask each of those seeders to drop
+// the calendar. Best effort: if this device cannot write, the rows stay and
+// the owner can turn them off. Rows someone else added are theirs.
+const PLS_LEAVE_FLUSH_MS = 5000
+async function plsLeaveRows (groupId) {
+  // Just after a start the calendar may still be opening.
+  const inflight = _joinInFlight.get(groupId)
+  if (inflight) await Promise.race([inflight.catch(() => {}), new Promise((resolve) => setTimeout(resolve, PLS_LEAVE_FLUSH_MS))])
+  const base = bases.get(groupId)
+  if (!base) return 0
+  if (!base.writable) await Promise.race([new Promise((resolve) => base.once('writable', resolve)), new Promise((resolve) => setTimeout(resolve, PLS_LEAVE_FLUSH_MS))])
+  if (!base.writable) { console.log('[pls] leave', groupId, ': cannot write, seeder rows stay'); return 0 }
+  const me = (await getProfile().catch(() => null))?.publicKey
+  if (!me) return 0
+  const mine = []
+  try {
+    for await (const { key, value } of base.view.createReadStream({ gt: plsRecord.PREFIX, lt: plsRecord.PREFIX + '~' })) {
+      const k = plsRecord.parseRecordKey(key)
+      if (k && value && !value.revoked && value.addedBy === me) mine.push(k)
+    }
+  } catch {}
+  if (!mine.length) { console.log('[pls] leave', groupId, ': no seeder rows of mine'); return 0 }
+  for (const k of mine) await plsWriteRow(groupId, k, false).catch((e) => console.warn('[pls] leave: turn off failed:', e?.message))
+  // Give the turned-off rows a moment to reach a peer or a seeder before the
+  // base closes, so the other members stop backing the calendar up there.
+  const end = Date.now() + PLS_LEAVE_FLUSH_MS
+  while (Date.now() < end && !(base.local?.peers || []).some((p) => p.remoteLength >= base.local.length)) {
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+  const bootstrap = b4a.toString(base.key, 'hex')
+  for (const k of mine) {
+    plsAsker().ask(k, { t: 'drop', bootstrap, afterMs: PLS_DROP_GRACE_MS }, 10000)
+      .catch((e) => console.warn('[pls] leave: drop failed:', e?.message))
+  }
+  console.log('[pls] left', groupId, ': turned off', mine.length, 'seeder row(s)')
+  return mine.length
+}
+
+// The owner removed a member: turn off the seeder rows that member added, in
+// the same step, since they can no longer change them themselves.
+async function plsRemoveMemberRows (groupId, memberId) {
+  const base = bases.get(groupId)
+  if (!base?.writable) return 0
+  const profile = await getProfile().catch(() => null)
+  if (!profile?.publicKey || memberId === profile.id) return 0
+  const group = await plsGroupRecord(groupId)
+  if (!group || group.ownerId !== profile.id) return 0
+  const local = await getGroup(groupId).catch(() => null)
+  const known = [...(group.members || []), ...(group.removedMembers || []), ...(local?.members || []), ...(local?.removedMembers || [])]
+  const pk = known.find((m) => m && m.id === memberId && m.publicKey)?.publicKey
+  if (!pk || pk === profile.publicKey) return 0
+  const theirs = []
+  try {
+    for await (const { key, value } of base.view.createReadStream({ gt: plsRecord.PREFIX, lt: plsRecord.PREFIX + '~' })) {
+      const k = plsRecord.parseRecordKey(key)
+      if (k && value && !value.revoked && value.addedBy === pk) theirs.push(k)
+    }
+  } catch {}
+  for (const k of theirs) await plsWriteRow(groupId, k, false).catch((e) => console.warn('[pls] remove member: turn off failed:', e?.message))
+  if (theirs.length) console.log('[pls] removed member from', groupId, ': turned off', theirs.length, 'seeder row(s)')
+  return theirs.length
+}
+
 async function pairPeerloomSeeder (link) {
   const keyPair = await plsKeyPair()
   // A short-lived swarm with the fixed key, so the seeder trusts that key.
@@ -2163,6 +2250,34 @@ async function restorePersonal (keys, seederKeys) {
   return events
 }
 
+// Calendars another of your devices made or joined while this one was not
+// online with it (proposals/2026-12-04-new-calendars-via-seeder.md). The
+// keyring lists them; open each the way a phrase restore does, unless this
+// device has it, left it, forgot it, was blocked from it or is joining it, or
+// a phrase restore is running (that opens them itself).
+const _keyringOpening = new Set()
+
+async function keyringSkipGroup (groupId) {
+  if (bases.has(groupId) || _joinInFlight.has(groupId) || _keyringOpening.has(groupId)) return true
+  if ((await db.get('restore:pending').catch(() => null))?.value) return true
+  for (const k of [NS.groups, 'keyringLeft:', 'forgottenGroup:', 'deletedGroup:', 'blockedFromGroup:']) {
+    if ((await db.get(k + groupId).catch(() => null))?.value) return true
+  }
+  const pending = (await db.get('personalMeta:pendingGroups').catch(() => null))?.value
+  if ((pending?.groups || []).some((g) => g?.id === groupId)) return true
+  return false
+}
+
+// In the background: opening waits on the base, which can take a while with
+// only the seeder online, and the keyring check should not wait on it.
+async function keyringAddGroup (e, seederKeys) {
+  _keyringOpening.add(e.groupId)
+  console.log('[keyring] opening', e.groupId, 'from another device, via', seederKeys.length, 'seeder(s)')
+  addRecoveredGroup(e, seederKeys, { via: 'keyring' })
+    .catch((err) => console.warn('[keyring] open failed:', e.groupId, err?.message))
+    .finally(() => _keyringOpening.delete(e.groupId))
+}
+
 function startKeyringBackup () {
   startPersonalBackup()
   if (_keyringSync) return
@@ -2171,6 +2286,8 @@ function startKeyringBackup () {
     listGroups: keyringEntries,
     isGone: async (groupId) => !!(await db.get('keyringLeft:' + groupId).catch(() => null)) || await isForgottenGroup(groupId),
     listSeeders: pairedSeederKeys,
+    addGroup: keyringAddGroup,
+    skipGroup: keyringSkipGroup,
     keyringGet: (seederKey, locator) => plsAsker().ask(seederKey, { t: 'keyring-get', locator }).then((r) => r.rec || null),
     keyringPut: (seederKey, rec) => plsAsker().ask(seederKey, { t: 'keyring-put', rec }),
     store: {
@@ -2241,8 +2358,11 @@ async function plsLookup (topic) {
   return [...out]
 }
 
-async function addRecoveredGroup (e, seederKeys) {
-  await db.put('recovered:' + e.groupId, { at: Date.now(), seeders: seederKeys })
+// `via: 'keyring'` marks a calendar another of your devices made, opened
+// because the keyring listed it (proposals/2026-12-04-new-calendars-via-seeder.md).
+// It never leaves this device.
+async function addRecoveredGroup (e, seederKeys, { via = null } = {}) {
+  await db.put('recovered:' + e.groupId, { at: Date.now(), seeders: seederKeys, ...(via ? { via } : {}) })
   _plsHints.set(e.groupId, seederKeys)
   await db.del('keyringLeft:' + e.groupId).catch(() => {})
   const profile = await getProfile().catch(() => null)
@@ -2300,6 +2420,13 @@ async function restoreStatus () {
   return (await db.get('restore:status').catch(() => null))?.value || null
 }
 
+// How a calendar still waiting to be let in arrived: 'keyring' when another
+// of your devices listed it, otherwise null (a phrase restore). The notice's
+// wording depends on it.
+async function recoveryViaFor (groupId) {
+  return (await db.get('recovered:' + groupId).catch(() => null))?.value?.via || null
+}
+
 // For a calendar brought back by the phrase: null once this device can write
 // to it again, 'copy' when its members are known and nobody else is one (so
 // nobody can let this device back in), otherwise 'waiting'.
@@ -2326,6 +2453,10 @@ async function recoveryStateFor (groupId) {
   }
   const split = (await base.view.get(NS.groupMembers + groupId).catch(() => null))?.value
   const members = split?.members || group.members || []
+  // Opened from the keyring: the device that made it is still yours and will
+  // let this one in when it is online, so never offer a copy (decided
+  // 2026-12-04). A phrase restore keeps the copy offer.
+  if (rec.value.via === 'keyring') return 'waiting'
   const me = (await getProfile().catch(() => null))?.id
   return members.some((m) => m?.id && m.id !== me) ? 'waiting' : 'copy'
 }
@@ -2876,6 +3007,7 @@ async function getGroup (id) {
     g.indexers = indexerInfoFor(g.id)
     g.rollout = await rolloutStatusFor(g.id, g).catch(() => null)
     g.recovery = await recoveryStateFor(g.id).catch(() => null)
+    if (g.recovery) g.recoveryVia = await recoveryViaFor(g.id)
   }
   return g
 }
@@ -3004,6 +3136,7 @@ async function listGroups () {
     // Always set, null when there is nothing to say, so the UI can tell an
     // enriched record from a raw one (mergeGroupState).
     hydrated.recovery = await recoveryStateFor(value.id).catch(() => null)
+    if (hydrated.recovery) hydrated.recoveryVia = await recoveryViaFor(value.id)
     groups.push(hydrated)
   }
   return groups
@@ -3971,8 +4104,12 @@ async function _joinGroupImpl (group) {
     // the base opens already writable and 'writable' never re-fires, so the
     // once-handler would hang indefinitely. Check synchronously first and
     // invoke directly in that case — this is the JS one-shot-init pattern.
-    if (base.writable) doBroadcastSelf()
-    else base.once('writable', doBroadcastSelf)
+    // Then add this device's seeders (proposals/2026-12-04-new-calendars-via-seeder.md).
+    const onWritable = () => doBroadcastSelf()
+      .then(() => plsAddOnJoin(groupId))
+      .catch((e) => console.warn('[pls] add on join:', e?.message))
+    if (base.writable) onWritable()
+    else base.once('writable', onWritable)
   }
 
   // Owner post-upgrade bootstrap: for groups created before the ownership-
@@ -6684,6 +6821,13 @@ async function syncDeleteGroup (groupId) {
 }
 
 async function syncMemberLeft (groupId, memberId) {
+  // Seeder rows (proposals/2026-12-04-new-calendars-via-seeder.md). Leaving:
+  // turn off this person's own rows BEFORE telling the others, since once the
+  // owner drops this member from `members` the apply rule refuses their
+  // changes. The owner removing someone: turn off that member's rows.
+  const me = (await getProfile().catch(() => null))?.id
+  if (me && memberId === me) await plsLeaveRows(groupId).catch((e) => console.warn('[pls] leave rows:', e?.message))
+  else await plsRemoveMemberRows(groupId, memberId).catch((e) => console.warn('[pls] remove member rows:', e?.message))
   const key = JSON.stringify({ groupId, memberId })
   pendingMemberLeaves.add(key)
   // Persist including groupKey and topicHex so we can rejoin swarm after restart to deliver

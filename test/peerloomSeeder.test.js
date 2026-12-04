@@ -72,6 +72,25 @@ test('addedBy and addedAt never change, and older rows lose', () => {
   assert.ok(!accept(later, later), 'same row again')
 })
 
+// proposals/2026-12-04-new-calendars-via-seeder.md: a member who joins by
+// invite adds their own seeders, under the rule already in place.
+test('joining: a non-owner member may write the first row; a non-member may not; a joiner may not re-admit', () => {
+  const joiner = other
+  const first = row(joiner)
+  assert.ok(accept(first), 'first row from a non-owner member')
+  assert.equal(first.addedBy, joiner.id)
+  assert.ok(!accept(row(stranger)), 'first row from someone not in members')
+  // Someone else added the seeder and the owner turned it off: the joiner
+  // leaves it alone, and the rule refuses it if it tries.
+  const added = row(adder)
+  const off = row(owner, { existing: added, revoked: true, now: NOW + 1000 })
+  assert.ok(accept(off, added))
+  const readmit = row(joiner, { existing: off, now: NOW + 2000 })
+  assert.ok(!readmit.revoked)
+  assert.ok(!accept(readmit, off), 'the joiner may not re-admit a row it did not add')
+  assert.ok(!canChange({ me: joiner.id, existing: off, group }))
+})
+
 test('canChange', () => {
   const added = row(adder)
   assert.ok(canChange({ me: other.id, existing: null, group }))

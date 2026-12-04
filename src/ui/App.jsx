@@ -474,6 +474,7 @@ function mergeGroupState (prev, incoming) {
   if (merged.indexers === undefined && prev?.indexers !== undefined) merged.indexers = prev.indexers
   if (merged.rollout === undefined && prev?.rollout !== undefined) merged.rollout = prev.rollout
   if (merged.recovery === undefined && prev?.recovery !== undefined) merged.recovery = prev.recovery
+  if (merged.recoveryVia === undefined && prev?.recoveryVia !== undefined) merged.recoveryVia = prev.recoveryVia
   return merged
 }
 
