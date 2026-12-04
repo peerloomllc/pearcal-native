@@ -81,3 +81,82 @@ test('relayingDht: direct first, relay after a failed punch, per key', () => {
   b.w.connect(KEY, {})
   assert.deepEqual(b.calls[1].opts, {})
 })
+
+// PearList field report 2026-12-04: two phones on mobile data never synced.
+// hyperdht ends direct dials in more ways than the three codes Hyperswarm and the
+// old PUNCH_FAILED counted. Any dial that never opened now switches that peer.
+test('relayingDht: any failed direct dial switches that peer to the relay', () => {
+  const relay = require('../src/lib/relay.js')
+  const EventEmitter = require('node:events')
+  const RELAY = Buffer.alloc(32, 9)
+  const KEY = Buffer.alloc(32, 7)
+  for (const code of ['HOLEPUNCH_ABORTED', 'CANNOT_HOLEPUNCH', 'HOLEPUNCH_PROBE_TIMEOUT', 'REMOTE_NOT_HOLEPUNCHING', 'REMOTE_ABORTED', 'REQUEST_TIMEOUT', 'HANDSHAKE_UNFINISHED', undefined]) {
+    relay.resetRelayStats()
+    const calls = []
+    const dht = { randomized: false, connect (key, opts) { const s = new EventEmitter(); calls.push({ opts, s }); return s } }
+    const w = relay.relayingDht(dht, { useRelay: () => true, relayKey: RELAY })
+    w.connect(KEY, {})
+    calls[0].s.emit('error', Object.assign(new Error('x'), code ? { code } : {}))
+    w.connect(KEY, {})
+    assert.deepEqual(calls[1].opts, { relayThrough: RELAY }, String(code))
+    assert.equal(relay.lastDirectFailure().code, code || 'UNKNOWN')
+    assert.equal(typeof relay.lastDirectFailure().at, 'number')
+    assert.equal(relay.relayDialCount(), 1)
+  }
+  relay.resetRelayStats()
+})
+
+test('relayingDht: a peer that was never reached, or a dial that opened, does not switch', () => {
+  const relay = require('../src/lib/relay.js')
+  const EventEmitter = require('node:events')
+  const RELAY = Buffer.alloc(32, 9)
+  const KEY = Buffer.alloc(32, 7)
+  const make = () => {
+    const calls = []
+    const dht = { randomized: false, connect (key, opts) { const s = new EventEmitter(); calls.push({ opts, s }); return s } }
+    return { calls, w: relay.relayingDht(dht, { useRelay: () => true, relayKey: RELAY }) }
+  }
+  for (const code of relay.NOT_A_PATH_FAILURE) {
+    relay.resetRelayStats()
+    const { calls, w } = make()
+    w.connect(KEY, {})
+    calls[0].s.emit('error', Object.assign(new Error('x'), { code }))
+    w.connect(KEY, {})
+    assert.deepEqual(calls[1].opts, {}, code)
+    assert.equal(relay.lastDirectFailure(), null)
+  }
+  relay.resetRelayStats()
+  const { calls, w } = make()
+  w.connect(KEY, {})
+  calls[0].s.emit('open')
+  calls[0].s.emit('error', Object.assign(new Error('x'), { code: 'ETIMEDOUT' }))
+  w.connect(KEY, {})
+  assert.deepEqual(calls[1].opts, {}, 'opened, then dropped: the path was fine')
+  assert.equal(relay.relayDialCount(), 0)
+  relay.resetRelayStats()
+})
+
+test('relayingDht: a network change goes direct first again', () => {
+  const relay = require('../src/lib/relay.js')
+  const EventEmitter = require('node:events')
+  const RELAY = Buffer.alloc(32, 9)
+  const KEY = Buffer.alloc(32, 7)
+  const calls = []
+  const dht = new EventEmitter()
+  dht.randomized = false
+  dht.connect = (key, opts) => { const s = new EventEmitter(); calls.push({ opts, s }); return s }
+  const w = relay.relayingDht(dht, { useRelay: () => true, relayKey: RELAY })
+  w.connect(KEY, {})
+  calls[0].s.emit('error', Object.assign(new Error('x'), { code: 'CANNOT_HOLEPUNCH' }))
+  dht.emit('network-change')
+  w.connect(KEY, {})
+  assert.deepEqual(calls[1].opts, {})
+  relay.resetRelayStats()
+})
+
+test('relayingDht: wrapping an already wrapped DHT returns it unchanged', () => {
+  const { relayingDht } = require('../src/lib/relay.js')
+  const dht = { randomized: false, connect () {} }
+  const once = relayingDht(dht, { useRelay: () => true, relayKey: Buffer.alloc(32, 9) })
+  assert.equal(relayingDht(once, { useRelay: () => true, relayKey: Buffer.alloc(32, 9) }), once)
+})

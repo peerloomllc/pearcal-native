@@ -49,7 +49,7 @@ const plsRecord = require('./lib/peerloomSeeder.js')
 const { seederPairTopic } = require('./lib/seederPairTopic.js')
 const { setupSeederPairChannel } = require('./lib/seederPair.js')
 const { createStoreFlusher } = require('./lib/storeFlush.js')
-const { RELAY_PUBLIC_KEY, RELAY_PUBLIC_KEY_Z, relayThroughFor, relayingDht } = require('./lib/relay.js')
+const { RELAY_PUBLIC_KEY, RELAY_PUBLIC_KEY_Z, relayThroughFor, relayingDht, lastDirectFailure, relayDialCount, resetRelayStats } = require('./lib/relay.js')
 const { shouldBounceSwarm } = require('./lib/swarmBounce.js')
 const { resetPlan } = require('./lib/resetPlan.js')
 const { classifySyncHealth, shouldStampSync } = require('./lib/syncHealth.js')
@@ -1068,7 +1068,11 @@ function getRelayStatus () {
     configured: !!RELAY_PUBLIC_KEY,
     relayKey: RELAY_PUBLIC_KEY_Z,
     offers: _relayOffers,
-    relaying: relaying ? { ...relaying } : null
+    relaying: relaying ? { ...relaying } : null,
+    // Dials this device sent through the relay, and the newest direct dial that
+    // failed ({ code, at } or null). See src/lib/relay.js.
+    relayDials: relayDialCount(),
+    lastDirectFailure: lastDirectFailure()
   }
 }
 
@@ -1695,8 +1699,10 @@ async function loadPlsHints () {
   }
 }
 
-// The swarm's DHT, direct first and through the relay after a failed
-// holepunch to that seeder (a Start9 on the same network needs the relay).
+// The swarm's DHT, direct first and through the relay after a failed direct
+// dial to that seeder (a Start9 on the same network needs the relay). The main
+// swarm's DHT is already wrapped, and relayingDht returns a wrapped DHT as it
+// is, so this does not wrap twice.
 let _plsDht = null
 let _plsDhtBase = null
 function plsDht () {
@@ -1933,6 +1939,9 @@ async function pairPeerloomSeeder (link) {
     keyPair,
     relayThrough: (force, s) => relayThroughFor({ force, randomized: s?.dht?.randomized, useRelay: _useRelay, relayKey: RELAY_PUBLIC_KEY })
   })
+  // Pairing dials the seeder, which on a Start9 may only be reachable through the
+  // relay, so this swarm gets the same failure rule as the main one.
+  temp.dht = relayingDht(temp.dht, { useRelay: () => _useRelay, relayKey: RELAY_PUBLIC_KEY })
   try {
     const { seederKey, style } = await plsClient.pair({ swarm: temp, link, app: 'PearCal' })
     await db.put(PLS_LOCAL + seederKey, { seederKey, style, pairedAt: Date.now() })
@@ -9281,6 +9290,7 @@ function resetInMemoryState () {
   _widgetMidnightTimer = null
   _lastConsolidationTs = 0
   _relayOffers = 0
+  resetRelayStats()
   _lastConflictAt = 0
   rebuildBusy = false
 }
@@ -9402,6 +9412,15 @@ async function _doInit (dir, attempt = 0) {
         return key
       }
     })
+    // Hyperswarm only switches a peer to the relay after three punch errors, and
+    // hyperdht ends direct dials in many more ways (CANNOT_HOLEPUNCH,
+    // HOLEPUNCH_PROBE_TIMEOUT, a timeout mid-probe...). After those it dials
+    // direct forever and two phones on mobile data never sync. relayingDht
+    // switches a peer after any direct dial that never opened (see
+    // src/lib/relay.js). The server Hyperswarm already created keeps the raw DHT,
+    // which is fine: only outbound dials pick a relay. Seeder dials (plsDht) and
+    // blind peering reuse this same wrapped DHT.
+    swarm.dht = relayingDht(swarm.dht, { useRelay: () => _useRelay, relayKey: RELAY_PUBLIC_KEY })
 
     swarm.on('connection', async (conn, info) => {
 

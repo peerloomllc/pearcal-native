@@ -17,6 +17,7 @@ import { handleInviteLink } from '../invite.js'
 import { SEEDER_PAIR_SCAN_TIMEOUT_MS, secondsRemaining, formatCountdown } from '../lib/seederPairTiming.js'
 import { joinOutcomeMessage, isBenignJoinOutcome } from '../lib/joinOutcome.js'
 import { claimOwnershipOffer, claimErrorMessage } from '../lib/claimOffer.js'
+import { relayUsageLine } from '../lib/relayUsage.js'
 import QRCode from 'qrcode'
 import BIP39_WORDS from 'bip39-mnemonic/wordlist/english.json'
 import { phraseWordsFrom, suggestWords, pickWord, unknownWords } from '../ui-shared/lib/phraseWords.js'
@@ -8557,12 +8558,9 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                     loadRelayStatus()
                   }} />
               </div>
-              {relayStatus.useRelay !== false && (relayStatus.offers > 0 || (relayStatus.relaying?.successes ?? 0) > 0) && (
+              {relayStatus.useRelay !== false && relayUsageLine(relayStatus) && (
                 <div style={{ fontSize:11, color: colors.text.muted, paddingLeft:28 }}>
-                  Used since the app started: {relayStatus.offers} outgoing
-                  {(relayStatus.relaying?.successes ?? 0) > 0
-                    ? `, ${relayStatus.relaying.successes} incoming`
-                    : ''}
+                  {relayUsageLine(relayStatus)}
                 </div>
               )}
               {relayStatus.useRelay === false && (

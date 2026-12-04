@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { HOLIDAY_COUNTRIES, holidayEventId, holidayCalendarIds, strayHolidayEvents, generateIcs, parseIcs, icsCalendarName } from '../../ui-shared/index.js'
 import { REMINDER_OPTIONS } from '../lib/reminderOptions.js'
+import { relayUsageLine } from '../../lib/relayUsage.js'
 import { StorageReportModal } from './StorageReportModal.jsx'
 import { RecoveryPhraseModal } from './RecoveryPhraseModal.jsx'
 import { ResetAppDataModal } from './ResetAppDataModal.jsx'
@@ -351,13 +352,9 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
               carries scrambled data it can’t read, and it’s only used after a direct
               connection has already failed.
             </div>
-            {relayStatus.useRelay !== false
-              && (relayStatus.offers > 0 || (relayStatus.relaying?.successes ?? 0) > 0) && (
+            {relayStatus.useRelay !== false && relayUsageLine(relayStatus) && (
               <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
-                Used since the app started: {relayStatus.offers} outgoing
-                {(relayStatus.relaying?.successes ?? 0) > 0
-                  ? `, ${relayStatus.relaying.successes} incoming`
-                  : ''}
+                {relayUsageLine(relayStatus)}
               </div>
             )}
             {relayStatus.useRelay === false && (
