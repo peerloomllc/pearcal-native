@@ -51,6 +51,7 @@ const { setupSeederPairChannel } = require('./lib/seederPair.js')
 const { createStoreFlusher } = require('./lib/storeFlush.js')
 const { RELAY_PUBLIC_KEY, RELAY_PUBLIC_KEY_Z, relayThroughFor, relayingDht, lastDirectFailure, relayDialCount, resetRelayStats } = require('./lib/relay.js')
 const { shouldBounceSwarm } = require('./lib/swarmBounce.js')
+const { createLookAgain, baseHasPeer } = require('./lib/lookAgain.js')
 const { resetPlan } = require('./lib/resetPlan.js')
 const { classifySyncHealth, shouldStampSync } = require('./lib/syncHealth.js')
 const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
@@ -4183,6 +4184,10 @@ async function _joinGroupImpl (group) {
   const topicKey = group.groupKey
   const topic = groupSwarmTopic(topicKey, group.encryptionKey)
   swarm.join(topic, { server: true, client: true })
+  // The join's single lookup often runs before the inviter's announce has
+  // landed, and the next one is 10 minutes away. Look again a few times until
+  // a peer connects (src/lib/lookAgain.js).
+  groupLookAgain.start(group.id, topic)
 
   // TODO #145 - this used to print `topicKey` under the label "topic:", which is
   // the groupKey, not the topic. For a KEYLESS group the two are the same
@@ -4215,6 +4220,13 @@ async function _joinGroupImpl (group) {
 const JOIN_WATCHDOG_MS = 90 * 1000
 const _joinWatchdogs = new Map()
 
+// Extra lookups of a group's topic after the join (see src/lib/lookAgain.js).
+const groupLookAgain = createLookAgain({
+  getSwarm: () => swarm,
+  hasPeer: (groupId) => baseHasPeer(bases.get(groupId)),
+  onLookup: (groupId, n) => console.log('[join] looking again for peers:', groupId, 'n=' + n),
+})
+
 function hasInviterPlaceholder (group) {
   return (group?.members ?? []).some(m => m?.name === 'Inviter')
 }
@@ -4244,6 +4256,7 @@ function armJoinWatchdog (groupId) {
 }
 
 async function leaveGroup (groupId) {
+  groupLookAgain.stop(groupId)
   const pendingWatchdog = _joinWatchdogs.get(groupId)
   if (pendingWatchdog) {
     clearTimeout(pendingWatchdog)
@@ -6300,6 +6313,7 @@ async function purgeMigratedGroup (oldGroupId, opts = {}) {
     } catch (e) { console.warn('[PURGE] snapshot dks:', e.message) }
     try { await base.close() } catch (e) { console.warn('[PURGE] base close:', e.message) }
     bases.delete(oldGroupId)
+    groupLookAgain.stop(oldGroupId)
   }
 
   // Also pull any cores alias-registered under the groupId namespace (covers
@@ -9109,6 +9123,7 @@ async function closeStep (label, fn) {
   }
 }
 async function _doShutdown () {
+  try { groupLookAgain.stopAll() } catch {}
   try { stopRealtimeSyncTick() } catch (e) { console.error('Shutdown step failed: syncTick:', e.message) }
   try { await stopPeerloomSeeding() } catch (e) { console.error('Shutdown step failed: peerloom seeding:', e.message) }
   // Ordered most- to least- dependent, but every step is independent now, and
