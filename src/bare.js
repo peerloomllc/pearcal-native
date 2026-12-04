@@ -53,6 +53,7 @@ const { RELAY_PUBLIC_KEY, RELAY_PUBLIC_KEY_Z, relayThroughFor, relayingDht, last
 const { shouldBounceSwarm } = require('./lib/swarmBounce.js')
 const { createLookAgain, baseHasPeer } = require('./lib/lookAgain.js')
 const { createGroupTopics } = require('./lib/groupTopics.js')
+const { pendingLeaveTopicHex, rejoinPendingLeaves } = require('./lib/pendingLeaveTopic.js')
 const { resetPlan } = require('./lib/resetPlan.js')
 const { classifySyncHealth, shouldStampSync } = require('./lib/syncHealth.js')
 const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
@@ -3767,7 +3768,7 @@ async function removeBrokenGroup (groupId) {
   await db.put('forgottenGroup:' + groupId, { ts: Date.now() }).catch(() => {})
   if (groupKey) {
     try {
-      const topic = b4a.from(groupKey.slice(0, 64).padEnd(64, '0'), 'hex')
+      const topic = groupSwarmTopic(groupKey, existing?.value?.encryptionKey)
       await swarm.leave(topic).catch(() => {})
     } catch (e) { console.warn('[REMOVE_BROKEN] swarm.leave:', e?.message) }
   }
@@ -6866,10 +6867,13 @@ async function syncMemberLeft (groupId, memberId) {
   else await plsRemoveMemberRows(groupId, memberId).catch((e) => console.warn('[pls] remove member rows:', e?.message))
   const key = JSON.stringify({ groupId, memberId })
   pendingMemberLeaves.add(key)
-  // Persist including groupKey and topicHex so we can rejoin swarm after restart to deliver
+  // Persist including groupKey and topicHex so we can rejoin swarm after restart to deliver.
+  // topicHex is the topic the group actually joined (encrypted groups hash the
+  // groupKey), stored so the encryption key need not be copied
+  // (src/lib/pendingLeaveTopic.js).
   const group = await getGroup(groupId).catch(() => null)
   const topicHex = group?.groupKey ? b4a.toString(groupSwarmTopic(group.groupKey, group.encryptionKey), 'hex') : null
-  await db.put('pendingLeave:' + groupId + ':' + memberId, { groupId, memberId, groupKey: group?.groupKey, ts: Date.now() }).catch(() => {})
+  await db.put('pendingLeave:' + groupId + ':' + memberId, { groupId, memberId, groupKey: group?.groupKey, topicHex, ts: Date.now() }).catch(() => {})
   if (topicHex) await db.put('pendingLeaveKey:' + groupId, { topicHex }).catch(() => {})
   for (const ch of activeChannels) {
     try { ch.send(Buffer.from(JSON.stringify({ memberLeft: memberId, groupId }))) } catch(e) {}
@@ -9802,14 +9806,14 @@ async function _doInit (dir, attempt = 0) {
               const { groupId, memberId } = JSON.parse(key)
               msg.send(Buffer.from(JSON.stringify({ memberLeft: memberId, groupId })))
               pendingMemberLeaves.delete(key)
+              const leaveRow = (await db.get('pendingLeave:' + groupId + ':' + memberId).catch(() => null))?.value || null
               db.del('pendingLeave:' + groupId + ':' + memberId).catch(() => {})
-              // Leave the temporary swarm rejoin now that delivery is done
+              // Leave the temporary swarm rejoin now that delivery is done.
+              // Same topic choice as the startup rejoin (rejoinPendingLeaves).
               if (!bases.has(groupId)) {
                 const leaveEntry = await db.get('pendingLeaveKey:' + groupId).catch(() => null)
-                if (leaveEntry?.value?.topicHex) {
-                  const topic = b4a.from(leaveEntry.value.topicHex, 'hex')
-                  swarm.leave(topic).catch(() => {})
-                }
+                const topicHex = pendingLeaveTopicHex(leaveRow || {}, leaveEntry?.value)
+                if (topicHex) swarm.leave(b4a.from(topicHex, 'hex')).catch(() => {})
                 db.del('pendingLeaveKey:' + groupId).catch(() => {})
               }
             } catch(e) {}
@@ -10616,17 +10620,10 @@ async function _doInit (dir, attempt = 0) {
     }
 
     // Reload persisted pending member leaves so they can be delivered on next peer connection
+    // The topic comes from the row (src/lib/pendingLeaveTopic.js): the raw
+    // groupKey is the wrong topic for an encrypted group.
     try {
-      for await (const entry of db.createReadStream({ gt: 'pendingLeave:', lt: 'pendingLeave:~' })) {
-        const { groupId, memberId, groupKey } = entry.value
-        pendingMemberLeaves.add(JSON.stringify({ groupId, memberId }))
-        if (groupKey && !bases.has(groupId)) {
-          try {
-            const topic = b4a.from(groupKey.slice(0, 64).padEnd(64, '0'), 'hex')
-            swarm.join(topic, { server: false, client: true })
-          } catch(e) {}
-        }
-      }
+      await rejoinPendingLeaves({ db, swarm, hasBase: (id) => bases.has(id), pending: pendingMemberLeaves })
     } catch(e) {}
 
     console.log('DB ready; opening', groups.length, 'group(s) in background')
