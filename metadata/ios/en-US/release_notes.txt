@@ -1,5 +1,16 @@
 PearCal - What's New
 
+New Features
+  - Calendars you create or join on one device now show up on your other linked devices through your PeerLoom Seeder, even when your devices are never online at the same time.
+  - Joining a shared calendar now also uses your seeder for it, so it stays in sync while you're away.
+
 Improvements
-  - The first welcome screen has a new picture. It shows an event added on one phone appearing on everyone else's phones without going through the cloud.
-  - The welcome screen text is now shorter and plainer: your calendar syncs directly between your devices and never goes to a server.
+  - Joining a shared calendar is much faster. If the other person's device isn't found straight away, PearCal keeps looking instead of waiting up to 10 minutes.
+  - Connections are more reliable on tricky networks. If a direct connection fails for any reason, PearCal switches to the relay.
+  - Opening an invite or link while PearCal is already open now goes straight to the right screen without reloading the app.
+  - Leaving a calendar now disconnects from it straight away.
+
+Bug Fixes
+  - A broken or incomplete invite link now says it doesn't work, instead of opening an empty "Join a group" screen.
+  - Device-linking and invite links opened on Android while PearCal is running now work. Unknown links no longer show a blank screen.
+  - When you leave an encrypted calendar, the other members are now told even if the app restarts before they come online.
