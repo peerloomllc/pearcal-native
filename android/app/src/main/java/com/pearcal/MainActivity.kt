@@ -24,6 +24,11 @@ class MainActivity : ReactActivity() {
     // pearcal://day/... and pearcal://event/... (links from PearOffice). The UI
     // checks the exact format; this only routes them to it.
     if (uri.scheme == "pearcal" && (uri.host == "day" || uri.host == "event")) return true
+    // pearcal://join?... (legacy invite) and pearcal://pair?... (device pairing).
+    // Without these the shell never saw them: expo-router got the intent, and
+    // pair opened the blank +not-found screen. iOS already stores every
+    // pearcal:// link (AppDelegate).
+    if (uri.scheme == "pearcal" && (uri.host == "join" || uri.host == "pair")) return true
     return false
   }
 
