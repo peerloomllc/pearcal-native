@@ -16,6 +16,7 @@ import { createPortal } from 'react-dom'
 import { handleInviteLink } from '../invite.js'
 import { SEEDER_PAIR_SCAN_TIMEOUT_MS, secondsRemaining, formatCountdown } from '../lib/seederPairTiming.js'
 import { joinOutcomeMessage, isBenignJoinOutcome } from '../lib/joinOutcome.js'
+import { checkIncomingInvite, BAD_LINK_TITLE, BAD_LINK_MESSAGE } from '../lib/incomingInvite.js'
 import { claimOwnershipOffer, claimErrorMessage } from '../lib/claimOffer.js'
 import { relayUsageLine } from '../lib/relayUsage.js'
 import QRCode from 'qrcode'
@@ -1444,6 +1445,13 @@ export default function App ({ db, notifs, sync }) {
   }
 
   function openPendingJoin(url) {
+    // A link that cannot be read gets a plain message instead of an empty
+    // "Join a group" sheet. Cold and warm links both arrive here.
+    if (!checkIncomingInvite(url).ok) {
+      setInfoSheet({ title: BAD_LINK_TITLE, message: BAD_LINK_MESSAGE,
+        icon: <Warning size={36} weight="thin" color="var(--color-muted)" /> })
+      return
+    }
     const groupName = (() => { try { return new URL(url.replace(/^pear:\/\//, 'https://')).searchParams.get('name') || 'a group' } catch { return 'a group' } })()
     const gid = parseGroupIdFromUrl(url)
     const existing = gid && groupsRef.current.find(g => g.id === gid)
