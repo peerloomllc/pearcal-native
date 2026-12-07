@@ -39,6 +39,7 @@ import { useKeyboard } from './hooks/useKeyboard.js'
 import { canEditEvent } from './lib/eventPermissions.js'
 import { RecoveryPhraseModal } from './components/RecoveryPhraseModal.jsx'
 import { parsePearLink, findLinkedEvent, MISSING_EVENT_MESSAGE } from '../ui-shared/lib/pearLinks.js'
+import { defaultGroupsFor } from '../ui-shared/lib/defaultGroup.js'
 
 const FONT = "'Manrope', -apple-system, BlinkMacSystemFont, sans-serif"
 
@@ -160,7 +161,7 @@ export default function App ({ db, notifs, sync }) {
   // palette command, etc.).
   function openCreateAt (date, start, end, anchor) {
     setInspector(null); setContextMenu(null); setPaletteOpen(false)
-    setModal({ mode: 'create', initial: { date, start, end, allDay: false }, anchor: anchor ?? null })
+    setModal({ mode: 'create', initial: { date, start, end, allDay: false, groups: defaultGroupsFor(profile, groups) }, anchor: anchor ?? null })
   }
   function openInspector (ev, x, y) {
     setContextMenu(null); setModal(null); setPaletteOpen(false)

@@ -25,6 +25,7 @@ import { phraseWordsFrom, suggestWords, pickWord, unknownWords } from '../ui-sha
 import { calendarListLine, calendarsLine, personalLine } from '../ui-shared/lib/seederStatus.js'
 import { linksInText, pearLinkLabel, parsePearLink, eventLink, findLinkedEvent, openPearLink, MISSING_EVENT_MESSAGE } from '../ui-shared/lib/pearLinks.js'
 import { eventAddedByName } from '../ui-shared/lib/addedBy.js'
+import { defaultGroupsFor } from '../ui-shared/lib/defaultGroup.js'
 import { FONT, colors, injectGlobalStyles, setTheme as applyTheme } from './theme.js'
 import { NoServersPicture } from './OnboardingPicture.jsx'
 import {
@@ -1714,7 +1715,7 @@ export default function App ({ db, notifs, sync }) {
     setModal({ mode:'create', event:{
       id: 'e' + Date.now(), title:'', date: date || selectedDate,
       allDay:false, start:defaultStart, end:defaultEnd, reminder: 0,
-      groups:[], invitees:[], color:'#6C9BF5', desc:'', location:'', meetingLink:'', creatorId: profile?.id ?? 'unknown', recurrence:'none', recurrenceId:'', recurrenceEnd:'', recurrenceNth:0, recurrenceWeekday:0, recurrenceInterval:1, editPermission:'creator', endDate:'', rsvpEnabled:false,
+      groups: defaultGroupsFor(profile, groups), invitees:[], color:'#6C9BF5', desc:'', location:'', meetingLink:'', creatorId: profile?.id ?? 'unknown', recurrence:'none', recurrenceId:'', recurrenceEnd:'', recurrenceNth:0, recurrenceWeekday:0, recurrenceInterval:1, editPermission:'creator', endDate:'', rsvpEnabled:false,
     }})
   }
 
@@ -8106,6 +8107,30 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
           </select>
         </div>
       </div>
+
+      {/* Default Group (GitHub #412) */}
+      {groups.length > 0 && (<>
+        <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
+          DEFAULT GROUP
+        </div>
+        <div style={{ marginBottom:12 }}>
+          <div style={{ padding:'14px 16px' }}>
+            <select value={defaultGroupsFor(profile, groups)[0] ?? ''}
+              onChange={e => { window.__pearSync?.haptic('light'); onUpdateProfile({ defaultGroupId: e.target.value }) }}
+              style={{ width:'100%', padding:'10px 12px', borderRadius:10, fontSize:13,
+                border:`1px solid ${colors.border}`, background:colors.surface.input, color:colors.text.primary,
+                fontFamily:FONT, appearance:'none' }}>
+              <option value="">None (personal)</option>
+              {groups.map(g => (
+                <option key={g.id} value={g.id}>{g.name}</option>
+              ))}
+            </select>
+            <div style={{ fontSize:12, color:colors.text.muted, textAlign:'center', marginTop:8, lineHeight:1.5 }}>
+              New events you create on this device start in this group.
+            </div>
+          </div>
+        </div>
+      </>)}
 
       {/* Daily Digest */}
       {(() => {
