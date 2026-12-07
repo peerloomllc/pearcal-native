@@ -22,6 +22,7 @@ import { ResetAppDataModal } from './ResetAppDataModal.jsx'
 import { calendarListLine, calendarsLine, personalLine } from '../../ui-shared/lib/seederStatus.js'
 import { parseBirthday, birthdayEvent, listBirthdays } from '../../ui-shared/lib/birthdays.js'
 import { MORNING_OF } from '../lib/reminderOptions.js'
+import { defaultGroupsFor } from '../../ui-shared/lib/defaultGroup.js'
 
 // Injected by electron/scripts/bundle-ui.sh from electron/package.json#version
 // at build time. Falls back to "0.0.0" only if someone runs the bundle without
@@ -32,7 +33,6 @@ const WEEK_STARTS = [
   { value: 0, label: 'Sunday' },
   { value: 1, label: 'Monday' },
 ]
-
 
 export function SettingsModal ({ tokens, profile, updateProfile, db, sync, events = [], setEvents, onSaveEvent, onDeleteEvent, onOpenLinkedDevices, onImportIcs, groups = [], personalCalendars = [], autoExport, onClose }) {
   const [phraseOpen, setPhraseOpen] = useState(false)
@@ -327,6 +327,23 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 2 }}>
             Applied to new events you create on this device.
           </div>
+          {groups.length > 0 && (<>
+            <div style={row}>
+              <div style={{ flex: 1, fontSize: 13 }}>Default group</div>
+              <select
+                value={defaultGroupsFor(profile, groups)[0] ?? ''}
+                onChange={e => persist({ defaultGroupId: e.target.value })}
+                style={selectStyle}>
+                <option value="">None (personal)</option>
+                {groups.map(g => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </select>
+            </div>
+            <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 2 }}>
+              New events you create on this device start in this group.
+            </div>
+          </>)}
           <div style={row}>
             <div style={{ flex: 1, fontSize: 13 }}>Launch at startup</div>
             <ToggleSwitch tokens={tokens} value={launchAtLogin} onChange={handleLaunchAtLoginChange} />
