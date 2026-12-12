@@ -23,6 +23,7 @@ import { calendarListLine, calendarsLine, personalLine } from '../../ui-shared/l
 import { parseBirthday, birthdayEvent, listBirthdays } from '../../ui-shared/lib/birthdays.js'
 import { MORNING_OF } from '../lib/reminderOptions.js'
 import { defaultGroupsFor } from '../../ui-shared/lib/defaultGroup.js'
+import { defaultStartupView, STARTUP_VIEWS } from '../../ui-shared/lib/defaultView.js'
 
 // Injected by electron/scripts/bundle-ui.sh from electron/package.json#version
 // at build time. Falls back to "0.0.0" only if someone runs the bundle without
@@ -46,6 +47,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
   const localeUse24h = !new Intl.DateTimeFormat([], { hour: 'numeric' }).format(0).match(/am|pm/i)
   const [use24h,    setUse24h]    = useState(profile?.use24h    ?? localeUse24h)
   const [weekStart, setWeekStart] = useState(profile?.weekStart ?? 0)
+  const [defaultView, setDefaultView] = useState(() => defaultStartupView(profile, 'day'))
   const [dark,      setDark]      = useState(profile?.dark      ?? true)
   const [saving,    setSaving]    = useState(false)
   const [saved,     setSaved]     = useState(false)
@@ -124,6 +126,10 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
   function handleWeekStartChange (next) {
     setWeekStart(next)
     persist({ weekStart: next })
+  }
+  function handleDefaultViewChange (next) {
+    setDefaultView(next)
+    persist({ defaultView: next })
   }
   function handleDarkChange (next) {
     setDark(next)
@@ -304,6 +310,23 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
                     borderColor: weekStart === w.value ? tokens.accent : tokens.border,
                   }}>
                   {w.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={row}>
+            <div style={{ flex: 1, fontSize: 13 }}>Default startup view</div>
+            <div style={{ display: 'flex', gap: 4 }}>
+              {STARTUP_VIEWS.map(v => (
+                <button key={v.value}
+                  onClick={() => handleDefaultViewChange(v.value)}
+                  style={{
+                    ...btnBase, padding: '4px 10px',
+                    background: defaultView === v.value ? tokens.accent : tokens.bg,
+                    color:      defaultView === v.value ? tokens.bg     : tokens.text,
+                    borderColor: defaultView === v.value ? tokens.accent : tokens.border,
+                  }}>
+                  {v.label}
                 </button>
               ))}
             </div>

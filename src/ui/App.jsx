@@ -26,6 +26,7 @@ import { calendarListLine, calendarsLine, personalLine } from '../ui-shared/lib/
 import { linksInText, pearLinkLabel, parsePearLink, eventLink, findLinkedEvent, openPearLink, MISSING_EVENT_MESSAGE } from '../ui-shared/lib/pearLinks.js'
 import { eventAddedByName } from '../ui-shared/lib/addedBy.js'
 import { defaultGroupsFor } from '../ui-shared/lib/defaultGroup.js'
+import { defaultStartupView, STARTUP_VIEWS } from '../ui-shared/lib/defaultView.js'
 import { FONT, colors, injectGlobalStyles, setTheme as applyTheme } from './theme.js'
 import { NoServersPicture } from './OnboardingPicture.jsx'
 import {
@@ -3107,7 +3108,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
   const [filterGroupIds, setFilterGroupIds] = useState(new Set())
   const [calView, setCalView] = useState(() => {
     const s = typeof window !== 'undefined' ? window.__pearScreenshotScene : null
-    return s?.calendarView || 'month'
+    return s?.calendarView || defaultStartupView(profile, 'month')
   }) // 'month' | 'week' | 'day'
   const [fullGrid, setFullGrid] = useState(() => {
     try { return typeof localStorage !== 'undefined' && localStorage.getItem('pearcal:fullGrid') === '1' } catch { return false }
@@ -3216,7 +3217,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
     color:active ? '#fff' : colors.text.primary,
   })
 
-  if (fullGrid) {
+  if (fullGrid && calView === 'month') {
     return <FullGridView weekStart={weekStart} events={events} todayStr={todayStr}
       filterGroupIds={filterGroupIds} closeFullGridRef={closeFullGridRef} myProfileId={myProfileId} groups={groups}
       onExit={() => setFullGrid(false)}
@@ -8211,6 +8212,28 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
               {label}
             </button>
           ))}
+        </div>
+      </div>
+
+      {/* Default Startup View (TODO #194) */}
+      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
+        DEFAULT STARTUP VIEW
+      </div>
+      <div style={{ marginBottom:12 }}>
+        <div style={{ padding:'14px 16px', display:'flex', gap:8 }}>
+          {STARTUP_VIEWS.map(({ value, label }) => {
+            const active = defaultStartupView(profile, 'month') === value
+            return (
+              <button key={value} onClick={() => { window.__pearSync?.haptic('light'); onUpdateProfile({ defaultView: value }) }}
+                style={{ flex:1, padding:'8px 0', borderRadius:10, fontSize:13,
+                  cursor:'pointer', fontFamily:FONT,
+                  border:'1.5px solid ' + (active ? colors.primary : colors.border),
+                  background: active ? colors.primary : 'transparent',
+                  color: active ? '#fff' : colors.text.muted }}>
+                {label}
+              </button>
+            )
+          })}
         </div>
       </div>
 
