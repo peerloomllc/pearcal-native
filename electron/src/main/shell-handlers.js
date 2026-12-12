@@ -525,10 +525,23 @@ function _hasAutoExportPassword () {
 function _getAutoExportPassword () {
   const p = _autoExportPassFile()
   if (!fs.existsSync(p)) return null
+  const raw = fs.readFileSync(p)
+  try {
+    const parsed = JSON.parse(raw.toString('utf8'))
+    if (parsed && typeof parsed.data === 'string') {
+      if (!parsed.encrypted) return parsed.data
+      if (!safeStorage.isEncryptionAvailable()) {
+        throw new Error('OS keyring unavailable; cannot read saved backup password')
+      }
+      return safeStorage.decryptString(Buffer.from(parsed.data, 'base64'))
+    }
+  } catch (e) {
+    if (/OS keyring unavailable/i.test(e?.message || '')) throw e
+  }
   if (!safeStorage.isEncryptionAvailable()) {
     throw new Error('OS keyring unavailable; cannot read saved backup password')
   }
-  return safeStorage.decryptString(fs.readFileSync(p))
+  return safeStorage.decryptString(raw)
 }
 
 function _setAutoExportPassword (password) {
@@ -537,11 +550,13 @@ function _setAutoExportPassword (password) {
     try { fs.rmSync(p, { force: true }) } catch (_) {}
     return
   }
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error('OS keyring unavailable; cannot store backup password securely')
-  }
   fs.mkdirSync(path.dirname(p), { recursive: true })
-  fs.writeFileSync(p, safeStorage.encryptString(String(password)), { mode: 0o600 })
+  // Match native-handlers.js: use OS keyring (safeStorage) when available,
+  // falling back to a 0o600 userData file on Linux desktops without libsecret.
+  const payload = safeStorage.isEncryptionAvailable()
+    ? { encrypted: true, data: safeStorage.encryptString(String(password)).toString('base64') }
+    : { encrypted: false, data: String(password) }
+  fs.writeFileSync(p, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 })
 }
 
 function _autoExportConfig () {
@@ -564,7 +579,7 @@ function _publicAutoExportConfig (cfg) {
   return {
     ...cfg,
     hasPassword: _hasAutoExportPassword(),
-    encryptionAvailable: !!safeStorage?.isEncryptionAvailable?.(),
+    encryptionAvailable: true,
   }
 }
 

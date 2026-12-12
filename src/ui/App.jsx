@@ -1984,8 +1984,11 @@ export default function App ({ db, notifs, sync }) {
         )}
 
         {encryptedIcs && (
-          <BottomSheet onClose={() => { if (!unlockBusy) setEncryptedIcs(null) }} title="Encrypted backup">
+          <BottomSheet onClose={() => { if (!unlockBusy) setEncryptedIcs(null) }}>
             <div style={{ padding:'4px 0 8px', display:'flex', flexDirection:'column', gap:12 }}>
+              <div style={{ fontSize:16, fontWeight:500, color: colors.text.primary }}>
+                Encrypted backup
+              </div>
               <div style={{ fontSize:13, color: colors.text.muted, lineHeight:1.5 }}>
                 Enter the backup password to unlock {encryptedIcs.filename || 'this file'}.
               </div>
@@ -2016,7 +2019,7 @@ export default function App ({ db, notifs, sync }) {
                     setUnlockPw('')
                     openIcsFile(decrypted, fname)
                   } catch (e) {
-                    setUnlockErr(e?.message === 'wrong password' ? 'Wrong password.' : (e?.message || 'Could not unlock backup.'))
+                    setUnlockErr(/wrong password/i.test(e?.message || '') ? 'Wrong password.' : (e?.message || 'Could not unlock backup.'))
                   } finally {
                     setUnlockBusy(false)
                   }
