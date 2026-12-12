@@ -189,6 +189,35 @@ function runBackStack () {
   return false
 }
 
+function scrubDeletedGroupFromEvents (prev, groupId) {
+  return prev.reduce((acc, e) => {
+    const groups = e.groups ?? []
+    if (!groups.includes(groupId)) {
+      acc.push(e)
+      return acc
+    }
+    const nextGroups = groups.filter(gid => gid !== groupId)
+    if (nextGroups.length > 0) acc.push({ ...e, groups: nextGroups })
+    return acc
+  }, [])
+}
+
+function dateSpanDays (startStr, endStr) {
+  if (!startStr || !endStr || endStr <= startStr) return 0
+  const [sy, sm, sd] = startStr.split('-').map(Number)
+  const [ey, em, ed] = endStr.split('-').map(Number)
+  if ([sy, sm, sd, ey, em, ed].some(Number.isNaN)) return 0
+  return Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86400000)
+}
+
+function shiftDateStr (dateStr, days) {
+  if (!dateStr || !days) return ''
+  const [y, m, d] = dateStr.split('-').map(Number)
+  if ([y, m, d].some(Number.isNaN)) return ''
+  const dt = new Date(Date.UTC(y, m - 1, d + days))
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`
+}
+
 function extractURLs (text) {
   if (!text) return []
   const re = /https?:\/\/[^\s<>"']+/gi
@@ -601,6 +630,8 @@ export default function App ({ db, notifs, sync }) {
   const [readyGroupKeys, setReadyGroupKeys] = useState(() => new Set())
   const [blindPeerKey,   setBlindPeerKey]   = useState(null)
   const [syncingGroups,  setSyncingGroups]  = useState(() => new Set())
+  const eventsLoadSeqRef = useRef(0)
+  const groupsLoadSeqRef = useRef(0)
 
   // Incoming pearcal://day and pearcal://event links, from another app (via
   // main.jsx's __pearHandleInvite) or from a link row in an event's notes.
@@ -767,25 +798,30 @@ export default function App ({ db, notifs, sync }) {
       const delta   = (payload && typeof payload === 'object') ? payload.delta : null
 
       if (!delta || delta.fullReload) {
-        // Legacy full-reload path — re-fetch everything for this group.
+        // Legacy full-reload path - re-fetch everything for this group.
+        const seq = ++eventsLoadSeqRef.current
         const fresh = await db.listEvents()
+        if (seq !== eventsLoadSeqRef.current) return
+        let added = []
         setEvents(prev => {
           const prevIds = new Set(prev.map(e => e.id))
-          const newEvents = fresh.filter(e =>
+          added = fresh.filter(e =>
             !prevIds.has(e.id) && (e.groups ?? []).includes(groupId) && !e.isShadow
           )
-          scheduleDefaultReminders(newEvents)
           return fresh
         })
+        if (added.length) scheduleDefaultReminders(added)
         refreshGroupRecord(groupId)
         db.listMyRsvps().then(r => setMyRsvps(r ?? {})).catch(() => {})
         return
       }
 
-      // Delta path — patch state directly from the payload.
+      // Delta path - patch state directly from the payload.
       const changed = delta.changedEvents ?? []
       const removed = delta.removedIds ?? []
       if (changed.length || removed.length) {
+        eventsLoadSeqRef.current++
+        let added = []
         setEvents(prev => {
           const removedSet = new Set(removed)
           const changedMap = new Map(changed.map(e => [e.id, e]))
@@ -803,9 +839,10 @@ export default function App ({ db, notifs, sync }) {
             next.push(e)
             if ((e.groups ?? []).includes(groupId) && !e.isShadow) newEvents.push(e)
           }
-          scheduleDefaultReminders(newEvents)
+          added = newEvents
           return next
         })
+        if (added.length) scheduleDefaultReminders(added)
       }
       if (delta.groupChanged) refreshGroupRecord(groupId)
       if (delta.rsvpsChanged) {
@@ -832,10 +869,10 @@ export default function App ({ db, notifs, sync }) {
     emitter.on('synced',  onSynced)
 
     function onGroupDeleted (groupId) {
+      groupsLoadSeqRef.current++
+      eventsLoadSeqRef.current++
       setGroups(prev => prev.filter(g => g.id !== groupId))
-      setEvents(prev => prev
-        .map(e => ({ ...e, groups: e.groups.filter(gid => gid !== groupId) }))
-        .filter(e => e.groups.length > 0))
+      setEvents(prev => scrubDeletedGroupFromEvents(prev, groupId))
     }
     emitter.on('groupDeleted', onGroupDeleted)
 
@@ -843,10 +880,12 @@ export default function App ({ db, notifs, sync }) {
     // replaced one. Both change the list wholesale.
     async function onRestoreChanged (st) {
       if (!db || !st || (st.state !== 'done' && st.state !== 'copied')) return
+      const gSeq = ++groupsLoadSeqRef.current
       const fresh = await db.listGroups().catch(() => null)
-      if (fresh) setGroups(fresh)
+      if (fresh && gSeq === groupsLoadSeqRef.current) setGroups(fresh)
+      const eSeq = ++eventsLoadSeqRef.current
       const evts = await db.listEvents().catch(() => null)
-      if (evts) setEvents(evts)
+      if (evts && eSeq === eventsLoadSeqRef.current) setEvents(evts)
     }
     emitter.on('restoreChanged', onRestoreChanged)
 
@@ -876,13 +915,15 @@ export default function App ({ db, notifs, sync }) {
     async function onGroupJoined(group) {
       setReadyGroupKeys(prev => { const s = new Set(prev); s.add(group.id); return s })
       if (db) {
+        const gSeq = ++groupsLoadSeqRef.current
         const fresh = await db.listGroups()
-        setGroups(fresh)
-        // Re-mirror Autobase view → local DB in case we previously left
+        if (gSeq === groupsLoadSeqRef.current) setGroups(fresh)
+        // Re-mirror Autobase view -> local DB in case we previously left
         // and our event cleanup removed entries that Autobase won't re-apply
         await db.resyncGroup(group.id).catch(() => {})
+        const eSeq = ++eventsLoadSeqRef.current
         const evts = await db.listEvents()
-        setEvents(evts)
+        if (eSeq === eventsLoadSeqRef.current) setEvents(evts)
       } else {
         setGroups(prev => {
           if (prev.find(g => g.id === group.id)) return prev
@@ -1109,16 +1150,17 @@ export default function App ({ db, notifs, sync }) {
       const template = { ...ev, id: newRootId, date: anchorDate, recurrenceId: '' }
       occurrences = expandRecurring(template).map(o => ({ ...o, recurrenceId: ev.recurrenceId }))
     } else if ((scope === 'future' || scope === 'all') && ev.recurrenceId) {
-      // Non-frequency-change edit on a series — PROPAGATE patch.
-      const PROPAGATE = ['title','allDay','endDate','start','end','reminder',
+      // Non-frequency-change edit on a series - PROPAGATE patch.
+      const PROPAGATE = ['title','allDay','start','end','reminder',
                          ...(options.propagateGroups ? ['groups','invitees'] : []),
-                         'color','desc','location','recurrence','recurrenceEnd','calendarId',
+                         'color','desc','location','meetingLink','rsvpEnabled','recurrence','recurrenceEnd','calendarId',
                          'repeatForever','recurrenceNth','recurrenceWeekday','recurrenceInterval','editPermission']
       const patch = {}
       for (const k of PROPAGATE) patch[k] = ev[k]
+      const spanDays = ev.allDay ? dateSpanDays(ev.date, ev.endDate) : 0
       occurrences = events
         .filter(e => e.recurrenceId === ev.recurrenceId && (scope === 'all' || e.date >= ev.date))
-        .map(e => ({ ...e, ...patch }))
+        .map(e => ({ ...e, ...patch, endDate: spanDays > 0 ? shiftDateStr(e.date, spanDays) : '' }))
     } else {
       occurrences = [ev]
     }
@@ -1129,6 +1171,7 @@ export default function App ({ db, notifs, sync }) {
     // Optimistic UI: update calendar and close modal immediately (no async blocking).
     // On iOS, Autobase.append() and even notification IPC can stall, so we never
     // await them on the hot path. All persistence happens fire-and-forget below.
+    eventsLoadSeqRef.current++
     setEvents(prev => {
       let next = [...prev]
       if (toDelete.length > 0) {
@@ -1485,10 +1528,11 @@ export default function App ({ db, notifs, sync }) {
     if (result?.ok && result.group) {
       setGroups(prev => prev.find(x => x.id === result.group.id) ? prev : [...prev, result.group])
       setReadyGroupKeys(prev => { const s = new Set(prev); s.add(result.group.id); return s })
-      // Re-mirror Autobase view → local DB so pre-existing events sync on rejoin
+      // Re-mirror Autobase view -> local DB so pre-existing events sync on rejoin
       db.resyncGroup(result.group.id).catch(() => {}).then(async () => {
+        const eSeq = ++eventsLoadSeqRef.current
         const evts = await db.listEvents()
-        setEvents(evts)
+        if (eSeq === eventsLoadSeqRef.current) setEvents(evts)
       })
     }
     if (result?.error === 'blocked_from_group') { setBlockedToast(true); setTimeout(() => setBlockedToast(false), 4000) }
@@ -1496,10 +1540,12 @@ export default function App ({ db, notifs, sync }) {
     // decrypt. Refresh from the DB so the warning banner clears and the newly
     // reachable events land.
     if (result?.repaired) {
-      db.listGroups().then(gs => setGroups(gs)).catch(() => {})
+      const gSeq = ++groupsLoadSeqRef.current
+      db.listGroups().then(gs => { if (gSeq === groupsLoadSeqRef.current) setGroups(gs) }).catch(() => {})
       db.resyncGroup(result.group.id).catch(() => {}).then(async () => {
+        const eSeq = ++eventsLoadSeqRef.current
         const evts = await db.listEvents().catch(() => null)
-        if (evts) setEvents(evts)
+        if (evts && eSeq === eventsLoadSeqRef.current) setEvents(evts)
       })
     }
     // TODO #145 - dismiss ONLY when there is nothing left to say. This used to
@@ -1572,22 +1618,22 @@ export default function App ({ db, notifs, sync }) {
       await db.deleteGroup(id)
       await sync?.leaveGroup(id).catch(() => {})
     }
+    groupsLoadSeqRef.current++
+    eventsLoadSeqRef.current++
     setGroups(prev => prev.filter(g => g.id !== id))
-    // Scrub group from events; remove events that now belong to no group
-    setEvents(prev => prev
-      .map(e => ({ ...e, groups: e.groups.filter(gid => gid !== id) }))
-      .filter(e => e.groups.length > 0))
+    // Scrub group from events; keep personal events and events still in other groups
+    setEvents(prev => scrubDeletedGroupFromEvents(prev, id))
     setSettingsGroup(null)
   }, [db, sync, groups, profile])
 
   const removeBrokenGroup = useCallback(async (id) => {
-    if (sync?.removeBrokenGroup) await sync.removeBrokenGroup(id).catch(() => {})
+    if (db?.removeBrokenGroup) await db.removeBrokenGroup(id).catch(() => {})
+    groupsLoadSeqRef.current++
+    eventsLoadSeqRef.current++
     setGroups(prev => prev.filter(g => g.id !== id))
-    setEvents(prev => prev
-      .map(e => ({ ...e, groups: e.groups.filter(gid => gid !== id) }))
-      .filter(e => e.groups.length > 0))
+    setEvents(prev => scrubDeletedGroupFromEvents(prev, id))
     setSettingsGroup(null)
-  }, [sync])
+  }, [db])
 
   const removeMember = useCallback(async (g, uid) => {
     const removedMember = g.members.find(m => m.id === uid)
@@ -2070,6 +2116,7 @@ export default function App ({ db, notifs, sync }) {
         {modal && (
           <EventModal modal={modal} setModal={setModal} groups={groups} calendars={cal.calendars} profile={profile} db={db}
             events={events} onForward={forwardBusyTime}
+            onPrivateNoteChange={(id, note) => setEvents(prev => prev.map(x => x.id === id ? { ...x, privateNote: note } : x))}
             onSave={saveEvent} onDelete={deleteEvent} onDeleteSeries={deleteEventSeries} REMINDER_OPTIONS={REMINDER_OPTIONS}
             closeRef={closeEventModalRef} notifs={notifs} setMyRsvps={setMyRsvps}
             onRequestConfirm={req => {
@@ -3496,7 +3543,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
           openCreate={openCreate} setModal={setModal} use24h={use24h}
           groups={groups} filterGroupIds={filterGroupIds} setFilterGroupIds={setFilterGroupIds}
           onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
-          slideDir={slideDir} isSliding={isSliding} />
+          slideDir={slideDir} isSliding={isSliding} myRsvps={myRsvps} myProfileId={profile?.id} />
       )}
 
     </div>
@@ -3504,6 +3551,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
 }
 
 function DonationReminderModal ({ sync, onDonate, onDismiss }) {
+  useBackHandler(true, onDismiss)
   return (
     <div style={{ position:'fixed', inset:0, zIndex:490, background:'rgba(0,0,0,0.75)',
       display:'flex', alignItems:'center', justifyContent:'center', padding:'0 28px' }}>
@@ -3537,6 +3585,7 @@ function DonationReminderModal ({ sync, onDonate, onDismiss }) {
 // One-time explainer shown after updating to the version that made new groups
 // encrypted. Gated by profile.encryptionNoticeSeen (proposal 2026-07-15).
 function EncryptionNoticeModal ({ onDismiss }) {
+  useBackHandler(true, onDismiss)
   return (
     <div style={{ position:'fixed', inset:0, zIndex:490, background:'rgba(0,0,0,0.75)',
       display:'flex', alignItems:'center', justifyContent:'center', padding:'0 28px' }}>
@@ -4533,7 +4582,7 @@ function RemindersEditor ({ reminders, setReminders }) {
   )
 }
 
-function EventModal ({ modal, setModal, groups, calendars = [], profile, events = [], onSave, onForward, onDelete, onDeleteSeries, REMINDER_OPTIONS, db, onRequestConfirm, closeRef, notifs, setMyRsvps }) {
+function EventModal ({ modal, setModal, groups, calendars = [], profile, events = [], onSave, onForward, onPrivateNoteChange, onDelete, onDeleteSeries, REMINDER_OPTIONS, db, onRequestConfirm, closeRef, notifs, setMyRsvps }) {
   const [ev, setEv] = useState(modal.event)
   const origDate = modal.mode === 'edit' ? modal.event.date : null
   const set = (k, v) => setEv(e => ({ ...e, [k]:v }))
@@ -4869,18 +4918,23 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   <div key={i}
                     onMouseDown={() => {
                       setShowSuggestions(false)
-                      setEv(prev => ({
-                        ...prev,
-                        title: s,
-                        ...(match ? {
-                          allDay:   match.allDay ?? prev.allDay,
-                          start:    match.start ?? prev.start,
-                          end:      match.end ?? prev.end,
-                          location: match.location ?? prev.location,
-                          meetingLink: match.meetingLink ?? prev.meetingLink,
-                          endDate:  match.endDate ?? prev.endDate,
-                        } : {}),
-                      }))
+                      if (match?.location) setLocOpen(true)
+                      if (match?.meetingLink) setMlOpen(true)
+                      setEv(prev => {
+                        const matchSpan = match?.allDay ? dateSpanDays(match.date, match.endDate) : 0
+                        return {
+                          ...prev,
+                          title: s,
+                          ...(match ? {
+                            allDay:   match.allDay ?? prev.allDay,
+                            start:    match.start ?? prev.start,
+                            end:      match.end ?? prev.end,
+                            location: match.location ?? prev.location,
+                            meetingLink: match.meetingLink ?? prev.meetingLink,
+                            endDate:  matchSpan > 0 ? shiftDateStr(prev.date, matchSpan) : '',
+                          } : {}),
+                        }
+                      })
                     }}
                     style={{ padding:'10px 12px', fontSize:14, color:colors.text.primary,
                       cursor:'pointer', borderBottom: i < suggestions.length - 1 ? `1px solid ${colors.border}` : 'none',
@@ -4901,7 +4955,10 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               textTransform:'uppercase', marginBottom:12 }}>When</div>
             <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
               <div><Label>Date</Label>
-                <input type="date" style={inputStyle} value={ev.date} onChange={e => set('date', e.target.value)} />
+                <input type="date" style={inputStyle} value={ev.date} onChange={e => {
+                  const nextDate = e.target.value
+                  setEv(prev => ({ ...prev, date: nextDate, endDate: prev.endDate && nextDate && prev.endDate < nextDate ? '' : prev.endDate }))
+                }} />
               </div>
               <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                 <span style={{ fontSize:14, color: colors.text.primary }}>All Day</span>
@@ -4919,9 +4976,11 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                     <input type="time" style={inputStyle} value={ev.start} onChange={e => {
                       const newStart = e.target.value
                       set('start', newStart)
-                      const [h, mins] = newStart.split(':').map(Number)
-                      const endH = String((h + 1) % 24).padStart(2, '0')
-                      set('end', endH + ':' + String(mins).padStart(2, '0'))
+                      const parts = newStart.split(':').map(Number)
+                      if (parts.length === 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
+                        const endH = String((parts[0] + 1) % 24).padStart(2, '0')
+                        set('end', endH + ':' + String(parts[1]).padStart(2, '0'))
+                      }
                     }} />
                   </div>
                   <div><Label>End</Label>
@@ -5411,6 +5470,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                     const v = e.target.value
                     set('privateNote', v)
                     if (modal.mode === 'edit' && ev.id) {
+                      onPrivateNoteChange?.(ev.id, v)
                       db?.putPrivateNote(ev.id, v).catch(() => {})
                     }
                   }} />
@@ -5507,7 +5567,7 @@ function JoinGroupModal ({ onClose, closeRef, db, sync, onJoined, onPendingJoin 
               style={{ width:'100%', minHeight:80, borderRadius:10, padding:'10px 12px',
                 fontSize:13, fontFamily:'inherit', resize:'none', boxSizing:'border-box',
                 background: colors.surface.input, border:'1px solid ' + (pasteErr ? '#D45F7A' : colors.border),
-                color:'#111', outline:'none' }} />
+                color: colors.text.primary, outline:'none' }} />
             {pasteErr && <div style={{ fontSize:12, color:'#D45F7A' }}>{pasteErr}</div>}
             <div style={{ display:'flex', gap:8 }}>
               <button onClick={() => { setPasteMode(false); setPasteUrl(''); setPasteErr('') }}
@@ -5846,6 +5906,7 @@ function InviteOptionsModal ({ group, link, sync, onQrGroup, onClose, closeRef }
 // The seeder section's modal: a question with two buttons, a spinner while a
 // pairing or Stop using runs, or a result with one button.
 function SeederModal ({ title, text, busy = false, confirmLabel, danger = false, onConfirm, onClose, closeLabel = 'Cancel' }) {
+  useBackHandler(!busy && !!onClose, onClose)
   return (
     <div data-testid="seeder-modal" style={{ position:'fixed', inset:0, zIndex:1000, display:'flex',
       alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.55)', padding:24, fontFamily:FONT }}>
@@ -5900,10 +5961,16 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
   const [transferPicker, setTransferPicker] = useState(false)
   const [showAllHistory, setShowAllHistory] = useState(false)
   const fileRef = useRef()
+  const myCamConsumerRef = useRef(null)
+  useEffect(() => () => {
+    if (myCamConsumerRef.current && activeCameraConsumer.current === myCamConsumerRef.current) {
+      activeCameraConsumer.current = null
+    }
+  }, [])
   const isOwner  = g.ownerId === me?.id
   const isAdmin  = !isOwner && (g.admins ?? []).includes(me?.id)
   const canManage = isOwner || isAdmin
-  const isMember = g.members.some(m => m.id === me?.id)
+  const isMember = (g.members ?? []).some(m => m.id === me?.id)
   // GitHub #399: a join that never reached the owner has no owner timestamp and
   // a placeholder owner. Never offer a claim off that (see src/lib/claimOffer.js).
   const {
@@ -6036,8 +6103,10 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                       <div style={{ fontSize:14, color: colors.text.primary }}>{m.name}</div>
                       <div style={{ fontSize:11, color:colors.text.muted }}>Invite sent</div>
                     </div>
-                    <button onClick={() => {
-                        const link = window.__pearBuildReinviteLink?.(g, me?.id ?? 'unknown')
+                    <button onClick={async () => {
+                        const link = db?.buildReinvite
+                          ? await db.buildReinvite(g.id).catch(() => null)
+                          : window.__pearBuildReinviteLink?.(g, me?.id ?? 'unknown')
                         if (!link) return
                         if (sync) sync.nativeShare(`Join ${g.name} on PearCal`, link)
                         else navigator.clipboard?.writeText(link)
@@ -6113,7 +6182,9 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                           removedMembers: (g.removedMembers ?? []).filter(x => x.id !== m.id),
                           pendingInvites: [...(g.pendingInvites ?? []), memberRecord] }
                         setG(updated)
-                        const link = window.__pearBuildReinviteLink?.(g, me?.id ?? 'unknown')
+                        const link = db?.buildReinvite
+                          ? await db.buildReinvite(g.id).catch(() => null)
+                          : window.__pearBuildReinviteLink?.(g, me?.id ?? 'unknown')
                         if (!link) return
                         if (sync) sync.nativeShare(`Join ${g.name} on PearCal`, link)
                         else navigator.clipboard?.writeText(link)
@@ -6140,7 +6211,12 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
               <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:6, flexShrink:0 }}>
                 <GroupIcon group={g} size={72} radius={18} />
                 <div style={{ display:'flex', gap:6 }}>
-                  <button onClick={() => { activeCameraConsumer.current = b64 => { if (b64) set('icon', b64) }; window.__pearSync?.takePhoto?.() }}
+                  <button onClick={() => {
+                    const fn = b64 => { if (b64) set('icon', b64) }
+                    myCamConsumerRef.current = fn
+                    activeCameraConsumer.current = fn
+                    window.__pearSync?.takePhoto?.()
+                  }}
                     style={{ fontSize:11, padding:'4px 8px', borderRadius:6, border:`1px solid ${colors.border}`,
                       background:'transparent', color:colors.text.primary, cursor:'pointer', fontFamily:FONT,
                       display:'flex', alignItems:'center', gap:4 }}>
@@ -6479,9 +6555,16 @@ function NewGroupModal ({ onClose, onAdd, onUpdate, me, sync, onCreated, closeRe
   const [nameErr,        setNameErr]        = useState('')
   const [creating,       setCreating]       = useState(false)
   const fileRef = useRef()
+  const myCamConsumerRef = useRef(null)
 
   useEffect(() => {
     if (closeRef) closeRef.current = () => { bsCloseRef.current?.(); return true }
+    return () => {
+      if (closeRef) closeRef.current = null
+      if (myCamConsumerRef.current && activeCameraConsumer.current === myCamConsumerRef.current) {
+        activeCameraConsumer.current = null
+      }
+    }
   }, [])
 
   function handleImageUpload (e) {
@@ -6506,6 +6589,7 @@ function NewGroupModal ({ onClose, onAdd, onUpdate, me, sync, onCreated, closeRe
       bsCloseRef.current?.()
     } catch (e) {
       console.error('[createGroup]', e?.message || e)
+      setNameErr(e?.message || 'Could not create group. Please try again.')
     } finally {
       setCreating(false)
     }
@@ -6553,7 +6637,12 @@ function NewGroupModal ({ onClose, onAdd, onUpdate, me, sync, onCreated, closeRe
             )}
             <input ref={fileRef} type="file" accept="image/*" style={{ display:'none' }} onChange={handleImageUpload} />
             <div style={{ display:'flex', gap:8 }}>
-              <button onClick={() => { activeCameraConsumer.current = b64 => { if (b64) setIcon(b64) }; window.__pearSync?.takePhoto?.() }}
+              <button onClick={() => {
+                const fn = b64 => { if (b64) setIcon(b64) }
+                myCamConsumerRef.current = fn
+                activeCameraConsumer.current = fn
+                window.__pearSync?.takePhoto?.()
+              }}
                 style={{ fontSize:12, padding:'6px 14px', borderRadius:8, border:`1px solid var(--color-border)`,
                   background:'transparent', color:'var(--color-text)', cursor:'pointer', fontFamily:FONT,
                   display:'flex', alignItems:'center', gap:5 }}>
@@ -6671,6 +6760,13 @@ function ScopeSheet ({ ev, onSave, onDismiss, closeRef }) {
       return () => { closeRef.current = null }
     }
   }, [])
+  const chosenRef = useRef(false)
+  function pickScope (scope) {
+    if (chosenRef.current) return
+    chosenRef.current = true
+    bsCloseRef.current?.()
+    setTimeout(() => onSave(ev, scope), 280)
+  }
   return (
     <BottomSheet onClose={onDismiss} zIndex={250} closeRef={bsCloseRef}>
       <div style={{ padding:'24px 20px 8px', display:'flex', flexDirection:'column', alignItems:'center', gap:10, textAlign:'center' }}>
@@ -6679,9 +6775,9 @@ function ScopeSheet ({ ev, onSave, onDismiss, closeRef }) {
         <div style={{ fontSize:14, color:'var(--color-muted)', lineHeight:1.5 }}>
           Apply changes to just this event, this and future events, or every event in the series?
         </div>
-        <Button onClick={() => { bsCloseRef.current?.(); setTimeout(() => onSave(ev, 'one'), 280) }}>This Event</Button>
-        <Button onClick={() => { bsCloseRef.current?.(); setTimeout(() => onSave(ev, 'future'), 280) }}>This & Future</Button>
-        <Button onClick={() => { bsCloseRef.current?.(); setTimeout(() => onSave(ev, 'all'), 280) }}>Entire Series</Button>
+        <Button onClick={() => pickScope('one')}>This Event</Button>
+        <Button onClick={() => pickScope('future')}>This & Future</Button>
+        <Button onClick={() => pickScope('all')}>Entire Series</Button>
         <Button variant="secondary" onClick={() => bsCloseRef.current?.()} style={{ marginBottom:8 }}>
           Cancel
         </Button>
@@ -6699,6 +6795,13 @@ function DeleteScopeSheet ({ onChoose, onDismiss, closeRef }) {
       return () => { closeRef.current = null }
     }
   }, [])
+  const chosenRef = useRef(false)
+  function pickDeleteScope (scope) {
+    if (chosenRef.current) return
+    chosenRef.current = true
+    bsCloseRef.current?.()
+    setTimeout(() => onChoose(scope), 280)
+  }
   return (
     <BottomSheet onClose={onDismiss} zIndex={250} closeRef={bsCloseRef}>
       <div style={{ padding:'24px 20px 8px', display:'flex', flexDirection:'column', alignItems:'center', gap:12, textAlign:'center' }}>
@@ -6708,12 +6811,12 @@ function DeleteScopeSheet ({ onChoose, onDismiss, closeRef }) {
           Delete just this event, or the entire series?
         </div>
         <div style={{ display:'flex', gap:10, width:'100%', marginTop:8 }}>
-          <button onClick={() => { bsCloseRef.current?.(); setTimeout(() => onChoose('one'), 280) }}
+          <button onClick={() => pickDeleteScope('one')}
             style={{ flex:1, padding:'12px', borderRadius:12, border:'none', fontFamily:FONT,
               background:'var(--color-destructive)', color:'#fff', fontSize:14, cursor:'pointer' }}>
             This Event
           </button>
-          <button onClick={() => { bsCloseRef.current?.(); setTimeout(() => onChoose('all'), 280) }}
+          <button onClick={() => pickDeleteScope('all')}
             style={{ flex:1, padding:'12px', borderRadius:12, border:'none', fontFamily:FONT,
               background:'var(--color-destructive)', color:'#fff', fontSize:14, cursor:'pointer' }}>
             Entire Series
@@ -6733,6 +6836,7 @@ function DeleteScopeSheet ({ onChoose, onDismiss, closeRef }) {
 // ─── Confirm Sheet ────────────────────────────────────────────────────────────
 function ConfirmSheet ({ title, message, icon, confirmLabel, dangerous, onConfirm, onDismiss, closeRef }) {
   const bsCloseRef = useRef(null)
+  const confirmedRef = useRef(false)
 
   useEffect(() => {
     if (closeRef) {
@@ -6740,6 +6844,13 @@ function ConfirmSheet ({ title, message, icon, confirmLabel, dangerous, onConfir
       return () => { closeRef.current = null }
     }
   }, [])
+
+  function handleConfirm () {
+    if (confirmedRef.current) return
+    confirmedRef.current = true
+    bsCloseRef.current?.()
+    setTimeout(onConfirm, 280)
+  }
 
   return (
     <BottomSheet onClose={onDismiss} zIndex={250} closeRef={bsCloseRef}>
@@ -6754,7 +6865,7 @@ function ConfirmSheet ({ title, message, icon, confirmLabel, dangerous, onConfir
             Cancel
           </Button>
           <Button variant={dangerous ? 'danger' : 'primary'}
-            onClick={() => { bsCloseRef.current?.(); setTimeout(onConfirm, 280) }} style={{ flex:1 }}>
+            onClick={handleConfirm} style={{ flex:1 }}>
             {confirmLabel}
           </Button>
         </div>
@@ -6974,9 +7085,11 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
         await web.updateSubscription(webEditing.id, { url: webEditing.url, name: webEditing.name.trim(), color: webEditing.color })
         setWebEditing(null)
       } else {
-        const { error } = await web.addSubscription({ url: webEditing.url, name: webEditing.name, color: webEditing.color })
-        if (error) setWebErr('Added, but the first download failed: ' + error + ' PearCal will keep trying.')
-        else setWebEditing(null)
+        const { sub, error } = await web.addSubscription({ url: webEditing.url, name: webEditing.name, color: webEditing.color })
+        if (error) {
+          if (sub?.id) setWebEditing(prev => prev ? { ...prev, id: sub.id, name: sub.name ?? prev.name } : prev)
+          setWebErr('Added, but the first download failed: ' + error + ' PearCal will keep trying.')
+        } else setWebEditing(null)
       }
     } catch (e) { setWebErr(e?.message ?? String(e)) } finally { setBusy(false) }
   }
@@ -7789,6 +7902,11 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   const [renameSaving,     setRenameSaving]     = useState(false)
   const [removeConfirmKey, setRemoveConfirmKey] = useState(null)
   const [removingKey,      setRemovingKey]      = useState(null)
+  const [removeDeviceErr,  setRemoveDeviceErr]  = useState('')
+
+  useBackHandler(!!reportOpen, () => setReportOpen(null))
+  useBackHandler(!!rebuildConfirm && !reclaimBusy, () => setRebuildConfirm(false))
+  useBackHandler(!!sweepReport && !sweepBusy, () => { setSweepReport(null); setSweepResult(null) })
 
   async function saveName () {
     setSaving(true)
@@ -7956,15 +8074,22 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   async function confirmRemoveDevice (writerKey) {
     if (!writerKey || removingKey) return
     setRemovingKey(writerKey)
+    setRemoveDeviceErr('')
     try {
-      await db.removeDeviceFromList(writerKey)
+      const res = await db.removeDeviceFromList(writerKey)
+      if (res && res.ok === false) {
+        setRemoveDeviceErr(res.reason === 'not_writable' ? 'Cannot remove device while offline or syncing.' : (res.reason || 'Could not remove device.'))
+        setRemovingKey(null)
+        return
+      }
       // Optimistic local prune; apply event will follow and reconcile.
       setLinkedDevices(list => list.filter(d => d.writerKey !== writerKey))
+      setRemoveConfirmKey(null)
     } catch (e) {
       console.error('removeDeviceFromList failed', e)
+      setRemoveDeviceErr(e?.message || 'Could not remove device.')
     }
     setRemovingKey(null)
-    setRemoveConfirmKey(null)
   }
 
   async function cancelDevicePairing () {
@@ -8422,8 +8547,11 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                         <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.5, textAlign:'center' }}>
                           Remove <span style={{ color: colors.text.primary, fontWeight:400 }}>{label}</span> from your devices list?
                         </div>
+                        {removeDeviceErr && (
+                          <div style={{ fontSize:12, color:'var(--color-destructive)', textAlign:'center' }}>{removeDeviceErr}</div>
+                        )}
                         <div style={{ display:'flex', justifyContent:'center', gap:8 }}>
-                          <button onClick={e => { e.stopPropagation(); setRemoveConfirmKey(null) }}
+                          <button onClick={e => { e.stopPropagation(); setRemoveDeviceErr(''); setRemoveConfirmKey(null) }}
                             disabled={isRemoving}
                             style={{ padding:'6px 12px', borderRadius:8, fontSize:13, 
                               fontFamily:FONT, border:`1px solid ${colors.border}`, background:'transparent',
@@ -8454,7 +8582,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                         {d.isThisDevice ? (
                           <CaretRight size={14} weight="thin" color="var(--color-muted)" />
                         ) : (
-                          <button onClick={e => { e.stopPropagation(); setRemoveConfirmKey(d.writerKey) }}
+                          <button onClick={e => { e.stopPropagation(); setRemoveDeviceErr(''); setRemoveConfirmKey(d.writerKey) }}
                             aria-label="Remove device"
                             style={{ background:'transparent', border:'none', padding:6,
                               cursor:'pointer', display:'flex', alignItems:'center',
