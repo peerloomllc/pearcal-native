@@ -525,7 +525,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
                     setEncryptedImport(null); setUnlockPw('')
                     onImportIcs?.({ events: parsed, filename: fname, calName: icsCalendarName(decrypted) })
                   } catch (e) {
-                    setIcsError(e?.message === 'wrong password' ? 'Wrong password.' : (e?.message || 'Could not unlock backup.'))
+                    setIcsError(/wrong password/i.test(e?.message || '') ? 'Wrong password.' : (e?.message || 'Could not unlock backup.'))
                   } finally {
                     setUnlockBusy(false)
                   }
