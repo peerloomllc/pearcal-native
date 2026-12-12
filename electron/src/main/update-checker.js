@@ -66,6 +66,7 @@ function _fetchLatest () {
         return reject(new Error('github status ' + res.statusCode))
       }
       res.on('data', (chunk) => { body += chunk.toString() })
+      res.on('error', reject)
       res.on('end', () => {
         try { resolve(JSON.parse(body)) } catch (e) { reject(e) }
       })
@@ -104,7 +105,9 @@ function start ({ getMainWindow }) {
   _skipFile = _skippedPath()
 
   ipcMain.handle('update:open', (_e, url) => {
-    if (typeof url === 'string' && /^https?:\/\//.test(url)) shell.openExternal(url)
+    if (typeof url === 'string' && /^https?:\/\//.test(url)) {
+      return shell.openExternal(url).catch(err => console.warn('[update] openExternal failed:', err?.message ?? err))
+    }
   })
   ipcMain.handle('update:skip', (_e, tag) => {
     if (typeof tag !== 'string' || !tag) return
