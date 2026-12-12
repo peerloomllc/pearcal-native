@@ -6,7 +6,7 @@ const originalHandler = (global as any).ErrorUtils?.getGlobalHandler?.()
   if (!isFatal && error?.message?.includes('keep awake')) return
   originalHandler?.(error, isFatal)
 })
-import { View, Text, StyleSheet, NativeModules, Platform, BackHandler, AppState, Animated, Easing, DeviceEventEmitter } from 'react-native'
+import { View, Text, StyleSheet, NativeModules, Platform, BackHandler, AppState, Appearance, Animated, Easing, DeviceEventEmitter } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { Worklet } from 'react-native-bare-kit'
 import b4a from 'b4a'
@@ -1235,6 +1235,22 @@ export default function Root () {
     return () => sub.remove()
   }, [])
 
+  // Forward OS light/dark changes into the WebView (TODO #196). Needed on
+  // Android where WebView prefers-color-scheme does not track night mode
+  // reliably, and keeps iOS in sync immediately on system theme flips.
+  useEffect(() => {
+    if (!webViewReady) return
+    const pushScheme = (cs: string | null | undefined) => {
+      const scheme = cs === 'light' ? 'light' : 'dark'
+      webViewRef.current?.injectJavaScript(
+        `window.__pearColorScheme=${JSON.stringify(scheme)};window.dispatchEvent(new Event('pearcolorscheme'));true;`
+      )
+    }
+    pushScheme(Appearance.getColorScheme())
+    const sub = Appearance.addChangeListener(({ colorScheme }) => pushScheme(colorScheme))
+    return () => sub.remove()
+  }, [webViewReady])
+
   // Trigger resync when app returns to foreground
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state: string) => {
@@ -1302,7 +1318,7 @@ export default function Root () {
       javaScriptEnabled
       domStorageEnabled
       originWhitelist={['*']}
-      injectedJavaScriptBeforeContentLoaded={`window.__pearPlatform=${JSON.stringify(Platform.OS)};${(() => {
+      injectedJavaScriptBeforeContentLoaded={`window.__pearPlatform=${JSON.stringify(Platform.OS)};window.__pearColorScheme=${JSON.stringify(Appearance.getColorScheme() === 'light' ? 'light' : 'dark')};${(() => {
         const mod = (NativeModules as any).PearCalScreenshot
         const scene = mod?.scene ?? 0
         const dark = mod?.dark ?? -1

@@ -122,4 +122,5 @@ export function setTheme (mode) {
   if (typeof document === 'undefined') return
   const m = mode === 'light' ? 'light' : 'dark'
   document.documentElement.setAttribute('data-theme', m)
+  document.documentElement.style.colorScheme = m
 }

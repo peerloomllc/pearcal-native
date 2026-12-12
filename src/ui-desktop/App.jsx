@@ -41,6 +41,7 @@ import { RecoveryPhraseModal } from './components/RecoveryPhraseModal.jsx'
 import { parsePearLink, findLinkedEvent, MISSING_EVENT_MESSAGE } from '../ui-shared/lib/pearLinks.js'
 import { defaultGroupsFor } from '../ui-shared/lib/defaultGroup.js'
 import { defaultStartupView } from '../ui-shared/lib/defaultView.js'
+import { themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
 
 const FONT = "'Manrope', -apple-system, BlinkMacSystemFont, sans-serif"
 
@@ -66,19 +67,21 @@ const LIGHT_TOKENS = {
 
 export default function App ({ db, notifs, sync }) {
   const [profile, setProfile] = useProfile(db, emitter)
-  // Theme is device-local: profile.dark is stored in the local Hyperbee but
-  // updateProfile only syncs name/avatar via the personal autobase, so each
-  // paired device keeps its own dark/light preference. Default dark for
-  // backward compatibility with the original desktop ship.
-  const isDark = profile?.dark ?? true
+  // Theme is device-local: profile.themeMode (and legacy profile.dark) lives
+  // in local Hyperbee only, since updateProfile syncs just name and avatar.
+  const [systemDark, setSystemDark] = useState(() => readSystemDark())
+  useEffect(() => subscribeSystemDark(setSystemDark), [])
+  const isDark = resolveIsDark(themeModeFromProfile(profile), systemDark)
   const tokens = isDark ? DARK_TOKENS : LIGHT_TOKENS
   // Stamp the theme onto <body> so the global hover-wash CSS var (in
-  // electron/src/renderer/index.html) picks the right tint — white wash
+  // electron/src/renderer/index.html) picks the right tint - white wash
   // for dark surfaces, black wash for light. Without this, light-mode
   // hover is invisible (white-on-white).
   useEffect(() => {
     if (typeof document === 'undefined') return
-    document.body.setAttribute('data-theme', isDark ? 'dark' : 'light')
+    const theme = isDark ? 'dark' : 'light'
+    document.body.setAttribute('data-theme', theme)
+    document.documentElement.style.colorScheme = theme
   }, [isDark])
   const [groups, setGroups] = useGroups(db)
   // #163 - desktop already bridged `pendingApproval` in main.jsx and already had
