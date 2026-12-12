@@ -38,7 +38,7 @@ import {
   expandRecurring, stepRecurrenceDate, fmtDate, parseDate,
   withBirthdayTitle, parseBirthday, birthdayEvent, listBirthdays, planForeverExtensions,
   formatTime, formatRelativeTime, todayStr, dateStr, formatBytes,
-  getUSFederalHolidays, getCanadaHolidays, getBitcoinHolidays, getUKHolidays, HOLIDAY_COUNTRIES,
+  getUSFederalHolidays, getCanadaHolidays, getBitcoinHolidays, getUKHolidays, HOLIDAY_COUNTRIES, filterHolidayCountries,
   holidayEventId, holidayCalendarIds, strayHolidayEvents,
   useProfile, useRsvps, useGroups, useEvents, useHolidayRepair, useCalendars, useWebCalendars,
   emitter, Tour,
@@ -7652,6 +7652,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   const [saving,     setSaving]     = useState(false)
   const [photoSaving, setPhotoSaving] = useState(false)
   const [holidayWorking,    setHolidayWorking]    = useState(false)
+  const [holidayQuery,      setHolidayQuery]      = useState('')
   const [holidaysOpen,      setHolidaysOpen]      = useState((profile?.holidayCountries ?? []).length > 0)
   const [personalOpen,      setPersonalOpen]      = useState(false)
   const [advancedOpen,      setAdvancedOpen]      = useState(false)
@@ -8185,7 +8186,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         </div>
       </div>
 
-      <div style={{ maxHeight: personalOpen ? '2000px' : '0px', overflow:'hidden',
+      <div style={{ maxHeight: personalOpen ? '3000px' : '0px', overflow:'hidden',
         transition:'max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1)' }}>
 
       {/* Appearance (TODO #196) */}
@@ -8449,28 +8450,44 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         }
 
         const anyEnabled = activeCountries.size > 0
+        const filteredCountries = filterHolidayCountries(holidayQuery, allCountries)
         return (
           <>
             <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-              HOLIDAYS
+              HOLIDAYS{anyEnabled ? ` (${activeCountries.size} ON)` : ''}
             </div>
             <div style={{ marginBottom:12,
               opacity: holidayWorking ? 0.6 : 1, transition:'opacity 0.2s' }}>
               <div style={{ padding:'14px 16px' }}>
-                {allCountries.map(({ code, flag, label, fn, color: flagColor }, i) => (
-                  <div key={code} style={{ display:'flex', alignItems:'center', gap:10,
-                    padding:'10px 0', borderBottom: i < allCountries.length - 1 ? `1px solid ${colors.border}` : 'none' }}>
-                    <span style={{ fontSize:20, color: flagColor }}>{flag}</span>
-                    <div style={{ flex:1 }}>
-                      <div style={{ fontSize:13, color: colors.text.primary }}>{label}</div>
-                      <div style={{ fontSize:11, color:colors.text.muted }}>
-                        {fn(thisYear).length} holidays · {thisYear}–{thisYear + 1}
-                      </div>
+                <input
+                  type="text"
+                  value={holidayQuery}
+                  onChange={e => setHolidayQuery(e.target.value)}
+                  placeholder="Filter countries…"
+                  style={{ width:'100%', boxSizing:'border-box', padding:'8px 12px', marginBottom:10,
+                    borderRadius:10, fontSize:13, border:`1px solid ${colors.border}`,
+                    background:colors.surface.input, color:colors.text.primary, fontFamily:FONT, outline:'none' }}
+                />
+                <div style={{ maxHeight:280, overflowY:'auto', WebkitOverflowScrolling:'touch' }}>
+                  {filteredCountries.length === 0 ? (
+                    <div style={{ fontSize:12, color:colors.text.muted, textAlign:'center', padding:'12px 0' }}>
+                      No matching countries.
                     </div>
-                    <Toggle val={activeCountries.has(code)}
-                      onChange={v => !holidayWorking && toggleCountry(code, fn, v)} accent={colors.primary} />
-                  </div>
-                ))}
+                  ) : filteredCountries.map(({ code, flag, label, fn, color: flagColor }, i) => (
+                    <div key={code} style={{ display:'flex', alignItems:'center', gap:10,
+                      padding:'10px 0', borderBottom: i < filteredCountries.length - 1 ? `1px solid ${colors.border}` : 'none' }}>
+                      <span style={{ fontSize:20, color: flagColor }}>{flag}</span>
+                      <div style={{ flex:1 }}>
+                        <div style={{ fontSize:13, color: colors.text.primary }}>{label}</div>
+                        <div style={{ fontSize:11, color:colors.text.muted }}>
+                          {fn(thisYear).length} holidays · {thisYear}–{thisYear + 1}
+                        </div>
+                      </div>
+                      <Toggle val={activeCountries.has(code)}
+                        onChange={v => !holidayWorking && toggleCountry(code, fn, v)} accent={colors.primary} />
+                    </div>
+                  ))}
+                </div>
                 {anyEnabled && (
                   <div style={{ fontSize:11, color:colors.text.muted, marginTop:10 }}>
                     Added to your personal calendar. Toggle off to remove.

@@ -46,7 +46,45 @@ function applySubstitutes (list) {
   return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
 }
 
-// Computus (Anonymous Gregorian algorithm) → { month, day } of Easter Sunday.
+function nthWeekday (y, m, weekday, n) {
+  const first = new Date(y, m - 1, 1).getDay()
+  const d = 1 + (weekday - first + 7) % 7 + (n - 1) * 7
+  return ymd(y, m, d)
+}
+function lastWeekday (y, m, weekday) {
+  const last = new Date(y, m, 0).getDate()
+  const lastDow = new Date(y, m - 1, last).getDay()
+  return ymd(y, m, last - ((lastDow - weekday + 7) % 7))
+}
+function easterOffset (year, days) {
+  const { month, day } = computeEaster(year)
+  return shift(year, month, day, days)
+}
+function weekdayOnOrAfter (y, m, d, weekday) {
+  const dow = new Date(y, m - 1, d).getDay()
+  return shift(y, m, d, (weekday - dow + 7) % 7)
+}
+function sortByDate (list) {
+  return list.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
+}
+
+// Japan's Sunday-only substitute rule (furikae kyujitsu): a holiday landing on
+// Sunday moves forward to the next non-holiday weekday. Saturday holidays stay
+// on Saturday.
+function applySundaySubstitutes (list) {
+  const out = list.map(h => ({ ...h }))
+  const taken = new Set(out.filter(h => dayOfWeek(h.date) !== 0).map(h => h.date))
+  const moved = sortByDate(out.filter(h => dayOfWeek(h.date) === 0))
+  for (const h of moved) {
+    let d = h.date
+    do { d = nextDay(d) } while (dayOfWeek(d) === 0 || taken.has(d))
+    taken.add(d)
+    h.date = d
+  }
+  return sortByDate(out)
+}
+
+// Computus (Anonymous Gregorian algorithm) -> { month, day } of Easter Sunday.
 export function computeEaster (year) {
   const a = year % 19
   const b = Math.floor(year / 100)
@@ -182,26 +220,10 @@ export function getMexicoHolidays (year) {
 }
 
 export function getUKHolidays (year) {
-  function nthWeekday (y, m, weekday, n) {
-    const first = new Date(y, m - 1, 1).getDay()
-    let d = 1 + (weekday - first + 7) % 7 + (n - 1) * 7
-    return ymd(y, m, d)
-  }
-  function lastWeekday (y, m, weekday) {
-    const last = new Date(y, m, 0).getDate()
-    const lastDow = new Date(y, m - 1, last).getDay()
-    return ymd(y, m, last - ((lastDow - weekday + 7) % 7))
-  }
-  const { month: em, day: ed } = computeEaster(year)
-  const easter = new Date(year, em - 1, ed)
-  function easterOffset (days) {
-    const d = new Date(easter); d.setDate(d.getDate() + days)
-    return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate())
-  }
   return applySubstitutes([
     { title: "New Year's Day",          date: ymd(year, 1, 1)          },
-    { title: 'Good Friday',             date: easterOffset(-2)         },
-    { title: 'Easter Monday',           date: easterOffset(1)          },
+    { title: 'Good Friday',             date: easterOffset(year, -2)   },
+    { title: 'Easter Monday',           date: easterOffset(year, 1)    },
     { title: 'Early May Bank Holiday',  date: nthWeekday(year, 5, 1, 1)},
     { title: 'Spring Bank Holiday',     date: lastWeekday(year, 5, 1)  },
     { title: 'Summer Bank Holiday',     date: lastWeekday(year, 8, 1)  },
@@ -210,17 +232,333 @@ export function getUKHolidays (year) {
   ])
 }
 
+// Australia national public holidays (Fair Work Act 2009). New Year's Day,
+// Australia Day, Christmas Day and Boxing Day substitute forward off weekends;
+// Anzac Day stays on 25 April nationally.
+export function getAustraliaHolidays (year) {
+  const subs = applySubstitutes([
+    { title: "New Year's Day", date: ymd(year, 1, 1)   },
+    { title: 'Australia Day',  date: ymd(year, 1, 26)  },
+    { title: 'Christmas Day',  date: ymd(year, 12, 25) },
+    { title: 'Boxing Day',     date: ymd(year, 12, 26) },
+  ])
+  return sortByDate([
+    ...subs,
+    { title: 'Good Friday',   date: easterOffset(year, -2) },
+    { title: 'Easter Monday', date: easterOffset(year, 1)  },
+    { title: 'Anzac Day',     date: ymd(year, 4, 25)       },
+  ])
+}
+
+// New Zealand national public holidays (Holidays Act 2003, Mondayised).
+export function getNewZealandHolidays (year) {
+  return applySubstitutes([
+    { title: "New Year's Day",          date: ymd(year, 1, 1)            },
+    { title: "Day after New Year's Day", date: ymd(year, 1, 2)           },
+    { title: 'Waitangi Day',            date: ymd(year, 2, 6)            },
+    { title: 'Good Friday',             date: easterOffset(year, -2)     },
+    { title: 'Easter Monday',           date: easterOffset(year, 1)      },
+    { title: 'ANZAC Day',               date: ymd(year, 4, 25)           },
+    { title: "King's Birthday",         date: nthWeekday(year, 6, 1, 1)  },
+    { title: 'Labour Day',              date: nthWeekday(year, 10, 1, 4) },
+    { title: 'Christmas Day',           date: ymd(year, 12, 25)          },
+    { title: 'Boxing Day',              date: ymd(year, 12, 26)          },
+  ])
+}
+
+// Germany nationwide statutory public holidays (all 16 states; no substitute days).
+export function getGermanyHolidays (year) {
+  return sortByDate([
+    { title: "New Year's Day",   date: ymd(year, 1, 1)          },
+    { title: 'Good Friday',      date: easterOffset(year, -2)   },
+    { title: 'Easter Monday',    date: easterOffset(year, 1)    },
+    { title: 'Labour Day',       date: ymd(year, 5, 1)          },
+    { title: 'Ascension Day',    date: easterOffset(year, 39)   },
+    { title: 'Whit Monday',      date: easterOffset(year, 50)   },
+    { title: 'German Unity Day', date: ymd(year, 10, 3)         },
+    { title: 'Christmas Day',    date: ymd(year, 12, 25)        },
+    { title: 'Boxing Day',       date: ymd(year, 12, 26)        },
+  ])
+}
+
+// France statutory public holidays (Code du travail Art. L3133-1; no substitute days).
+export function getFranceHolidays (year) {
+  return sortByDate([
+    { title: "New Year's Day",        date: ymd(year, 1, 1)        },
+    { title: 'Easter Monday',         date: easterOffset(year, 1)  },
+    { title: 'Labour Day',            date: ymd(year, 5, 1)        },
+    { title: 'Victory in Europe Day', date: ymd(year, 5, 8)        },
+    { title: 'Ascension Day',         date: easterOffset(year, 39) },
+    { title: 'Whit Monday',           date: easterOffset(year, 50) },
+    { title: 'Bastille Day',          date: ymd(year, 7, 14)       },
+    { title: 'Assumption Day',        date: ymd(year, 8, 15)       },
+    { title: "All Saints' Day",       date: ymd(year, 11, 1)       },
+    { title: 'Armistice Day',         date: ymd(year, 11, 11)      },
+    { title: 'Christmas Day',         date: ymd(year, 12, 25)      },
+  ])
+}
+
+// Spain nationwide public holidays (all autonomous communities; no substitute days).
+export function getSpainHolidays (year) {
+  return sortByDate([
+    { title: "New Year's Day",        date: ymd(year, 1, 1)        },
+    { title: 'Epiphany',              date: ymd(year, 1, 6)        },
+    { title: 'Good Friday',           date: easterOffset(year, -2) },
+    { title: 'Labour Day',            date: ymd(year, 5, 1)        },
+    { title: 'Assumption Day',        date: ymd(year, 8, 15)       },
+    { title: 'National Day of Spain', date: ymd(year, 10, 12)      },
+    { title: "All Saints' Day",       date: ymd(year, 11, 1)       },
+    { title: 'Constitution Day',      date: ymd(year, 12, 6)       },
+    { title: 'Immaculate Conception', date: ymd(year, 12, 8)       },
+    { title: 'Christmas Day',         date: ymd(year, 12, 25)      },
+  ])
+}
+
+// Italy nationwide statutory public holidays (Law 260/1949; no substitute days).
+export function getItalyHolidays (year) {
+  return sortByDate([
+    { title: "New Year's Day",        date: ymd(year, 1, 1)       },
+    { title: 'Epiphany',              date: ymd(year, 1, 6)       },
+    { title: 'Easter Sunday',         date: easterOffset(year, 0) },
+    { title: 'Easter Monday',         date: easterOffset(year, 1) },
+    { title: 'Liberation Day',        date: ymd(year, 4, 25)      },
+    { title: 'Labour Day',            date: ymd(year, 5, 1)       },
+    { title: 'Republic Day',          date: ymd(year, 6, 2)       },
+    { title: 'Assumption Day',        date: ymd(year, 8, 15)      },
+    { title: "All Saints' Day",       date: ymd(year, 11, 1)      },
+    { title: 'Immaculate Conception', date: ymd(year, 12, 8)      },
+    { title: 'Christmas Day',         date: ymd(year, 12, 25)     },
+    { title: "St. Stephen's Day",     date: ymd(year, 12, 26)     },
+  ])
+}
+
+// Netherlands official public holidays. King's Day is 27 April unless that is a
+// Sunday, in which case it moves back one day to Saturday 26 April.
+export function getNetherlandsHolidays (year) {
+  const kingsDate = dayOfWeek(ymd(year, 4, 27)) === 0 ? ymd(year, 4, 26) : ymd(year, 4, 27)
+  return sortByDate([
+    { title: "New Year's Day", date: ymd(year, 1, 1)        },
+    { title: 'Good Friday',    date: easterOffset(year, -2) },
+    { title: 'Easter Sunday',  date: easterOffset(year, 0)  },
+    { title: 'Easter Monday',  date: easterOffset(year, 1)  },
+    { title: "King's Day",     date: kingsDate              },
+    { title: 'Liberation Day', date: ymd(year, 5, 5)        },
+    { title: 'Ascension Day',  date: easterOffset(year, 39) },
+    { title: 'Whit Sunday',    date: easterOffset(year, 49) },
+    { title: 'Whit Monday',    date: easterOffset(year, 50) },
+    { title: 'Christmas Day',  date: ymd(year, 12, 25)      },
+    { title: 'Boxing Day',     date: ymd(year, 12, 26)      },
+  ])
+}
+
+// Ireland statutory public holidays. Since 2023, St. Brigid's Day is the first
+// Monday of February unless 1 February falls on a Friday, in which case it is
+// taken on Friday 1 February.
+export function getIrelandHolidays (year) {
+  const list = [
+    { title: "New Year's Day",       date: ymd(year, 1, 1)            },
+    { title: "St. Patrick's Day",    date: ymd(year, 3, 17)           },
+    { title: 'Easter Monday',        date: easterOffset(year, 1)      },
+    { title: 'May Bank Holiday',     date: nthWeekday(year, 5, 1, 1)  },
+    { title: 'June Bank Holiday',    date: nthWeekday(year, 6, 1, 1)  },
+    { title: 'August Bank Holiday',  date: nthWeekday(year, 8, 1, 1)  },
+    { title: 'October Bank Holiday', date: lastWeekday(year, 10, 1)   },
+    { title: 'Christmas Day',        date: ymd(year, 12, 25)          },
+    { title: "St. Stephen's Day",    date: ymd(year, 12, 26)          },
+  ]
+  if (year >= 2023) {
+    const feb1 = ymd(year, 2, 1)
+    const brigid = dayOfWeek(feb1) === 5 ? feb1 : nthWeekday(year, 2, 1, 1)
+    list.push({ title: "St. Brigid's Day", date: brigid })
+  }
+  return sortByDate(list)
+}
+
+// Brazil nationwide federal public holidays (no substitute days). Black
+// Awareness Day became a national holiday starting in 2024 (Law 14.759/2023).
+export function getBrazilHolidays (year) {
+  const list = [
+    { title: "New Year's Day",            date: ymd(year, 1, 1)        },
+    { title: 'Good Friday',               date: easterOffset(year, -2) },
+    { title: 'Tiradentes Day',            date: ymd(year, 4, 21)       },
+    { title: 'Labour Day',                date: ymd(year, 5, 1)        },
+    { title: 'Independence Day',          date: ymd(year, 9, 7)        },
+    { title: 'Our Lady of Aparecida',     date: ymd(year, 10, 12)      },
+    { title: "All Souls' Day",            date: ymd(year, 11, 2)       },
+    { title: 'Republic Proclamation Day', date: ymd(year, 11, 15)      },
+    { title: 'Christmas Day',             date: ymd(year, 12, 25)      },
+  ]
+  if (year >= 2024) {
+    list.push({ title: 'Black Awareness Day', date: ymd(year, 11, 20) })
+  }
+  return sortByDate(list)
+}
+
+// Sweden statutory public holidays (Lag om allmanna helgdagar; no substitute days).
+export function getSwedenHolidays (year) {
+  return sortByDate([
+    { title: "New Year's Day",          date: ymd(year, 1, 1)                      },
+    { title: 'Epiphany',                date: ymd(year, 1, 6)                      },
+    { title: 'Good Friday',             date: easterOffset(year, -2)               },
+    { title: 'Easter Sunday',           date: easterOffset(year, 0)                },
+    { title: 'Easter Monday',           date: easterOffset(year, 1)                },
+    { title: 'May Day',                 date: ymd(year, 5, 1)                      },
+    { title: 'Ascension Day',           date: easterOffset(year, 39)               },
+    { title: 'National Day of Sweden',  date: ymd(year, 6, 6)                      },
+    { title: 'Midsummer Day',           date: weekdayOnOrAfter(year, 6, 20, 6)     },
+    { title: "All Saints' Day",         date: weekdayOnOrAfter(year, 10, 31, 6)    },
+    { title: 'Christmas Day',           date: ymd(year, 12, 25)                    },
+    { title: 'Boxing Day',              date: ymd(year, 12, 26)                    },
+  ])
+}
+
+// Switzerland federal and widely observed cantonal holidays (no substitute days).
+export function getSwitzerlandHolidays (year) {
+  return sortByDate([
+    { title: "New Year's Day",     date: ymd(year, 1, 1)        },
+    { title: 'Good Friday',        date: easterOffset(year, -2) },
+    { title: 'Easter Monday',      date: easterOffset(year, 1)  },
+    { title: 'Ascension Day',      date: easterOffset(year, 39) },
+    { title: 'Whit Monday',        date: easterOffset(year, 50) },
+    { title: 'Swiss National Day', date: ymd(year, 8, 1)        },
+    { title: 'Christmas Day',      date: ymd(year, 12, 25)      },
+    { title: "St. Stephen's Day",  date: ymd(year, 12, 26)      },
+  ])
+}
+
+// Poland statutory public holidays (no substitute days). Christmas Eve became
+// a statutory public holiday starting in 2025.
+export function getPolandHolidays (year) {
+  const list = [
+    { title: "New Year's Day",          date: ymd(year, 1, 1)        },
+    { title: 'Epiphany',                date: ymd(year, 1, 6)        },
+    { title: 'Easter Sunday',           date: easterOffset(year, 0)  },
+    { title: 'Easter Monday',           date: easterOffset(year, 1)  },
+    { title: 'Labour Day',              date: ymd(year, 5, 1)        },
+    { title: 'Constitution Day',        date: ymd(year, 5, 3)        },
+    { title: 'Whit Sunday',             date: easterOffset(year, 49) },
+    { title: 'Corpus Christi',          date: easterOffset(year, 60) },
+    { title: 'Assumption Day',          date: ymd(year, 8, 15)       },
+    { title: "All Saints' Day",         date: ymd(year, 11, 1)       },
+    { title: 'Independence Day',        date: ymd(year, 11, 11)      },
+    { title: 'Christmas Day',           date: ymd(year, 12, 25)      },
+    { title: 'Second Day of Christmas', date: ymd(year, 12, 26)      },
+  ]
+  if (year >= 2025) {
+    list.push({ title: 'Christmas Eve', date: ymd(year, 12, 24) })
+  }
+  return sortByDate(list)
+}
+
+// Austria nationwide statutory public holidays (no substitute days).
+export function getAustriaHolidays (year) {
+  return sortByDate([
+    { title: "New Year's Day",        date: ymd(year, 1, 1)        },
+    { title: 'Epiphany',              date: ymd(year, 1, 6)        },
+    { title: 'Easter Monday',         date: easterOffset(year, 1)  },
+    { title: 'Labour Day',            date: ymd(year, 5, 1)        },
+    { title: 'Ascension Day',         date: easterOffset(year, 39) },
+    { title: 'Whit Monday',           date: easterOffset(year, 50) },
+    { title: 'Corpus Christi',        date: easterOffset(year, 60) },
+    { title: 'Assumption Day',        date: ymd(year, 8, 15)       },
+    { title: 'National Day',          date: ymd(year, 10, 26)      },
+    { title: "All Saints' Day",       date: ymd(year, 11, 1)       },
+    { title: 'Immaculate Conception', date: ymd(year, 12, 8)       },
+    { title: 'Christmas Day',         date: ymd(year, 12, 25)      },
+    { title: "St. Stephen's Day",     date: ymd(year, 12, 26)      },
+  ])
+}
+
+// Portugal nationwide mandatory public holidays (Codigo do Trabalho Art. 234).
+export function getPortugalHolidays (year) {
+  return sortByDate([
+    { title: "New Year's Day",              date: ymd(year, 1, 1)        },
+    { title: 'Good Friday',                 date: easterOffset(year, -2) },
+    { title: 'Easter Sunday',               date: easterOffset(year, 0)  },
+    { title: 'Freedom Day',                 date: ymd(year, 4, 25)       },
+    { title: 'Labour Day',                  date: ymd(year, 5, 1)        },
+    { title: 'Corpus Christi',              date: easterOffset(year, 60) },
+    { title: 'Portugal Day',                date: ymd(year, 6, 10)       },
+    { title: 'Assumption Day',              date: ymd(year, 8, 15)       },
+    { title: 'Republic Day',                date: ymd(year, 10, 5)       },
+    { title: "All Saints' Day",             date: ymd(year, 11, 1)       },
+    { title: 'Restoration of Independence', date: ymd(year, 12, 1)       },
+    { title: 'Immaculate Conception',       date: ymd(year, 12, 8)       },
+    { title: 'Christmas Day',               date: ymd(year, 12, 25)      },
+  ])
+}
+
+// Japan national public holidays (Public Holidays Act). Uses the standard
+// 1980-2099 astronomical approximations for Vernal and Autumnal Equinox,
+// Sunday-only forward substitution and the Citizens' Holiday sandwich rule.
+export function getJapanHolidays (year) {
+  const vernalDay = Math.floor(20.8431 + 0.242194 * (year - 1980) - Math.floor((year - 1980) / 4))
+  const autumnalDay = Math.floor(23.2488 + 0.242194 * (year - 1980) - Math.floor((year - 1980) / 4))
+  const base = [
+    { title: "New Year's Day",          date: ymd(year, 1, 1)            },
+    { title: 'Coming of Age Day',       date: nthWeekday(year, 1, 1, 2)  },
+    { title: 'National Foundation Day', date: ymd(year, 2, 11)           },
+    ...(year >= 2020 ? [{ title: "Emperor's Birthday", date: ymd(year, 2, 23) }] : []),
+    { title: 'Vernal Equinox Day',      date: ymd(year, 3, vernalDay)    },
+    { title: 'Shōwa Day',               date: ymd(year, 4, 29)           },
+    { title: 'Constitution Memorial Day', date: ymd(year, 5, 3)          },
+    { title: 'Greenery Day',            date: ymd(year, 5, 4)            },
+    { title: "Children's Day",          date: ymd(year, 5, 5)            },
+    { title: 'Marine Day',              date: nthWeekday(year, 7, 1, 3)  },
+    { title: 'Mountain Day',            date: ymd(year, 8, 11)           },
+    { title: 'Respect for the Aged Day', date: nthWeekday(year, 9, 1, 3) },
+    { title: 'Autumnal Equinox Day',    date: ymd(year, 9, autumnalDay)  },
+    { title: 'Sports Day',              date: nthWeekday(year, 10, 1, 2) },
+    { title: 'Culture Day',             date: ymd(year, 11, 3)           },
+    { title: 'Labour Thanksgiving Day', date: ymd(year, 11, 23)          },
+  ]
+  // Citizens' Holiday (Kokumin no Kyujitsu): a non-Sunday weekday sandwiched
+  // directly between two national holidays (for example Silver Week in Sep).
+  const baseDates = new Set(base.map(h => h.date))
+  const sortedBase = sortByDate([...base])
+  const citizens = []
+  for (let i = 0; i < sortedBase.length - 1; i++) {
+    const mid = nextDay(sortedBase[i].date)
+    if (nextDay(mid) === sortedBase[i + 1].date && dayOfWeek(mid) !== 0 && !baseDates.has(mid)) {
+      citizens.push({ title: "Citizens' Holiday", date: mid })
+    }
+  }
+  return applySundaySubstitutes([...base, ...citizens])
+}
+
 // Subscribable holiday calendars. `color`/`desc` override the per-event
-// defaults ('#CF3535' / 'Public Holiday') when present; `colors` (2–3 entries)
-// paints a segmented strip instead of a solid color. US uses the flag's
-// Old Glory red / white / Old Glory blue.
+// defaults ('#CF3535' / 'Public Holiday') when present; `colors` (2-3 entries)
+// paints a segmented strip instead of a solid color.
 export const HOLIDAY_COUNTRIES = [
-  { code: 'us',  flag: '🇺🇸', label: 'United States', fn: getUSFederalHolidays, color: '#B22234', colors: ['#B22234', '#FFFFFF', '#3C3B6E'] },
-  { code: 'ca',  flag: '🇨🇦', label: 'Canada',         fn: getCanadaHolidays   },
-  { code: 'uk',  flag: '🇬🇧', label: 'United Kingdom', fn: getUKHolidays       },
-  { code: 'mx',  flag: '🇲🇽', label: 'Mexico',         fn: getMexicoHolidays, color: '#006847', colors: ['#006847', '#FFFFFF', '#CE1126'] },
-  { code: 'btc', flag: '₿',  label: 'Bitcoin',        fn: getBitcoinHolidays, color: '#F7931A', desc: 'Bitcoin Holiday' },
+  { code: 'au',  flag: '🇦🇺', label: 'Australia',      fn: getAustraliaHolidays,   color: '#00008B', colors: ['#00008B', '#FFFFFF', '#FF0000'] },
+  { code: 'at',  flag: '🇦🇹', label: 'Austria',        fn: getAustriaHolidays,     color: '#ED2939', colors: ['#ED2939', '#FFFFFF', '#ED2939'] },
+  { code: 'br',  flag: '🇧🇷', label: 'Brazil',         fn: getBrazilHolidays,      color: '#009C3B', colors: ['#009C3B', '#FFDF00', '#002776'] },
+  { code: 'ca',  flag: '🇨🇦', label: 'Canada',         fn: getCanadaHolidays       },
+  { code: 'fr',  flag: '🇫🇷', label: 'France',         fn: getFranceHolidays,      color: '#0055A4', colors: ['#0055A4', '#FFFFFF', '#EF4135'] },
+  { code: 'de',  flag: '🇩🇪', label: 'Germany',        fn: getGermanyHolidays,     color: '#DD0000', colors: ['#000000', '#DD0000', '#FFCE00'] },
+  { code: 'ie',  flag: '🇮🇪', label: 'Ireland',        fn: getIrelandHolidays,     color: '#169B62', colors: ['#169B62', '#FFFFFF', '#FF883E'] },
+  { code: 'it',  flag: '🇮🇹', label: 'Italy',          fn: getItalyHolidays,       color: '#009246', colors: ['#009246', '#FFFFFF', '#CE2B37'] },
+  { code: 'jp',  flag: '🇯🇵', label: 'Japan',          fn: getJapanHolidays,       color: '#BC002D', colors: ['#FFFFFF', '#BC002D', '#FFFFFF'] },
+  { code: 'mx',  flag: '🇲🇽', label: 'Mexico',         fn: getMexicoHolidays,      color: '#006847', colors: ['#006847', '#FFFFFF', '#CE1126'] },
+  { code: 'nl',  flag: '🇳🇱', label: 'Netherlands',    fn: getNetherlandsHolidays, color: '#AE1C28', colors: ['#AE1C28', '#FFFFFF', '#21468B'] },
+  { code: 'nz',  flag: '🇳🇿', label: 'New Zealand',    fn: getNewZealandHolidays,  color: '#00247D', colors: ['#00247D', '#FFFFFF', '#CC142B'] },
+  { code: 'pl',  flag: '🇵🇱', label: 'Poland',         fn: getPolandHolidays,      color: '#DC143C', colors: ['#FFFFFF', '#DC143C'] },
+  { code: 'pt',  flag: '🇵🇹', label: 'Portugal',       fn: getPortugalHolidays,    color: '#006600', colors: ['#006600', '#FF0000'] },
+  { code: 'es',  flag: '🇪🇸', label: 'Spain',          fn: getSpainHolidays,       color: '#AA151B', colors: ['#AA151B', '#F1BF00', '#AA151B'] },
+  { code: 'se',  flag: '🇸🇪', label: 'Sweden',         fn: getSwedenHolidays,      color: '#006AA7', colors: ['#006AA7', '#FECC00'] },
+  { code: 'ch',  flag: '🇨🇭', label: 'Switzerland',    fn: getSwitzerlandHolidays, color: '#D52B1E', colors: ['#D52B1E', '#FFFFFF'] },
+  { code: 'uk',  flag: '🇬🇧', label: 'United Kingdom', fn: getUKHolidays           },
+  { code: 'us',  flag: '🇺🇸', label: 'United States',  fn: getUSFederalHolidays,   color: '#B22234', colors: ['#B22234', '#FFFFFF', '#3C3B6E'] },
+  { code: 'btc', flag: '₿',  label: 'Bitcoin',        fn: getBitcoinHolidays,     color: '#F7931A', desc: 'Bitcoin Holiday' },
 ]
+
+export function filterHolidayCountries (query, countries = HOLIDAY_COUNTRIES) {
+  const q = String(query ?? '').trim().toLowerCase()
+  if (!q) return countries
+  return countries.filter(c =>
+    c.label.toLowerCase().includes(q) || c.code.toLowerCase() === q
+  )
+}
 
 // Stable ID for a holiday calendar event — shared between platforms so the
 // same holiday never double-imports across devices.
