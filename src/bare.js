@@ -63,6 +63,14 @@ const { createKeyringSync } = require('./lib/keyringSync.js')
 const { entryFromGroup } = require('./lib/keyring.js')
 const { createRestoring } = require('./lib/restoring.js')
 const { createPersonalBackup, fetchPersonal } = require('./lib/personalBackup.js')
+const {
+  decideEventConsolidation,
+  decideTombstoneConsolidation,
+  decideReminderConsolidation,
+  decideNoteConsolidation,
+  decideNoteDeletionConsolidation,
+  decideLwwRowConsolidation,
+} = require('./lib/personalConsolidation.js')
 const { TOMBSTONE_MS: PERSONAL_TOMBSTONE_MS } = require('./lib/personalKeyring.js')
 const { groupCoverage, summarise: summariseCoverage } = require('./lib/seederCoverage.js')
 const {
@@ -671,8 +679,7 @@ async function writePersonalCalendar (input) {
   await db.put(key, rec)
   // The marker means "this version is in the personal base". With no writable
   // base yet the append is a no-op, so leave it unset for consolidation.
-  if (personalBase?.writable) {
-    await personalBaseAppendCalendar(rec).catch(() => {})
+  if (await personalBaseAppendCalendar(rec).catch(() => false)) {
     await db.put('cons:cal:' + rec.id, { updatedAt: rec.updatedAt }).catch(() => {})
   }
   pokePersonal()
@@ -707,9 +714,9 @@ async function setCalendarVisibility (v) {
 }
 
 async function personalBaseAppendCalendar (rec) {
-  if (!personalBase?.writable) return
-  try { await safeAppend(personalBase, { op: 'put', type: 'personalCalendar', key: calendarsLib.calendarKey(rec.id), value: rec }) }
-  catch (e) { console.warn('[personal] append calendar failed:', e.message) }
+  if (!personalBase?.writable) return false
+  try { return await safeAppend(personalBase, { op: 'put', type: 'personalCalendar', key: calendarsLib.calendarKey(rec.id), value: rec }, 'personal:calendar') }
+  catch (e) { console.warn('[personal] append calendar failed:', e.message); return false }
 }
 
 // ── Web calendar subscriptions (TODO #189 phase 2) ──────────────────────────
@@ -735,8 +742,7 @@ async function writeSubscription (input) {
   const rec = webCalLib.makeSubscriptionRecord(input, prev)
   await db.put(key, rec)
   if (rec.deleted) await db.del(webCalLib.feedKey(rec.id)).catch(() => {})
-  if (personalBase?.writable) {
-    await personalBaseAppendSubscription(rec).catch(() => {})
+  if (await personalBaseAppendSubscription(rec).catch(() => false)) {
     await db.put('cons:sub:' + rec.id, { updatedAt: rec.updatedAt }).catch(() => {})
   }
   pokePersonal()
@@ -787,26 +793,38 @@ async function putSubscriptionFeed (id, feed) {
 }
 
 async function personalBaseAppendSubscription (rec) {
-  if (!personalBase?.writable) return
-  try { await safeAppend(personalBase, { op: 'put', type: 'subscription', key: webCalLib.subscriptionKey(rec.id), value: rec }) }
-  catch (e) { console.warn('[personal] append subscription failed:', e.message) }
+  if (!personalBase?.writable) return false
+  try { return await safeAppend(personalBase, { op: 'put', type: 'subscription', key: webCalLib.subscriptionKey(rec.id), value: rec }, 'personal:subscription') }
+  catch (e) { console.warn('[personal] append subscription failed:', e.message); return false }
 }
 
 async function putPrivateNote (eventId, text) {
   pokePersonal()
   if (!text) {
+    const prev = await db.get(NS.privateNotes + eventId).catch(() => null)
     await db.del(NS.privateNotes + eventId).catch(() => {})
     // Empty text = delete. The helper turns null into a del op.
-    await personalBaseAppendNote(eventId, null).catch(() => {})
-    // Clear the consolidation marker: the del is in our own core now, so the
-    // orphaned-marker sweep needn't re-push it.
-    await db.del('cons:note:' + eventId).catch(() => {})
+    const appended = await personalBaseAppendNote(eventId, null).catch(() => false)
+    if (appended) {
+      // Clear the consolidation marker: the del is in our own core now, so the
+      // orphaned-marker sweep needn't re-push it.
+      await db.del('cons:note:' + eventId).catch(() => {})
+    } else if (prev?.value) {
+      // Append was a no-op (for example a newly linked secondary not writable
+      // yet). Keep a marker with no live note so consolidation pushes the del
+      // once the base becomes writable.
+      await db.put('cons:note:' + eventId, { updatedAt: prev.value.updatedAt ?? 0 }).catch(() => {})
+    }
   } else {
     const value = { text, updatedAt: Date.now() }
     await db.put(NS.privateNotes + eventId, value)
-    await personalBaseAppendNote(eventId, value).catch(() => {})
-    // Consolidation marker (backup-integrity): own note already in our core.
-    await db.put('cons:note:' + eventId, { updatedAt: value.updatedAt }).catch(() => {})
+    const appended = await personalBaseAppendNote(eventId, value).catch(() => false)
+    // Consolidation marker (backup-integrity): only set when the append
+    // actually landed in our core, otherwise consolidation must publish it
+    // later once writable (TODO #191).
+    if (appended) {
+      await db.put('cons:note:' + eventId, { updatedAt: value.updatedAt }).catch(() => {})
+    }
   }
 }
 
@@ -2579,16 +2597,18 @@ async function putEvent (event) {
   // events moved by a build that wrote one, whose leftover tombstone still
   // refuses every mirror of a row that is plainly alive locally.
   await db.del(plan.clearTombstoneKey).catch(() => {})
+  await db.del('cons:del:' + event.id).catch(() => {})
   if (privateNote !== undefined) await putPrivateNote(event.id, privateNote)
   if (!(toStore.groups && toStore.groups.length)) pokePersonal()
   // Mirror to personal base if this is a personal-scope event (no groups) and
   // multi-device is enabled. No-op otherwise. On a move, `_prevDate` rides along
   // so a sibling relocates its own row instead of keeping a copy at each date.
-  await personalBaseAppendEvent(personalAppendValue(toStore, plan.movedFrom)).catch(() => {})
+  const appendedPersonal = await personalBaseAppendEvent(personalAppendValue(toStore, plan.movedFrom)).catch(() => false)
   // Consolidation marker (TODO #11 backup-integrity): record that this device's
   // own core already carries this event version, so runPersonalConsolidation
-  // won't redundantly re-publish events we authored. Personal-scope only.
-  if (!(toStore.groups && toStore.groups.length)) {
+  // won't redundantly re-publish events we authored. Only mark when the append
+  // actually succeeded so writes before writable are flushed later (TODO #191).
+  if (appendedPersonal && !(toStore.groups && toStore.groups.length)) {
     await db.put('consolidated:' + event.id, { updatedAt: toStore.updatedAt }).catch(() => {})
   }
   scheduleWidgetCacheRefresh()
@@ -2660,8 +2680,11 @@ async function deleteEvent (date, id) {
   // already writes one for non-creator deletes; this path covers creator
   // deletes and shadow deletes where the del op never passes through the
   // remote-apply branch that writes the tombstone downstream.
-  await db.put(NS.deleted + id, { date, ts: Date.now() }).catch(() => {})
-  await personalBaseDeleteEvent(date, id).catch(() => {})
+  const ts = Date.now()
+  await db.put(NS.deleted + id, { date, ts }).catch(() => {})
+  if (await personalBaseDeleteEvent(date, id).catch(() => false)) {
+    await db.put('cons:del:' + id, { ts }).catch(() => {})
+  }
   scheduleWidgetCacheRefresh()
 }
 
@@ -2674,8 +2697,11 @@ async function deleteEventSeries (recurrenceId) {
     await db.del(key)
     await db.del(NS.privateNotes + id).catch(() => {})
     await _deleteAllRsvps(id).catch(() => {})
-    await db.put(NS.deleted + id, { date, ts: Date.now() }).catch(() => {})
-    await personalBaseDeleteEvent(date, id).catch(() => {})
+    const ts = Date.now()
+    await db.put(NS.deleted + id, { date, ts }).catch(() => {})
+    if (await personalBaseDeleteEvent(date, id).catch(() => false)) {
+      await db.put('cons:del:' + id, { ts }).catch(() => {})
+    }
   }
   // Series-level reminders cleanup (one entry per series under the root id).
   await db.del('reminders:' + recurrenceId).catch(() => {})
@@ -2896,12 +2922,14 @@ async function getReminders (eventId) {
 async function putReminders (eventId, reminders) {
   const id = reminderKeyId(eventId)
   await db.put('reminders:' + id, reminders)
-  await personalBaseAppendReminders(id, reminders).catch(() => {})
+  const appended = await personalBaseAppendReminders(id, reminders).catch(() => false)
   pokePersonal()
   // Consolidation marker (backup-integrity): own records are already in our
-  // core, so runPersonalConsolidation skips them. Reminders carry no updatedAt,
-  // so the token is the serialized value.
-  await db.put('cons:rem:' + id, { token: JSON.stringify(reminders) }).catch(() => {})
+  // core, so runPersonalConsolidation skips them. Only mark when the append
+  // succeeded so writes before writable are flushed later (TODO #191).
+  if (appended) {
+    await db.put('cons:rem:' + id, { token: JSON.stringify(reminders) }).catch(() => {})
+  }
 }
 
 // Top-K next firings across all events. The RN shell calls this on boot,
@@ -4701,6 +4729,16 @@ async function ensurePersonalBase () {
     personalBase = base
     await joinPersonalSwarm()
     console.log('[personal] opened base', bootstrapHex.slice(0, 16) + '…', 'writable=' + base.writable)
+    // Newly linked secondaries open read-only until addWriter linearizes.
+    // Flush any personal records saved during that window as soon as this
+    // base becomes writable (TODO #191).
+    if (!base.writable) {
+      base.once('writable', () => {
+        if (personalBase !== base) return
+        console.log('[personal] base became writable; running consolidation')
+        runPersonalConsolidation(true).catch(e => console.warn('[consolidate] writable sweep:', e.message))
+      })
+    }
     // Backfill identity-scoped profile record for installs that enabled
     // personal sync before the identityProfile keyspace existed. Idempotent.
     seedIdentityProfileIfNeeded().catch(e => console.warn('[personal] identityProfile seed:', e.message))
@@ -4721,9 +4759,9 @@ async function ensurePersonalBase () {
     setTimeout(() => {
       runGroupWriterRedundancyTick().catch(e => console.warn('[xgrant] open sweep:', e.message))
     }, 3500)
-    // Backup-integrity (TODO #11): consolidate sibling-authored events into the
-    // primary's core shortly after open, so a re-paired device gets them without
-    // waiting a full realtime-tick interval. No-op on non-primary / read-only.
+    // Backup-integrity (TODO #11) and secondary catch-up (TODO #191):
+    // consolidate pending personal records shortly after open so changes sync
+    // without waiting a full realtime-tick interval. No-op while read-only.
     setTimeout(() => {
       runPersonalConsolidation(true).catch(e => console.warn('[consolidate] open sweep:', e.message))
     }, 4500)
@@ -4814,33 +4852,44 @@ async function migratePersonalData () {
   for await (const { key, value } of db.createReadStream({ gt: NS.events, lt: NS.events + '\xff' })) {
     if (value?.groups && value.groups.length > 0) continue
     if (value?.isShadow) continue
-    await safeAppend(personalBase, { op: 'put', type: 'event', key, value })
-    eventCount++
+    if (await safeAppend(personalBase, { op: 'put', type: 'event', key, value }, 'migrate:event')) {
+      await db.put('consolidated:' + value.id, { updatedAt: value.updatedAt ?? 0 }).catch(() => {})
+      eventCount++
+    }
   }
-  // Deleted tombstones — each becomes a 'del event' op keyed by the tombstoned id
+  // Deleted tombstones - each becomes a 'del event' op keyed by the tombstoned id
   for await (const { key, value } of db.createReadStream({ gt: NS.deleted, lt: NS.deleted + '\xff' })) {
     const eid = key.slice(NS.deleted.length)
     const date = value?.date
     if (!eid || !date) continue
-    await safeAppend(personalBase, { op: 'del', type: 'event', key: NS.events + date + ':' + eid })
+    if (await safeAppend(personalBase, { op: 'del', type: 'event', key: NS.events + date + ':' + eid }, 'migrate:delEvent')) {
+      await db.put('cons:del:' + eid, { ts: value?.ts ?? Date.now() }).catch(() => {})
+    }
   }
   // Reminders
   for await (const { key, value } of db.createReadStream({ gt: 'reminders:', lt: 'reminders:\xff' })) {
-    await safeAppend(personalBase, { op: 'put', type: 'reminders', key, value })
-    reminderCount++
+    const rid = key.slice('reminders:'.length)
+    if (await safeAppend(personalBase, { op: 'put', type: 'reminders', key, value }, 'migrate:reminders')) {
+      if (rid) await db.put('cons:rem:' + rid, { token: JSON.stringify(value) }).catch(() => {})
+      reminderCount++
+    }
   }
   // Private notes
   for await (const { key, value } of db.createReadStream({ gt: NS.privateNotes, lt: NS.privateNotes + '\xff' })) {
-    await safeAppend(personalBase, { op: 'put', type: 'note', key, value })
-    noteCount++
+    const nid = key.slice(NS.privateNotes.length)
+    if (await safeAppend(personalBase, { op: 'put', type: 'note', key, value }, 'migrate:note')) {
+      if (nid) await db.put('cons:note:' + nid, { updatedAt: value?.updatedAt ?? 0 }).catch(() => {})
+      noteCount++
+    }
   }
   // Personal calendars (TODO #189), made before this device had a personal base.
   {
     const p = calendarsLib.CALENDAR_KEY_PREFIX
     for await (const { value } of db.createReadStream({ gt: p, lt: p + '\xff' })) {
       if (!value?.id) continue
-      await safeAppend(personalBase, { op: 'put', type: 'personalCalendar', key: calendarsLib.calendarKey(value.id), value })
-      await db.put('cons:cal:' + value.id, { updatedAt: value.updatedAt ?? 0 }).catch(() => {})
+      if (await safeAppend(personalBase, { op: 'put', type: 'personalCalendar', key: calendarsLib.calendarKey(value.id), value }, 'migrate:calendar')) {
+        await db.put('cons:cal:' + value.id, { updatedAt: value.updatedAt ?? 0 }).catch(() => {})
+      }
     }
   }
   // Web calendar subscriptions (TODO #189 phase 2).
@@ -4848,8 +4897,9 @@ async function migratePersonalData () {
     const p = webCalLib.SUBSCRIPTION_KEY_PREFIX
     for await (const { value } of db.createReadStream({ gt: p, lt: p + '\xff' })) {
       if (!value?.id) continue
-      await safeAppend(personalBase, { op: 'put', type: 'subscription', key: webCalLib.subscriptionKey(value.id), value })
-      await db.put('cons:sub:' + value.id, { updatedAt: value.updatedAt ?? 0 }).catch(() => {})
+      if (await safeAppend(personalBase, { op: 'put', type: 'subscription', key: webCalLib.subscriptionKey(value.id), value }, 'migrate:subscription')) {
+        await db.put('cons:sub:' + value.id, { updatedAt: value.updatedAt ?? 0 }).catch(() => {})
+      }
     }
   }
   // Group membership (one entry per group the user is currently in)
@@ -4899,152 +4949,234 @@ async function seedIdentityProfileIfNeeded () {
 // write; the apply function mirrors back to local DB on other devices.
 
 async function personalBaseAppendEvent (event) {
-  if (!personalBase?.writable) return
-  if (event.groups && event.groups.length > 0) return // group-scope, not personal
+  if (!personalBase?.writable) return false
+  if (event.groups && event.groups.length > 0) return false // group-scope, not personal
   const key = NS.events + event.date + ':' + event.id
-  try { await safeAppend(personalBase, { op: 'put', type: 'event', key, value: event }) }
-  catch (e) { console.warn('[personal] append event failed:', e.message) }
+  try { return await safeAppend(personalBase, { op: 'put', type: 'event', key, value: event }, 'personal:event') }
+  catch (e) { console.warn('[personal] append event failed:', e.message); return false }
 }
 
-// Consolidation sweep (TODO #11 backup-integrity). Re-publishes personal-scope
-// records that arrived from OTHER devices into THIS device's own writer core.
-// Why: when a sibling device is wiped, its writer core is no longer fully
-// re-served over the swarm, so a freshly-paired device can't reconstruct it and
-// never sees that sibling's data — even though a surviving device still has it
-// in its local mirror (verified 2026-06-03: a manual event re-save fixed it; an
-// in-process Autobase harness could NOT reproduce it, confirming it's a
-// real-swarm gone-writer-core delivery gap, not an Autobase-logic bug).
-// Re-authoring from the local mirror into a live, reliably-replicated core
-// sidesteps that.
+// Consolidation sweep (TODO #11 backup-integrity, TODO #191 secondary catch-up).
 //
-// Covers events, reminders, private notes, AND deletions (event tombstones +
-// note removals) — deletions must be re-published too, or a delete authored by
-// a since-wiped device would let a previously-consolidated put resurrect on a
-// freshly-paired device. Gated to the personal-base creator/primary
-// (local.key === base.key) so the consolidated copy lives on the natural
-// durable hub and storage stays bounded (one extra copy on the primary, not N
-// across every device). Idempotent via cons:* markers; own-authored records are
-// pre-marked in putEvent/putReminders/putPrivateNote so only sibling-originated
-// versions get re-published.
+// On the primary (local.key === base.key), re-publishes personal-scope records
+// that arrived from OTHER devices into THIS device's own writer core so a
+// freshly paired device can still recover them if a sibling was wiped.
+//
+// On a secondary (local.key !== base.key), only publishes local records that
+// are missing from or newer than personalBase.view - covering writes saved
+// right after pairing before personalBase.writable became true, without
+// duplicating records already present in the shared view.
+//
+// Idempotent via cons:* / consolidated:* markers; own-authored records are
+// pre-marked when their append actually succeeds.
 let _lastConsolidationTs = 0
+let _consolidating = false
+let _consolidationPending = false
 async function runPersonalConsolidation (force = false) {
   if (!personalBase?.writable) return
-  if (!b4a.equals(personalBase.local.key, personalBase.key)) return // primary only
+  if (_consolidating) {
+    if (force) _consolidationPending = true
+    return
+  }
   // Throttle the full local-DB scan: the realtime tick fires every 15s but
   // consolidation only needs to chase newly-arrived sibling data, so cap it.
   const now = Date.now()
   if (!force && now - _lastConsolidationTs < 60000) return
+  _consolidating = true
   _lastConsolidationTs = now
-  let n = 0
-  const c = { ev: 0, del: 0, rem: 0, note: 0, noteDel: 0, notesSeen: 0 }
+  try {
+    const base = personalBase
+    if (!base?.writable) return
+    const isPrimary = b4a.equals(base.local.key, base.key)
+    const view = base.view
+    const readView = async (key) => {
+      if (isPrimary || !view) return null
+      return (await view.get(key).catch(() => null))?.value ?? null
+    }
 
-  // (1) Events — re-publish personal-scope event puts (LWW by updatedAt).
-  for await (const { value: ev } of db.createReadStream({ gt: NS.events, lt: NS.events + '\xff' })) {
-    if (!ev?.id || !ev?.date) continue
-    if (ev.groups && ev.groups.length) continue // group-scope lives in group bases
-    const marker = (await db.get('consolidated:' + ev.id).catch(() => null))?.value
-    if ((marker?.updatedAt ?? -1) >= (ev.updatedAt ?? 0)) continue
-    await personalBaseAppendEvent(ev).catch(() => {})
-    await db.put('consolidated:' + ev.id, { updatedAt: ev.updatedAt ?? 0 }).catch(() => {})
-    n++; c.ev++
-  }
+    let n = 0
+    const c = { ev: 0, del: 0, rem: 0, note: 0, noteDel: 0, cal: 0, sub: 0 }
 
-  // (2) Event tombstones — re-publish deletions so a deleted event can't
-  // resurrect from a previously-consolidated put. Needs the date stored on the
-  // tombstone (see the apply del branch); legacy date-less tombstones are skipped.
-  for await (const { key, value: tomb } of db.createReadStream({ gt: NS.deleted, lt: NS.deleted + '\xff' })) {
-    const id = key.slice(NS.deleted.length)
-    if (!id || !tomb?.date) continue
-    const mk = 'cons:del:' + id
-    if ((await db.get(mk).catch(() => null))?.value) continue
-    await personalBaseDeleteEvent(tomb.date, id).catch(() => {})
-    await db.put(mk, { ts: tomb.ts ?? now }).catch(() => {})
-    n++; c.del++
-  }
+    // (1) Events - personal-scope event puts (LWW by updatedAt).
+    for await (const { value: ev } of db.createReadStream({ gt: NS.events, lt: NS.events + '\xff' })) {
+      if (!ev?.id || !ev?.date || ev.isShadow) continue
+      if (ev.groups && ev.groups.length) continue // group-scope lives in group bases
+      const marker = (await db.get('consolidated:' + ev.id).catch(() => null))?.value
+      if ((marker?.updatedAt ?? -1) >= (ev.updatedAt ?? 0)) continue
+      const viewEv = await readView(NS.events + ev.date + ':' + ev.id)
+      const action = decideEventConsolidation({ isPrimary, marker, local: ev, view: viewEv })
+      if (action === 'skip') continue
+      if (action === 'markOnly') {
+        await db.put('consolidated:' + ev.id, { updatedAt: ev.updatedAt ?? 0 }).catch(() => {})
+        continue
+      }
+      if (await personalBaseAppendEvent(ev).catch(() => false)) {
+        await db.put('consolidated:' + ev.id, { updatedAt: ev.updatedAt ?? 0 }).catch(() => {})
+        n++; c.ev++
+      }
+    }
 
-  // (3) Reminders — no updatedAt on the value, so compare a serialized token.
-  for await (const { key, value } of db.createReadStream({ gt: 'reminders:', lt: 'reminders:\xff' })) {
-    const id = key.slice('reminders:'.length)
-    if (!id) continue
-    const token = JSON.stringify(value)
-    const marker = (await db.get('cons:rem:' + id).catch(() => null))?.value
-    if (marker?.token === token) continue
-    await personalBaseAppendReminders(id, value).catch(() => {})
-    await db.put('cons:rem:' + id, { token }).catch(() => {})
-    n++; c.rem++
-  }
+    // (2) Event tombstones - re-publish deletions so a deleted event cannot
+    // resurrect from a previously consolidated put or stay alive after a
+    // pre-writable delete.
+    for await (const { key, value: tomb } of db.createReadStream({ gt: NS.deleted, lt: NS.deleted + '\xff' })) {
+      const id = key.slice(NS.deleted.length)
+      if (!id || !tomb?.date) continue
+      const mk = 'cons:del:' + id
+      const marker = (await db.get(mk).catch(() => null))?.value
+      if (marker) continue
+      const viewEv = await readView(NS.events + tomb.date + ':' + id)
+      const action = decideTombstoneConsolidation({ isPrimary, marker, local: tomb, view: viewEv })
+      if (action === 'skip') continue
+      if (action === 'markOnly') {
+        await db.put(mk, { ts: tomb.ts ?? now }).catch(() => {})
+        continue
+      }
+      if (await personalBaseDeleteEvent(tomb.date, id).catch(() => false)) {
+        await db.put(mk, { ts: tomb.ts ?? now }).catch(() => {})
+        n++; c.del++
+      }
+    }
 
-  // (4) Private notes — re-publish puts (LWW by updatedAt) ...
-  const liveNotes = new Set()
-  for await (const { key, value } of db.createReadStream({ gt: NS.privateNotes, lt: NS.privateNotes + '\xff' })) {
-    const id = key.slice(NS.privateNotes.length)
-    if (!id) continue
-    liveNotes.add(id); c.notesSeen++
-    const marker = (await db.get('cons:note:' + id).catch(() => null))?.value
-    if ((marker?.updatedAt ?? -1) >= (value?.updatedAt ?? 0)) continue
-    await personalBaseAppendNote(id, value).catch(() => {})
-    await db.put('cons:note:' + id, { updatedAt: value?.updatedAt ?? 0 }).catch(() => {})
-    n++; c.note++
-  }
-  // ... and re-publish note removals: a cons:note marker with no live note means
-  // a sibling deleted it; push the del so it doesn't resurrect, then drop marker.
-  for await (const { key } of db.createReadStream({ gt: 'cons:note:', lt: 'cons:note:\xff' })) {
-    const id = key.slice('cons:note:'.length)
-    if (!id || liveNotes.has(id)) continue
-    await personalBaseAppendNote(id, null).catch(() => {})
-    await db.del('cons:note:' + id).catch(() => {})
-    n++; c.noteDel++
-  }
+    // (3) Reminders - no updatedAt on the value, so compare a serialized token.
+    for await (const { key, value } of db.createReadStream({ gt: 'reminders:', lt: 'reminders:\xff' })) {
+      const id = key.slice('reminders:'.length)
+      if (!id) continue
+      const token = JSON.stringify(value)
+      const marker = (await db.get('cons:rem:' + id).catch(() => null))?.value
+      if (marker?.token === token) continue
+      const viewRem = await readView('reminders:' + id)
+      const action = decideReminderConsolidation({ isPrimary, marker, token, view: viewRem })
+      if (action === 'skip') continue
+      if (action === 'markOnly') {
+        await db.put('cons:rem:' + id, { token }).catch(() => {})
+        continue
+      }
+      if (await personalBaseAppendReminders(id, value).catch(() => false)) {
+        await db.put('cons:rem:' + id, { token }).catch(() => {})
+        n++; c.rem++
+      }
+    }
 
-  // (5) Personal calendars (TODO #189) - LWW rows, deletes are soft, so puts only.
-  {
-    const p = calendarsLib.CALENDAR_KEY_PREFIX
-    for await (const { value } of db.createReadStream({ gt: p, lt: p + '\xff' })) {
-      if (!value?.id) continue
-      const marker = (await db.get('cons:cal:' + value.id).catch(() => null))?.value
-      if ((marker?.updatedAt ?? -1) >= (value.updatedAt ?? 0)) continue
-      await personalBaseAppendCalendar(value).catch(() => {})
-      await db.put('cons:cal:' + value.id, { updatedAt: value.updatedAt ?? 0 }).catch(() => {})
-      n++
+    // (4) Private notes - puts (LWW by updatedAt) ...
+    const liveNotes = new Set()
+    for await (const { key, value } of db.createReadStream({ gt: NS.privateNotes, lt: NS.privateNotes + '\xff' })) {
+      const id = key.slice(NS.privateNotes.length)
+      if (!id) continue
+      liveNotes.add(id)
+      const marker = (await db.get('cons:note:' + id).catch(() => null))?.value
+      if ((marker?.updatedAt ?? -1) >= (value?.updatedAt ?? 0)) continue
+      const viewNote = await readView(NS.privateNotes + id)
+      const action = decideNoteConsolidation({ isPrimary, marker, local: value, view: viewNote })
+      if (action === 'skip') continue
+      if (action === 'markOnly') {
+        await db.put('cons:note:' + id, { updatedAt: value?.updatedAt ?? 0 }).catch(() => {})
+        continue
+      }
+      if (await personalBaseAppendNote(id, value).catch(() => false)) {
+        await db.put('cons:note:' + id, { updatedAt: value?.updatedAt ?? 0 }).catch(() => {})
+        n++; c.note++
+      }
+    }
+    // ... and note removals: a cons:note marker with no live note means a
+    // sibling or an unwritable local edit deleted it.
+    for await (const { key } of db.createReadStream({ gt: 'cons:note:', lt: 'cons:note:\xff' })) {
+      const id = key.slice('cons:note:'.length)
+      if (!id || liveNotes.has(id)) continue
+      const viewNote = await readView(NS.privateNotes + id)
+      const action = decideNoteDeletionConsolidation({ isPrimary, view: viewNote })
+      if (action === 'clearMarker') {
+        await db.del('cons:note:' + id).catch(() => {})
+        continue
+      }
+      if (await personalBaseAppendNote(id, null).catch(() => false)) {
+        await db.del('cons:note:' + id).catch(() => {})
+        n++; c.noteDel++
+      }
+    }
+
+    // (5) Personal calendars (TODO #189) - LWW rows, deletes are soft, so puts only.
+    {
+      const p = calendarsLib.CALENDAR_KEY_PREFIX
+      for await (const { value } of db.createReadStream({ gt: p, lt: p + '\xff' })) {
+        if (!value?.id) continue
+        const marker = (await db.get('cons:cal:' + value.id).catch(() => null))?.value
+        if ((marker?.updatedAt ?? -1) >= (value.updatedAt ?? 0)) continue
+        const viewCal = await readView(calendarsLib.calendarKey(value.id))
+        const action = decideLwwRowConsolidation({
+          isPrimary, marker, local: value, view: viewCal, pickNewer: calendarsLib.newerCalendar,
+        })
+        if (action === 'skip') continue
+        if (action === 'markOnly') {
+          await db.put('cons:cal:' + value.id, { updatedAt: value.updatedAt ?? 0 }).catch(() => {})
+          continue
+        }
+        if (await personalBaseAppendCalendar(value).catch(() => false)) {
+          await db.put('cons:cal:' + value.id, { updatedAt: value.updatedAt ?? 0 }).catch(() => {})
+          n++; c.cal++
+        }
+      }
+    }
+    // (6) Web calendar subscriptions (TODO #189 phase 2), same shape.
+    {
+      const p = webCalLib.SUBSCRIPTION_KEY_PREFIX
+      for await (const { value } of db.createReadStream({ gt: p, lt: p + '\xff' })) {
+        if (!value?.id) continue
+        const marker = (await db.get('cons:sub:' + value.id).catch(() => null))?.value
+        if ((marker?.updatedAt ?? -1) >= (value.updatedAt ?? 0)) continue
+        const viewSub = await readView(webCalLib.subscriptionKey(value.id))
+        const action = decideLwwRowConsolidation({
+          isPrimary, marker, local: value, view: viewSub, pickNewer: webCalLib.newerSubscription,
+        })
+        if (action === 'skip') continue
+        if (action === 'markOnly') {
+          await db.put('cons:sub:' + value.id, { updatedAt: value.updatedAt ?? 0 }).catch(() => {})
+          continue
+        }
+        if (await personalBaseAppendSubscription(value).catch(() => false)) {
+          await db.put('cons:sub:' + value.id, { updatedAt: value.updatedAt ?? 0 }).catch(() => {})
+          n++; c.sub++
+        }
+      }
+    }
+
+    if (n) {
+      console.log(
+        '[consolidate] (' + (isPrimary ? 'primary' : 'secondary') + ') published', n,
+        'record(s) ev=' + c.ev + ' del=' + c.del + ' rem=' + c.rem +
+        ' note=' + c.note + ' noteDel=' + c.noteDel + ' cal=' + c.cal + ' sub=' + c.sub
+      )
+    }
+  } finally {
+    _consolidating = false
+    if (_consolidationPending) {
+      _consolidationPending = false
+      runPersonalConsolidation(true).catch(e => console.warn('[consolidate] rerun:', e.message))
     }
   }
-  // (6) Web calendar subscriptions (TODO #189 phase 2), same shape.
-  {
-    const p = webCalLib.SUBSCRIPTION_KEY_PREFIX
-    for await (const { value } of db.createReadStream({ gt: p, lt: p + '\xff' })) {
-      if (!value?.id) continue
-      const marker = (await db.get('cons:sub:' + value.id).catch(() => null))?.value
-      if ((marker?.updatedAt ?? -1) >= (value.updatedAt ?? 0)) continue
-      await personalBaseAppendSubscription(value).catch(() => {})
-      await db.put('cons:sub:' + value.id, { updatedAt: value.updatedAt ?? 0 }).catch(() => {})
-      n++
-    }
-  }
-
-  if (n) console.log('[consolidate] re-published', n, 'record(s) ev=' + c.ev + ' del=' + c.del + ' rem=' + c.rem + ' note=' + c.note + ' noteDel=' + c.noteDel)
 }
 
 async function personalBaseDeleteEvent (date, eventId) {
-  if (!personalBase?.writable) return
+  if (!personalBase?.writable) return false
   const key = NS.events + date + ':' + eventId
-  try { await safeAppend(personalBase, { op: 'del', type: 'event', key }) }
-  catch (e) { console.warn('[personal] del event failed:', e.message) }
+  try { return await safeAppend(personalBase, { op: 'del', type: 'event', key }, 'personal:delEvent') }
+  catch (e) { console.warn('[personal] del event failed:', e.message); return false }
 }
 
 async function personalBaseAppendReminders (eventId, value) {
-  if (!personalBase?.writable) return
-  try { await safeAppend(personalBase, { op: 'put', type: 'reminders', key: 'reminders:' + eventId, value }) }
-  catch (e) { console.warn('[personal] append reminders failed:', e.message) }
+  if (!personalBase?.writable) return false
+  try { return await safeAppend(personalBase, { op: 'put', type: 'reminders', key: 'reminders:' + eventId, value }, 'personal:reminders') }
+  catch (e) { console.warn('[personal] append reminders failed:', e.message); return false }
 }
 
 async function personalBaseAppendNote (eventId, value) {
-  if (!personalBase?.writable) return
+  if (!personalBase?.writable) return false
   const key = NS.privateNotes + eventId
   const op = value == null
     ? { op: 'del', type: 'note', key }
     : { op: 'put', type: 'note', key, value }
-  try { await safeAppend(personalBase, op) }
-  catch (e) { console.warn('[personal] append/del note failed:', e.message) }
+  try { return await safeAppend(personalBase, op, 'personal:note') }
+  catch (e) { console.warn('[personal] append/del note failed:', e.message); return false }
 }
 
 async function personalBaseAddGroup (group) {
@@ -9540,6 +9672,8 @@ function resetInMemoryState () {
   if (_widgetMidnightTimer) { try { clearTimeout(_widgetMidnightTimer) } catch (e) {} }
   _widgetMidnightTimer = null
   _lastConsolidationTs = 0
+  _consolidating = false
+  _consolidationPending = false
   _relayOffers = 0
   resetRelayStats()
   _lastConflictAt = 0
