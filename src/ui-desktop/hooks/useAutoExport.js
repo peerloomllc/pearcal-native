@@ -20,6 +20,7 @@ export function useAutoExport (db, events, groups, eventsReady, personalCalendar
   }, [db])
 
   const enabled = !!(config?.enabled && config?.folder)
+  const encrypted = !!config?.encrypted
   const calendarKey = (config?.calendars ?? []).join(',')
 
   useEffect(() => {
@@ -28,12 +29,12 @@ export function useAutoExport (db, events, groups, eventsReady, personalCalendar
     // looks deleted and main would remove its file, so wait for them.
     if (groups.length === 0 && config.calendars.some(id => id !== 'personal' && !id.startsWith('personal:'))) return
     const t = setTimeout(() => {
-      const files = autoExportFiles(events, groups, config.calendars, personalCalendars)
+      const files = autoExportFiles(events, groups, config.calendars, personalCalendars, { encrypted })
       db.writeAutoExport(files).then(c => { if (c) setConfig(c) }).catch(() => {})
     }, WRITE_DELAY_MS)
     return () => clearTimeout(t)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, eventsReady, db, events, groups, calendarKey, config?.folder, personalCalendars])
+  }, [enabled, encrypted, config?.passwordUpdatedAt, eventsReady, db, events, groups, calendarKey, config?.folder, personalCalendars])
 
   const update = useCallback(async (patch) => {
     const c = await db?.setAutoExport?.(patch)

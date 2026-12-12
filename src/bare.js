@@ -63,6 +63,7 @@ const { createKeyringSync } = require('./lib/keyringSync.js')
 const { entryFromGroup } = require('./lib/keyring.js')
 const { createRestoring } = require('./lib/restoring.js')
 const { createPersonalBackup, fetchPersonal } = require('./lib/personalBackup.js')
+const { encryptBackupText, decryptBackupText } = require('./lib/backupCrypto.js')
 const {
   decideEventConsolidation,
   decideTombstoneConsolidation,
@@ -412,6 +413,8 @@ async function handle (method, args) {
     case 'deleteSubscription':    return deleteSubscription(args[0])
     case 'getSubscriptionFeeds':  return getSubscriptionFeeds()
     case 'putSubscriptionFeed':   return putSubscriptionFeed(args[0], args[1])
+    case 'encryptBackup':         return encryptBackupText(args[0], args[1])
+    case 'decryptBackup':         return decryptBackupText(args[0], args[1])
     case 'refreshWidgetCache': return refreshWidgetCache()
     case 'scheduleMorningDigest': return scheduleMorningDigest()
     // Notifications handled on RN side

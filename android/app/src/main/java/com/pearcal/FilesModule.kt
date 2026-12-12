@@ -37,8 +37,9 @@ class FilesModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
             try {
                 val tree = Uri.parse(treeUri)
                 val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+                val mime = if (name.endsWith(".enc")) "application/octet-stream" else "text/calendar"
                 val doc = findChild(tree, name)
-                    ?: DocumentsContract.createDocument(ctx.contentResolver, parent, "text/calendar", name)
+                    ?: DocumentsContract.createDocument(ctx.contentResolver, parent, mime, name)
                     ?: throw Exception("could not create $name")
                 ctx.contentResolver.openOutputStream(doc, "wt")!!.use { it.write(contents.toByteArray(Charsets.UTF_8)) }
                 promise.resolve(Arguments.createMap().apply { putBoolean("ok", true) })

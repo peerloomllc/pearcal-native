@@ -120,10 +120,12 @@ const db = {
   fetchCalendarUrl:       (url) => window.__pearDB.call('fetchCalendarUrl', url),
   getRelayStatus:     ()  => window.__pearDB.call('getRelayStatus'),
   setUseRelay:        (on) => window.__pearDB.call('setUseRelay', on),
-  // Automatic .ics export to a folder (TODO #187), handled in the RN shell.
+  // Automatic .ics export to a folder (TODO #187, #197), handled in the RN shell.
   getAutoExport:      ()  => window.__pearDB.call('autoExportGet'),
   setAutoExport:      (p) => window.__pearDB.call('autoExportSet', p),
   pickExportFolder:   ()  => window.__pearDB.call('autoExportPickFolder'),
+  encryptBackup:      (text, pw) => window.__pearDB.call('encryptBackup', text, pw),
+  decryptBackup:      (raw, pw)  => window.__pearDB.call('decryptBackup', raw, pw),
   getBlindPeerKey:    ()  => window.__pearDB.call('getBlindPeerKey'),
   setBlindPeerKey:    (k) => window.__pearDB.call('setBlindPeerKey', k),
   removeBlindPeerKey: ()  => window.__pearDB.call('removeBlindPeerKey'),

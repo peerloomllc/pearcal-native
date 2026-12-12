@@ -82,3 +82,29 @@ test('icsCalendarName reads X-WR-CALNAME', async () => {
   assert.strictEqual(icsCalendarName('BEGIN:VCALENDAR\r\nEND:VCALENDAR'), null)
   assert.strictEqual(icsCalendarName('X-WR-CALNAME;VALUE=TEXT:Fêtes\r\n'), 'Fêtes')
 })
+
+test('#197: encrypted auto-export uses .ics.enc, skips unchanged calendars and cleans up old .ics files', async () => {
+  const { planAutoExport } = await import('../src/ui-shared/lib/ics.js')
+  const plain = autoExportFiles(EVENTS, GROUPS, ['personal', 'g1'])
+  const p1 = planAutoExport(plain, {})
+  assert.deepStrictEqual(p1.write.map(f => f.name), ['pearcal-personal.ics', 'pearcal-family.ics'])
+
+  // Switching encryption ON moves to .ics.enc and schedules old .ics files for removal.
+  const enc1 = autoExportFiles(EVENTS, GROUPS, ['personal', 'g1'], [], { encrypted: true })
+  assert.deepStrictEqual(enc1.map(f => f.name), ['pearcal-personal.ics.enc', 'pearcal-family.ics.enc'])
+  for (const f of enc1) assert.match(f.name, /^pearcal-[a-z0-9-]+\.ics(\.enc)?$/)
+  const p2 = planAutoExport(enc1, p1.fingerprints)
+  assert.deepStrictEqual(p2.write.map(f => f.name), ['pearcal-personal.ics.enc', 'pearcal-family.ics.enc'])
+  assert.deepStrictEqual(p2.remove.sort(), ['pearcal-family.ics', 'pearcal-personal.ics'])
+
+  // Re-running with unchanged events produces zero writes (no nonce churn).
+  const enc2 = autoExportFiles(EVENTS, GROUPS, ['personal', 'g1'], [], { encrypted: true })
+  const p3 = planAutoExport(enc2, p2.fingerprints)
+  assert.deepStrictEqual(p3.write, [])
+  assert.deepStrictEqual(p3.remove, [])
+
+  // Switching encryption OFF removes .ics.enc and writes plain .ics again.
+  const p4 = planAutoExport(plain, p3.fingerprints)
+  assert.deepStrictEqual(p4.write.map(f => f.name), ['pearcal-personal.ics', 'pearcal-family.ics'])
+  assert.deepStrictEqual(p4.remove.sort(), ['pearcal-family.ics.enc', 'pearcal-personal.ics.enc'])
+})

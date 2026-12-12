@@ -13,7 +13,7 @@
 // on sibling-device sync, never on local writes.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { HOLIDAY_COUNTRIES, filterHolidayCountries, holidayEventId, holidayCalendarIds, strayHolidayEvents, generateIcs, parseIcs, icsCalendarName } from '../../ui-shared/index.js'
+import { HOLIDAY_COUNTRIES, filterHolidayCountries, holidayEventId, holidayCalendarIds, strayHolidayEvents, generateIcs, parseIcs, icsCalendarName, isEncryptedBackup } from '../../ui-shared/index.js'
 import { REMINDER_OPTIONS } from '../lib/reminderOptions.js'
 import { relayUsageLine } from '../../lib/relayUsage.js'
 import { StorageReportModal } from './StorageReportModal.jsx'
@@ -44,6 +44,9 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
   const icsFileRef = useRef(null)
   // Set when a picked file parses to nothing usable, so the click isn't silent.
   const [icsError, setIcsError] = useState('')
+  const [encryptedImport, setEncryptedImport] = useState(null) // null | { text, filename }
+  const [unlockPw, setUnlockPw] = useState('')
+  const [unlockBusy, setUnlockBusy] = useState(false)
   // Match the same locale-aware default the App uses so the toggle
   // reads "On" only when the user has explicitly chosen 24h.
   const localeUse24h = !new Intl.DateTimeFormat([], { hour: 'numeric' }).format(0).match(/am|pm/i)
@@ -459,20 +462,26 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           )}
         </div>
 
-        {/* Import & Export (TODO #170) — the picked file is handed up to App.jsx,
-            which owns the destination prompt and the saveEvent path. */}
+        {/* Import & Export (TODO #170, #197) - the picked file is handed up to
+            App.jsx, which owns the destination prompt and the saveEvent path. */}
         <div style={{ marginBottom: 18 }}>
           <div style={label}>Import &amp; export</div>
-          <input ref={icsFileRef} type="file" accept=".ics,.ical,text/calendar"
+          <input ref={icsFileRef} type="file" accept=".ics,.ical,.enc,text/calendar,application/octet-stream"
             style={{ display: 'none' }} onChange={e => {
               const file = e.target.files?.[0]
               if (!file) return
               e.target.value = ''
               setIcsError('')
+              setEncryptedImport(null)
               const reader = new FileReader()
               reader.onerror = () => setIcsError('Could not read that file.')
               reader.onload = ev => {
                 const text = String(ev.target.result ?? '')
+                if (isEncryptedBackup(text)) {
+                  setUnlockPw('')
+                  setEncryptedImport({ text, filename: file.name })
+                  return
+                }
                 const parsed = parseIcs(text)
                 if (!parsed.length) { setIcsError('No events found in that file.'); return }
                 onImportIcs?.({ events: parsed, filename: file.name, calName: icsCalendarName(text) })
@@ -481,7 +490,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
             }} />
           <div style={{ display: 'flex', gap: 8 }}>
             <button onClick={() => icsFileRef.current?.click()}
-              style={{ ...btnBase, flex: 1 }}>Import from .ics</button>
+              style={{ ...btnBase, flex: 1 }}>Import .ics / .enc</button>
             <button onClick={() => {
               const nonHoliday = (events ?? []).filter(e => !e.id?.startsWith('holiday-'))
               if (!nonHoliday.length || !sync) { setIcsError('There are no events to export yet.'); return }
@@ -489,6 +498,44 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
               sync.exportIcs(generateIcs(nonHoliday))
             }} style={{ ...btnBase, flex: 1 }}>Export to .ics</button>
           </div>
+          {encryptedImport && (
+            <div style={{ marginTop: 8, padding: 10, borderRadius: 8, border: `1px solid ${tokens.border}`, background: tokens.bg, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ fontSize: 12, color: tokens.muted }}>
+                Enter the backup password to unlock {encryptedImport.filename || 'this file'}.
+              </div>
+              <input
+                type="password"
+                autoFocus
+                value={unlockPw}
+                onChange={e => { setUnlockPw(e.target.value); if (icsError) setIcsError('') }}
+                placeholder="Backup password"
+                style={{ width: '100%', boxSizing: 'border-box', padding: '6px 10px', borderRadius: 6, fontSize: 12,
+                  border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.text, fontFamily: tokens.font, outline: 'none' }}
+              />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button disabled={unlockBusy} onClick={() => { setEncryptedImport(null); setUnlockPw(''); setIcsError('') }}
+                  style={{ ...btnBase, flex: 1 }}>Cancel</button>
+                <button disabled={unlockBusy || !unlockPw} onClick={async () => {
+                  setUnlockBusy(true); setIcsError('')
+                  try {
+                    const decrypted = await db.decryptBackup(encryptedImport.text, unlockPw)
+                    const parsed = parseIcs(decrypted)
+                    if (!parsed.length) { setIcsError('No events found in that backup.'); return }
+                    const fname = encryptedImport.filename
+                    setEncryptedImport(null); setUnlockPw('')
+                    onImportIcs?.({ events: parsed, filename: fname, calName: icsCalendarName(decrypted) })
+                  } catch (e) {
+                    setIcsError(e?.message === 'wrong password' ? 'Wrong password.' : (e?.message || 'Could not unlock backup.'))
+                  } finally {
+                    setUnlockBusy(false)
+                  }
+                }}
+                  style={{ ...btnBase, flex: 1, background: tokens.accent, color: tokens.bg, borderColor: tokens.accent, opacity: unlockBusy || !unlockPw ? 0.6 : 1 }}>
+                  {unlockBusy ? 'Unlocking…' : 'Unlock'}
+                </button>
+              </div>
+            </div>
+          )}
           <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
             {icsError || 'Importing asks whether the events stay personal or go to one of your groups. Exporting saves every event except holidays.'}
           </div>
@@ -809,6 +856,11 @@ function SeederSection ({ tokens, db, sync, label, btnBase }) {
 // only edits the settings.
 function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport, label, row, btnBase }) {
   const { config, update, pickFolder } = autoExport
+  const [encFormOpen, setEncFormOpen] = useState(false)
+  const [encPw, setEncPw] = useState('')
+  const [encConfirm, setEncConfirm] = useState('')
+  const [encErr, setEncErr] = useState('')
+  const [encBusy, setEncBusy] = useState(false)
   const chosen = new Set(config.calendars ?? [])
   // TODO #189: one entry per personal calendar once there is more than one.
   const calendars = [{ id: 'personal', name: personalCalendars.length > 1 ? 'All personal' : 'Personal' },
@@ -833,7 +885,39 @@ function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport
     update({ calendars: [...next] })
   }
 
-  let status = 'Keeps one .ics file per calendar in a folder you pick and updates it whenever events change, as long as PearCal is running (the tray counts). Other apps on this computer, such as a backup tool or an AI assistant, can read them. Anyone who can open the folder can read these events.'
+  async function handleEncryptToggle (on) {
+    setEncErr('')
+    if (on && config.encryptionAvailable === false) {
+      setEncErr('OS keyring unavailable; cannot save a backup password on this machine.')
+      return
+    }
+    if (on && !config.hasPassword) {
+      setEncPw(''); setEncConfirm(''); setEncFormOpen(true)
+      return
+    }
+    setEncBusy(true)
+    try { await update({ encrypted: on }) }
+    catch (e) { setEncErr(e?.message || 'Could not update encryption setting.') }
+    finally { setEncBusy(false) }
+  }
+
+  async function handleSavePassword () {
+    if (!encPw) { setEncErr('Enter a password.'); return }
+    if (encPw !== encConfirm) { setEncErr('Passwords do not match.'); return }
+    setEncBusy(true); setEncErr('')
+    try {
+      await update({ password: encPw, encrypted: true })
+      setEncPw(''); setEncConfirm(''); setEncFormOpen(false)
+    } catch (e) {
+      setEncErr(e?.message || 'Could not save password.')
+    } finally {
+      setEncBusy(false)
+    }
+  }
+
+  let status = config.encrypted
+    ? 'Keeps one password-encrypted .ics.enc file per calendar in the folder you pick and updates it whenever events change, as long as PearCal is running. You will need your password to import them.'
+    : 'Keeps one .ics file per calendar in a folder you pick and updates it whenever events change, as long as PearCal is running (the tray counts). Other apps on this computer, such as a backup tool or an AI assistant, can read them. Anyone who can open the folder can read these events.'
   if (config.enabled && config.lastError) status = 'Could not write to the folder: ' + config.lastError
   else if (config.enabled && config.lastWrite) status = 'Last updated ' + new Date(config.lastWrite).toLocaleString() + '.'
 
@@ -857,6 +941,45 @@ function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport
           <ToggleSwitch tokens={tokens} value={chosen.has(c.id)} onChange={on => toggleCalendar(c.id, on)} />
         </div>
       ))}
+      {config.enabled && config.folder && (<>
+        <div style={{ ...row, marginTop: 4, paddingTop: 8, borderTop: `1px solid ${tokens.border}` }}>
+          <div style={{ flex: 1, fontSize: 13 }}>Encrypt backups (.ics.enc)</div>
+          <ToggleSwitch tokens={tokens} value={!!config.encrypted} onChange={on => { if (!encBusy) handleEncryptToggle(on) }} />
+        </div>
+        {config.encrypted && !encFormOpen && (
+          <div style={row}>
+            <div style={{ flex: 1, fontSize: 12, color: tokens.muted }}>Password set</div>
+            <button disabled={encBusy} onClick={() => { setEncPw(''); setEncConfirm(''); setEncErr(''); setEncFormOpen(true) }} style={btnBase}>Change password</button>
+          </div>
+        )}
+        {encFormOpen && (
+          <div style={{ marginTop: 6, padding: 10, borderRadius: 8, border: `1px solid ${tokens.border}`, background: tokens.bg, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <input type="password" value={encPw} onChange={e => { setEncPw(e.target.value); setEncErr('') }}
+              placeholder="Backup password"
+              style={{ width: '100%', boxSizing: 'border-box', padding: '6px 10px', borderRadius: 6, fontSize: 12,
+                border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.text, fontFamily: tokens.font, outline: 'none' }} />
+            <input type="password" value={encConfirm} onChange={e => { setEncConfirm(e.target.value); setEncErr('') }}
+              placeholder="Confirm password"
+              style={{ width: '100%', boxSizing: 'border-box', padding: '6px 10px', borderRadius: 6, fontSize: 12,
+                border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.text, fontFamily: tokens.font, outline: 'none' }} />
+            <div style={{ fontSize: 11, color: tokens.muted }}>
+              A forgotten password cannot be recovered.
+            </div>
+            {encErr && <div style={{ fontSize: 11, color: '#D45F7A' }}>{encErr}</div>}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button disabled={encBusy} onClick={() => { setEncFormOpen(false); setEncPw(''); setEncConfirm(''); setEncErr('') }}
+                style={{ ...btnBase, flex: 1 }}>Cancel</button>
+              <button disabled={encBusy} onClick={handleSavePassword}
+                style={{ ...btnBase, flex: 1, background: tokens.accent, color: tokens.bg, borderColor: tokens.accent }}>
+                Save password
+              </button>
+            </div>
+          </div>
+        )}
+        {!encFormOpen && encErr && (
+          <div style={{ fontSize: 12, color: '#D45F7A', paddingTop: 4 }}>{encErr}</div>
+        )}
+      </>)}
       <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
         {status}
       </div>

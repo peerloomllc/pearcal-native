@@ -49,7 +49,7 @@ class MainActivity : ReactActivity() {
     }
     val name = uri?.let { displayName(it) }
     val isCalendar = icsTypes.contains(i.type?.lowercase()) ||
-      (name ?: uri?.lastPathSegment ?: "").lowercase().let { it.endsWith(".ics") || it.endsWith(".ical") }
+      (name ?: uri?.lastPathSegment ?: "").lowercase().let { it.endsWith(".ics") || it.endsWith(".ical") || it.endsWith(".ics.enc") || it.endsWith(".enc") }
     if (!isCalendar) return false
     var text: String? = null
     if (uri != null) {

@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-12 - Auto encrypted backups use a per-device password and `.ics.enc` envelopes
+Tier: T3 (proposals/2026-12-12-auto-encrypted-backups.md, PR #421 approved).
+Context: Users syncing their automatic export folder through cloud storage or Syncthing asked for backups encrypted at rest rather than plaintext `.ics` files.
+Choice: Encrypt each chosen calendar's `.ics` payload into a `pearcal-<slug>.ics.enc` JSON envelope using Argon2id (INTERACTIVE, 2 ops / 64 MB) and XSalsa20-Poly1305 (`src/lib/backupCrypto.js`), matching PearPetal's encrypted backup format. Store the backup password locally in OS secure storage (`expo-secure-store` on phone, Electron `safeStorage` on desktop) so unattended writes keep working. Fingerprint the plaintext `.ics` (ignoring `DTSTAMP`) before encrypting so unchanged calendars are skipped without nonce churn. Pass `"application/octet-stream"` to Android SAF `createDocument` for `.enc` files so Android does not append `.ics`.
+Alternatives considered: Deriving the key from the 12-word recovery phrase - rejected so backups can restore onto a fresh identity without exposing the identity mnemonic. Single combined JSON backup file - rejected because per-calendar `.ics.enc` reuses the existing per-calendar picker, planner and `.ics` importer.
+Consequences: Plaintext `.ics` remains the default. Toggling encryption on removes old `.ics` files and writes `.ics.enc` files; toggling off reverses it. A forgotten password cannot be recovered.
+
 ## 2026-10-13 - PeerLoom Seeder: signed `pseeder:` rows, a fixed dial key, and pulls
 Tier: T2 (proposals/2026-10-13-peerloom-seeder.md, approved).
 Context: groups can now back up to PeerLoom Seeder, the shared seeder for every PeerLoom app. Building it turned up three things the proposal did not spell out.

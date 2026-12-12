@@ -6,7 +6,7 @@
 
 const fs = require('fs')
 const path = require('path')
-const { shell, clipboard, dialog, app, session, Notification } = require('electron')
+const { shell, clipboard, dialog, app, session, safeStorage, Notification } = require('electron')
 
 // Notifications — mirrors the renderer-side scheduling we did under Pear.
 // Lives in main now so setTimeout survives a window-hide-to-tray.
@@ -370,15 +370,30 @@ async function tryHandle (method, args, { getMainWindow, sendToast, requestQuit,
     }
 
     case 'desktopGetAutoExport':
-      return { handled: true, result: _autoExportConfig() }
+      return { handled: true, result: _publicAutoExportConfig(_autoExportConfig()) }
 
     case 'desktopSetAutoExport': {
       const patch = args?.[0] ?? {}
       const cfg = _autoExportConfig()
+      if (typeof patch.password === 'string') {
+        _setAutoExportPassword(patch.password)
+        if (patch.password.length > 0) {
+          cfg.fingerprints = {}
+          cfg.passwordUpdatedAt = Date.now()
+        } else {
+          cfg.encrypted = false
+        }
+      }
+      if (typeof patch.encrypted === 'boolean') {
+        if (patch.encrypted && !_hasAutoExportPassword()) {
+          throw new Error('Set a backup password first')
+        }
+        cfg.encrypted = patch.encrypted
+      }
       if (typeof patch.enabled === 'boolean') cfg.enabled = patch.enabled
       if (Array.isArray(patch.calendars)) cfg.calendars = patch.calendars.map(String)
       _saveAutoExportConfig(cfg)
-      return { handled: true, result: cfg }
+      return { handled: true, result: _publicAutoExportConfig(cfg) }
     }
 
     case 'desktopPickExportFolder': {
@@ -390,20 +405,23 @@ async function tryHandle (method, args, { getMainWindow, sendToast, requestQuit,
           buttonLabel: 'Use This Folder'
         })
         if (!canceled && filePaths?.[0]) {
-          // `written` names files in the old folder, so forget it rather than
-          // delete same-named files in the new one.
-          if (filePaths[0] !== cfg.folder) cfg.written = []
+          // `written` and `fingerprints` name files in the old folder, so
+          // forget them rather than delete same-named files in the new one.
+          if (filePaths[0] !== cfg.folder) {
+            cfg.written = []
+            cfg.fingerprints = {}
+          }
           cfg.folder = filePaths[0]
           _saveAutoExportConfig(cfg)
         }
       } catch (e) {
         console.error('[shell] pick export folder failed:', e?.message ?? e)
       }
-      return { handled: true, result: cfg }
+      return { handled: true, result: _publicAutoExportConfig(cfg) }
     }
 
     case 'desktopWriteAutoExport':
-      return { handled: true, result: _writeAutoExport(args?.[0]) }
+      return { handled: true, result: _publicAutoExportConfig(_writeAutoExport(args?.[0])) }
 
     case 'desktopGetLaunchAtLogin':
       // Opt-in "Launch at startup" (TODO #103). Default off — desktop
@@ -490,10 +508,40 @@ function _setLaunchAtLogin (enable) {
 // place for it. `written` remembers the files we created, so a calendar that is
 // unticked or renamed has its old file removed and nothing else is touched.
 
-const AUTO_EXPORT_NAME = /^pearcal-[a-z0-9-]+\.ics$/
+const AUTO_EXPORT_NAME = /^pearcal-[a-z0-9-]+\.ics(\.enc)?$/
 
 function _autoExportFile () {
   return path.join(app.getPath('userData'), 'auto-export.json')
+}
+
+function _autoExportPassFile () {
+  return path.join(app.getPath('userData'), 'auto-export-pass.enc')
+}
+
+function _hasAutoExportPassword () {
+  try { return fs.existsSync(_autoExportPassFile()) } catch (_) { return false }
+}
+
+function _getAutoExportPassword () {
+  const p = _autoExportPassFile()
+  if (!fs.existsSync(p)) return null
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('OS keyring unavailable; cannot read saved backup password')
+  }
+  return safeStorage.decryptString(fs.readFileSync(p))
+}
+
+function _setAutoExportPassword (password) {
+  const p = _autoExportPassFile()
+  if (!password) {
+    try { fs.rmSync(p, { force: true }) } catch (_) {}
+    return
+  }
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('OS keyring unavailable; cannot store backup password securely')
+  }
+  fs.mkdirSync(path.dirname(p), { recursive: true })
+  fs.writeFileSync(p, safeStorage.encryptString(String(password)), { mode: 0o600 })
 }
 
 function _autoExportConfig () {
@@ -501,11 +549,22 @@ function _autoExportConfig () {
   try { cfg = JSON.parse(fs.readFileSync(_autoExportFile(), 'utf8')) || {} } catch (_) {}
   return {
     enabled: !!cfg.enabled,
+    encrypted: !!cfg.encrypted,
     folder: typeof cfg.folder === 'string' ? cfg.folder : '',
     calendars: Array.isArray(cfg.calendars) ? cfg.calendars : [],
     written: Array.isArray(cfg.written) ? cfg.written : [],
+    fingerprints: cfg.fingerprints && typeof cfg.fingerprints === 'object' ? cfg.fingerprints : {},
+    passwordUpdatedAt: cfg.passwordUpdatedAt ?? null,
     lastWrite: cfg.lastWrite ?? null,
     lastError: cfg.lastError ?? null
+  }
+}
+
+function _publicAutoExportConfig (cfg) {
+  return {
+    ...cfg,
+    hasPassword: _hasAutoExportPassword(),
+    encryptionAvailable: !!safeStorage?.isEncryptionAvailable?.(),
   }
 }
 
@@ -520,6 +579,13 @@ function _saveAutoExportConfig (cfg) {
 // DTSTAMP is the export time, so it differs on every run. Leave it out of the
 // comparison or every change anywhere would rewrite every file, which wakes up
 // sync tools such as Syncthing for nothing.
+function _icsFingerprint (content) {
+  const s = String(content ?? '').replace(/^DTSTAMP:.*$/gm, '')
+  let h = 5381
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0
+  return (h >>> 0).toString(36) + ':' + s.length
+}
+
 function _sameIcs (a, b) {
   const strip = s => String(s).replace(/^DTSTAMP:.*$/gm, '')
   return strip(a) === strip(b)
@@ -530,25 +596,46 @@ function _writeAutoExport (files) {
   if (!cfg.enabled || !cfg.folder) return cfg
   const list = (Array.isArray(files) ? files : []).filter(f => AUTO_EXPORT_NAME.test(f?.name ?? ''))
   const names = list.map(f => f.name)
+  const prevFp = cfg.fingerprints && typeof cfg.fingerprints === 'object' ? cfg.fingerprints : {}
+  const nextFp = {}
   let changed = false
   try {
     fs.mkdirSync(cfg.folder, { recursive: true })
+    let password = null
+    let encryptBackupText = null
+    if (cfg.encrypted) {
+      const needsWrite = list.some(f => prevFp[f.name] !== _icsFingerprint(f.content) || !fs.existsSync(path.join(cfg.folder, f.name)))
+      if (needsWrite) {
+        password = _getAutoExportPassword()
+        if (!password) throw new Error('Backup password missing; set a password to resume encrypted backups')
+        ;({ encryptBackupText } = require('../../vendor/src/lib/backupCrypto.js'))
+      }
+    }
     for (const f of list) {
+      const fp = _icsFingerprint(f.content)
+      nextFp[f.name] = fp
       const target = path.join(cfg.folder, f.name)
-      let old = null
-      try { old = fs.readFileSync(target, 'utf8') } catch (_) {}
-      if (old != null && _sameIcs(old, f.content)) continue
+      const exists = fs.existsSync(target)
+      if (exists && prevFp[f.name] === fp) continue
+      if (!cfg.encrypted && exists) {
+        let old = null
+        try { old = fs.readFileSync(target, 'utf8') } catch (_) {}
+        if (old != null && _sameIcs(old, f.content)) continue
+      }
+      const body = cfg.encrypted ? encryptBackupText(String(f.content ?? ''), password) : String(f.content ?? '')
       // Write then rename, so a reader never sees half a file.
       const tmp = target + '.tmp'
-      fs.writeFileSync(tmp, String(f.content ?? ''))
+      fs.writeFileSync(tmp, body)
       fs.renameSync(tmp, target)
       changed = true
     }
-    for (const name of cfg.written) {
+    const prevNames = new Set([...cfg.written, ...Object.keys(prevFp)])
+    for (const name of prevNames) {
       if (names.includes(name) || !AUTO_EXPORT_NAME.test(name)) continue
       try { fs.rmSync(path.join(cfg.folder, name), { force: true }); changed = true } catch (_) {}
     }
     cfg.written = names
+    cfg.fingerprints = nextFp
     if (changed || cfg.lastError || !cfg.lastWrite) cfg.lastWrite = Date.now()
     cfg.lastError = null
   } catch (e) {
