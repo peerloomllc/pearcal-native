@@ -2679,6 +2679,7 @@ async function deleteEventSeries (recurrenceId) {
   }
   // Series-level reminders cleanup (one entry per series under the root id).
   await db.del('reminders:' + recurrenceId).catch(() => {})
+  pokePersonal()
   scheduleWidgetCacheRefresh()
 }
 
@@ -2914,6 +2915,13 @@ async function computeUpcomingReminders (K, tzName) {
   const now = Date.now()
   const triples = []
 
+  const ownedGroupIds = new Set()
+  if (myId) {
+    for await (const { value: g } of db.createReadStream({ gt: NS.groups, lt: NS.groups + '\xff' })) {
+      if (g?.id && g.ownerId === myId) ownedGroupIds.add(g.id)
+    }
+  }
+
   // Cache per-series reminders so a 500-occurrence run only reads them once.
   const reminderCache = new Map()
   async function remindersFor (ev) {
@@ -2924,9 +2932,18 @@ async function computeUpcomingReminders (K, tzName) {
     return r || []
   }
 
+  // Dedupe stale duplicate event keys by id, keeping the newest updatedAt.
+  const dedupedEvents = new Map()
   for await (const { value: ev } of db.createReadStream({ gt: NS.events, lt: NS.events + '\xff' })) {
     if (!ev || ev.isShadow) continue
+    if (!isInvitedToEvent(ev, myId, ownedGroupIds)) continue
+    const prev = dedupedEvents.get(ev.id)
+    if (!prev || (ev.updatedAt ?? 0) >= (prev.updatedAt ?? 0)) {
+      dedupedEvents.set(ev.id, ev)
+    }
+  }
 
+  for (const ev of dedupedEvents.values()) {
     if (myId) {
       const rsvpNode = await db.get(NS.rsvp + ev.id + ':' + myId).catch(() => null)
       if (rsvpNode?.value?.status === 'declined') continue
@@ -2965,6 +2982,7 @@ async function computeUpcomingReminders (K, tzName) {
 async function localDeleteEvent (date, id) {
   await db.del(NS.events + date + ':' + id)
   await db.put(NS.deleted + id, { date, ts: Date.now() })
+  scheduleWidgetCacheRefresh()
 }
 
 async function pruneExpiredTombstones () {
@@ -3720,10 +3738,17 @@ async function deleteGroup (id) {
     const remaining = (value.groups ?? []).filter(gid => gid !== id)
     if (remaining.length === 0) {
       await db.del(key)
+      const evId = value.id || eventIdFromKey(key)
+      if (evId) {
+        await db.del('reminders:' + evId).catch(() => {})
+        await db.del(NS.privateNotes + evId).catch(() => {})
+        await _deleteAllRsvps(evId).catch(() => {})
+      }
     } else {
       await db.put(key, { ...value, groups: remaining, updatedAt: Date.now() })
     }
   }
+  scheduleWidgetCacheRefresh()
 }
 
 // Mark a group as broken on the LOCAL record only — never synced via Autobase
@@ -4285,8 +4310,8 @@ async function leaveGroup (groupId) {
   }
   const base = bases.get(groupId)
   if (base) {
-    await base.close()
-    bases.delete(groupId)
+    try { await base.close() } catch (e) { console.warn('[leave] base.close:', groupId, e?.message) }
+    finally { bases.delete(groupId) }
   }
   await db.del('selfBroadcasted:' + groupId).catch(() => {})
   // Clean up knownWriter keys so members can rejoin cleanly after group recreation
@@ -4406,16 +4431,17 @@ function makePersonalApply () {
         continue
       }
 
-      // Personal calendars (TODO #189). LWW by updatedAt against the local row,
-      // so a sibling replaying an older version cannot undo a rename or delete.
-      // Peers on older code skip this type entirely.
+      // Personal calendars (TODO #189). LWW by updatedAt against the view row
+      // (deterministic across indexers) and local row for mirror.
       if (val.op === 'put' && val.type === 'personalCalendar' && val.key && val.value?.id) {
         if (val.key !== calendarsLib.calendarKey(val.value.id)) continue
+        const viewPrev = (await view.get(val.key).catch(() => null))?.value ?? null
+        if (calendarsLib.newerCalendar(viewPrev, val.value) === val.value) {
+          await view.put(val.key, val.value)
+        }
         const prev = (await db.get(val.key).catch(() => null))?.value ?? null
         if (calendarsLib.newerCalendar(prev, val.value) !== val.value) continue
-        await view.put(val.key, val.value)
         await db.put(val.key, val.value).catch(() => {})
-        await db.put('cons:cal:' + val.value.id, { updatedAt: val.value.updatedAt ?? 0 }).catch(() => {})
         send({ type: 'event', event: 'personalCalendarsChanged', data: {} })
         scheduleWidgetCacheRefresh()
         continue
@@ -4423,12 +4449,14 @@ function makePersonalApply () {
       // Web calendar subscriptions (TODO #189 phase 2), same LWW rule.
       if (val.op === 'put' && val.type === 'subscription' && val.key && val.value?.id) {
         if (val.key !== webCalLib.subscriptionKey(val.value.id)) continue
+        const viewPrev = (await view.get(val.key).catch(() => null))?.value ?? null
+        if (webCalLib.newerSubscription(viewPrev, val.value) === val.value) {
+          await view.put(val.key, val.value)
+        }
         const prev = (await db.get(val.key).catch(() => null))?.value ?? null
         if (webCalLib.newerSubscription(prev, val.value) !== val.value) continue
-        await view.put(val.key, val.value)
         await db.put(val.key, val.value).catch(() => {})
         if (val.value.deleted) await db.del(webCalLib.feedKey(val.value.id)).catch(() => {})
-        await db.put('cons:sub:' + val.value.id, { updatedAt: val.value.updatedAt ?? 0 }).catch(() => {})
         send({ type: 'event', event: 'subscriptionsChanged', data: {} })
         continue
       }
@@ -6970,9 +6998,9 @@ async function approveRejoin (groupId, identityPublicKey) {
   if (pending.writerKey) {
     await db.del('blockedWriter:' + groupId + ':' + pending.writerKey).catch(() => {})
     const alreadyGranted = await db.get('knownWriter:' + groupId + ':' + pending.writerKey).catch(() => null)
-    if (!alreadyGranted && base) {
+    if (alreadyGranted?.value?.granted !== true && base) {
       grantGroupWriter(base, groupId, pending.writerKey, 'approve rejoin')
-        .then((ok) => { if (ok) db.put('knownWriter:' + groupId + ':' + pending.writerKey, { ts: Date.now() }).catch(() => {}) })
+        .then((ok) => { if (ok) db.put('knownWriter:' + groupId + ':' + pending.writerKey, { ts: Date.now(), granted: true }).catch(() => {}) })
         .catch(e => console.error('[APPROVE_REJOIN] addWriter error:', e.message))
     }
   }
@@ -7246,15 +7274,24 @@ async function resyncGroup (groupId) {
     for await (const { key, value } of view.createReadStream()) {
       if (!value) continue
       if (key.startsWith('events:')) {
-        // Respect local delete tombstone — never resurrect user-deleted events.
+        // Respect local delete tombstone - never resurrect user-deleted events.
         // Scoped by group so an unshare from ANOTHER group doesn't block this
         // group's copy (TODO #122).
         const eventId = eventIdFromKey(key)
         if (await isEventTombstoned(eventId, groupId)) continue
         const existing = await db.get(key).catch(() => null)
-        if (existing?.value && sameExceptUpdatedAt(existing.value, value)) continue
-        await putStreamedRecord(key, value, 'resyncGroup:event')
-        changedEvents.push(value)
+        let mergedEvent = value
+        if (existing?.value) {
+          const mergedGroups = [...new Set([...(existing.value.groups ?? []), ...(value.groups ?? []), groupId])]
+          if ((existing.value.updatedAt ?? 0) > (value.updatedAt ?? 0)) {
+            mergedEvent = { ...existing.value, groups: mergedGroups }
+          } else {
+            mergedEvent = { ...value, groups: mergedGroups }
+          }
+          if (sameExceptUpdatedAt(existing.value, mergedEvent)) continue
+        }
+        await putStreamedRecord(key, mergedEvent, 'resyncGroup:event')
+        changedEvents.push(mergedEvent)
       } else if (key.startsWith(NS.avatars)) {
         // Repair missing avatar bytes. apply() mirrors avatars via mirrorToLocal
         // on the first pass, but if the op was already linearised when this peer
@@ -7339,6 +7376,7 @@ async function resyncGroup (groupId) {
     if (changedEvents.length || groupChanged) {
       emitSync(groupId, { changedEvents, groupChanged })
     }
+    if (changedEvents.length) scheduleWidgetCacheRefresh()
     send({ type: 'event', event: 'synced', data: { groupId, ts: Date.now() } })
   } catch(e) {
     console.error('[RESYNC] error:', e.message)
@@ -7512,6 +7550,13 @@ function makeApply (groupId) {
             console.warn('[PROMOTE] rejected — LWW loses vs lastPromoteTs', opTs, g.lastPromoteTs)
             continue
           }
+          const writerInfo = nodeWriterKey
+            ? await db.get('writerIdentity:' + groupId + ':' + nodeWriterKey).catch(() => null)
+            : null
+          if (writerInfo?.value?.memberId && writerInfo.value.memberId !== promoter) {
+            console.warn('[PROMOTE] rejected - writerIdentity does not match promotedBy', { promoter, writerMember: writerInfo.value.memberId })
+            continue
+          }
           const promoterIsOwner = promoter === g.ownerId
           // Fallback to group.updatedAt for legacy groups that predate this field.
           const lastActivity = g.lastOwnerActivityTs ?? g.updatedAt ?? 0
@@ -7648,12 +7693,27 @@ function makeApply (groupId) {
               ...val.value,
               // Non-authoritative (broadcastSelf) writes carry the joiner's
               // local-cached ownerId, which may be the invite link's
-              // `inviter` field — a publicKey, not a profile id. Preserve
-              // the existing ownerId so a joiner's broadcast can't rewrite
-              // the group's owner to whatever's in their placeholder record.
+              // `inviter` field - a publicKey, not a profile id. Preserve
+              // the existing ownerId and governance fields so a joiner's
+              // broadcast can't wipe admins, pendingInvites or promotion history.
               ownerId: isAuthoritative
                 ? (val.value.ownerId || existing.value.ownerId)
                 : (existing.value.ownerId || val.value.ownerId),
+              admins: isAuthoritative
+                ? (val.value.admins ?? existing.value.admins)
+                : existing.value.admins,
+              pendingInvites: isAuthoritative
+                ? (val.value.pendingInvites ?? existing.value.pendingInvites)
+                : existing.value.pendingInvites,
+              lastOwnerActivityTs: isAuthoritative
+                ? (val.value.lastOwnerActivityTs ?? existing.value.lastOwnerActivityTs)
+                : existing.value.lastOwnerActivityTs,
+              lastPromoteTs: isAuthoritative
+                ? (val.value.lastPromoteTs ?? existing.value.lastPromoteTs)
+                : existing.value.lastPromoteTs,
+              promotionLog: isAuthoritative
+                ? (val.value.promotionLog ?? existing.value.promotionLog)
+                : existing.value.promotionLog,
               color: val.value.color || existing.value.color,
               name:  val.value.name  || existing.value.name,
               emoji: val.value.emoji || existing.value.emoji,
@@ -7794,13 +7854,13 @@ function makeApply (groupId) {
               } // end else (non-historical)
             } catch(e) { console.error('[MEMBER_JOIN_NOTIF] error:', e.message) }
           }
-          // Admin role change — notify only the affected member (self-check)
+          // Admin role change - notify only the affected member (self-check)
           if (isRemote && val.type === 'group' && existing) {
             try {
               const profile = await getProfile()
               const existingAdmins = new Set(existing?.value?.admins ?? [])
-              const incomingAdmins = new Set(val.value.admins ?? [])
-              const groupName = val.value.name || existing?.value?.name || 'a group'
+              const incomingAdmins = new Set(viewValue?.admins ?? [])
+              const groupName = viewValue?.name || existing?.value?.name || 'a group'
               if (!existingAdmins.has(profile?.id) && incomingAdmins.has(profile?.id)) {
                 send({ type: 'event', event: 'syncNotify', data: {
                   title: 'You’re now an admin of ' + groupName,
@@ -8444,7 +8504,9 @@ function deduplicateReinstalls (mergedMap, existingMembers, incomingMembers) {
     for (const [oldId, oldM] of mergedMap) {
       if (oldId === id) continue
       if (oldM.name === m.name && existingIds.has(oldId)) {
-        // Same name, different ID — carry over nickname, remove stale entry
+        // Two distinct people with different identity keys can share a display name.
+        if (oldM.identityPublicKey && m.identityPublicKey && oldM.identityPublicKey !== m.identityPublicKey) continue
+        // Same name, different ID - carry over nickname, remove stale entry
         if (oldM.nickname) {
           mergedMap.set(id, { ...mergedMap.get(id), nickname: oldM.nickname })
         }
@@ -9315,6 +9377,10 @@ async function resetAppData (opts = {}) {
     return { ok: true, keepIdentity, departed }
   } finally {
     _resetting = false
+    if (!_dbReady) {
+      _dbReady = true
+      _dbReadyResolve?.()
+    }
   }
 }
 
@@ -9623,7 +9689,12 @@ async function _doInit (dir, attempt = 0) {
       })
 
       // Wait for the noise handshake to complete so the muxer is ready
-      await stream.noiseStream.opened
+      try {
+        await stream.noiseStream.opened
+      } catch (e) {
+        console.warn('[HANDSHAKE] stream closed before open:', e?.message)
+        return
+      }
 
       const mux = stream.noiseStream.userData
       if (!mux) {
@@ -9777,52 +9848,65 @@ async function _doInit (dir, attempt = 0) {
       // "online right now" test. Released when the connection closes.
       const connLiveWriters = new Set()
       stream.on('close', () => releaseLiveWriters(connLiveWriters))
+      let channelClosed = false
       const channel = mux.createChannel({
         protocol: 'pearcal/writer-announce',
         id: Buffer.from('pearcal-writer-announce-v1'),
         async onopen () {
-          // Process any blocks that replicated before onopen fired (race fix for late joiners).
-          // Live updates are handled by Autobase's internal core.on('append') hook plus the
-          // periodic startRealtimeSyncTick() safety net.
-          for (const [, base] of bases) {
-            base.update().catch(e => console.warn('[REPL] initial update error:', e.message))
-          }
+          try {
+            // Process any blocks that replicated before onopen fired (race fix for late joiners).
+            // Live updates are handled by Autobase's internal core.on('append') hook plus the
+            // periodic startRealtimeSyncTick() safety net.
+            for (const [, base] of bases) {
+              base.update().catch(e => console.warn('[REPL] initial update error:', e.message))
+            }
 
-          // Send our writerKey for every group we've joined
-          const _announceProfile = await getProfile().catch(() => null)
-          const _announceMemberId = _announceProfile?.id ?? null
-          for (const [groupId, base] of bases) {
-            const writerKey = b4a.toString(base.local.key, 'hex')
-            const announce = await buildWriterAnnounce(groupId, writerKey, _announceMemberId)
-            msg.send(announce)
+            // Send our writerKey for every group we've joined
+            const _announceProfile = await getProfile().catch(() => null)
+            const _announceMemberId = _announceProfile?.id ?? null
+            for (const [groupId, base] of bases) {
+              if (channelClosed) return
+              if (!base?.local?.key) continue
+              const writerKey = b4a.toString(base.local.key, 'hex')
+              const announce = await buildWriterAnnounce(groupId, writerKey, _announceMemberId)
+              if (channelClosed) return
+              try { msg.send(announce) } catch (e) {}
+            }
+            // Send any pending group deletes to this new peer
+            for (const groupId of pendingGroupDeletes) {
+              if (channelClosed) return
+              try { msg.send(Buffer.from(JSON.stringify({ groupDeleted: groupId }))) } catch(e) {}
+            }
+            // Send any pending member leaves to this new peer and clear from DB after sending
+            for (const key of pendingMemberLeaves) {
+              if (channelClosed) return
+              try {
+                const { groupId, memberId } = JSON.parse(key)
+                msg.send(Buffer.from(JSON.stringify({ memberLeft: memberId, groupId })))
+                pendingMemberLeaves.delete(key)
+                const leaveRow = (await db.get('pendingLeave:' + groupId + ':' + memberId).catch(() => null))?.value || null
+                db.del('pendingLeave:' + groupId + ':' + memberId).catch(() => {})
+                // Leave the temporary swarm rejoin now that delivery is done.
+                // Same topic choice as the startup rejoin (rejoinPendingLeaves).
+                if (!bases.has(groupId)) {
+                  const leaveEntry = await db.get('pendingLeaveKey:' + groupId).catch(() => null)
+                  const topicHex = pendingLeaveTopicHex(leaveRow || {}, leaveEntry?.value)
+                  if (topicHex) swarm.leave(b4a.from(topicHex, 'hex')).catch(() => {})
+                  db.del('pendingLeaveKey:' + groupId).catch(() => {})
+                }
+              } catch(e) {}
+            }
+            if (!channelClosed) {
+              activeChannels.add(msg)
+              _channelWriters.set(msg, connLiveWriters)
+              if (_remotePubkeyHex) activeChannelPubkeys.set(msg, _remotePubkeyHex)
+            }
+          } catch (e) {
+            console.warn('[WRITER-ANNOUNCE] onopen error:', e?.message)
           }
-          // Send any pending group deletes to this new peer
-          for (const groupId of pendingGroupDeletes) {
-            try { msg.send(Buffer.from(JSON.stringify({ groupDeleted: groupId }))) } catch(e) {}
-          }
-          // Send any pending member leaves to this new peer and clear from DB after sending
-          for (const key of pendingMemberLeaves) {
-            try {
-              const { groupId, memberId } = JSON.parse(key)
-              msg.send(Buffer.from(JSON.stringify({ memberLeft: memberId, groupId })))
-              pendingMemberLeaves.delete(key)
-              const leaveRow = (await db.get('pendingLeave:' + groupId + ':' + memberId).catch(() => null))?.value || null
-              db.del('pendingLeave:' + groupId + ':' + memberId).catch(() => {})
-              // Leave the temporary swarm rejoin now that delivery is done.
-              // Same topic choice as the startup rejoin (rejoinPendingLeaves).
-              if (!bases.has(groupId)) {
-                const leaveEntry = await db.get('pendingLeaveKey:' + groupId).catch(() => null)
-                const topicHex = pendingLeaveTopicHex(leaveRow || {}, leaveEntry?.value)
-                if (topicHex) swarm.leave(b4a.from(topicHex, 'hex')).catch(() => {})
-                db.del('pendingLeaveKey:' + groupId).catch(() => {})
-              }
-            } catch(e) {}
-          }
-          activeChannels.add(msg)
-          _channelWriters.set(msg, connLiveWriters)
-          if (_remotePubkeyHex) activeChannelPubkeys.set(msg, _remotePubkeyHex)
         },
         onclose () {
+          channelClosed = true
           activeChannels.delete(msg)
           _channelWriters.delete(msg)
           activeChannelPubkeys.delete(msg)
@@ -10082,7 +10166,10 @@ async function _doInit (dir, attempt = 0) {
             // writer cores; without this, non-owners' audits would see them
             // as orphans and a sweep would purge live data.
             if (groupId && writerKey) {
-              await db.put('knownWriter:' + groupId + ':' + writerKey, { ts: Date.now() }).catch(() => {})
+              const existingKnown = await db.get('knownWriter:' + groupId + ':' + writerKey).catch(() => null)
+              if (!existingKnown?.value) {
+                await db.put('knownWriter:' + groupId + ':' + writerKey, { ts: Date.now(), granted: false }).catch(() => {})
+              }
               // Remember what version this DEVICE is running (#159 rollout gate).
               // Absent `v` means a peer from before this release, recorded as 1
               // rather than left unknown, so "never met them" and "on old code"
@@ -10281,14 +10368,10 @@ async function _doInit (dir, attempt = 0) {
                     console.log('[identity] stamp/rebind', matches.length, 'existing matches → 1 entry under id', parsed_memberId, 'in', groupId)
                   }
                 }
-                // Clear knownWriter so addWriter fires for rejoining members
-                if (parsed_memberId) {
-                  await db.del('knownWriter:' + groupId + ':' + writerKey).catch(() => {})
-                }
-                // Skip addWriter + rebroadcast if this writer is already known (persisted across restarts)
+                // Skip addWriter + rebroadcast if this writer was already granted (persisted across restarts)
                 const knownWriterKey = 'knownWriter:' + groupId + ':' + writerKey
                 const alreadyGranted = await db.get(knownWriterKey).catch(() => null)
-                if (alreadyGranted) {
+                if (alreadyGranted?.value?.granted === true) {
                   console.log('[ADDWRITER] writer already known, skipping:', writerKey.slice(0, 16), 'for group:', groupId)
                   return
                 }
@@ -10297,7 +10380,7 @@ async function _doInit (dir, attempt = 0) {
                   .then(async (ok) => {
                     if (!ok) return
                     // Persist so we skip redundant addWriter on future reconnects
-                    await db.put(knownWriterKey, { ts: Date.now() }).catch(() => {})
+                    await db.put(knownWriterKey, { ts: Date.now(), granted: true }).catch(() => {})
                     // Wait briefly for joiner's broadcastSelf to arrive before rebroadcasting
                     // so we can merge their real name into the group record
                     await new Promise(r => setTimeout(r, 2000))
@@ -10542,6 +10625,8 @@ async function _doInit (dir, attempt = 0) {
           const prevId = nameToId.get(m.name)
           if (prevId && prevId !== id) {
             const prevM = deduped.get(prevId)
+            // Never merge two distinct people who have different identity keys.
+            if (prevM?.identityPublicKey && m.identityPublicKey && prevM.identityPublicKey !== m.identityPublicKey) continue
             if (prevM?.nickname) deduped.set(id, { ...deduped.get(id), nickname: prevM.nickname })
             staleRemoved.push(prevM)
             deduped.delete(prevId)
