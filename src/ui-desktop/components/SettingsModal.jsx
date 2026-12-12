@@ -24,6 +24,7 @@ import { parseBirthday, birthdayEvent, listBirthdays } from '../../ui-shared/lib
 import { MORNING_OF } from '../lib/reminderOptions.js'
 import { defaultGroupsFor } from '../../ui-shared/lib/defaultGroup.js'
 import { defaultStartupView, STARTUP_VIEWS } from '../../ui-shared/lib/defaultView.js'
+import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark } from '../../ui-shared/lib/themeMode.js'
 
 // Injected by electron/scripts/bundle-ui.sh from electron/package.json#version
 // at build time. Falls back to "0.0.0" only if someone runs the bundle without
@@ -48,7 +49,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
   const [use24h,    setUse24h]    = useState(profile?.use24h    ?? localeUse24h)
   const [weekStart, setWeekStart] = useState(profile?.weekStart ?? 0)
   const [defaultView, setDefaultView] = useState(() => defaultStartupView(profile, 'day'))
-  const [dark,      setDark]      = useState(profile?.dark      ?? true)
+  const [themeMode,   setThemeMode]   = useState(() => themeModeFromProfile(profile))
   const [saving,    setSaving]    = useState(false)
   const [saved,     setSaved]     = useState(false)
   // Launch-at-startup (TODO #103). Desktop reminders are in-memory timers that
@@ -131,9 +132,9 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
     setDefaultView(next)
     persist({ defaultView: next })
   }
-  function handleDarkChange (next) {
-    setDark(next)
-    persist({ dark: next })
+  function handleThemeModeChange (next) {
+    setThemeMode(next)
+    persist({ themeMode: next, dark: resolveIsDark(next, readSystemDark()) })
   }
 
   // Holiday subscriptions. Mirrors the mobile toggle (src/ui/App.jsx): on,
@@ -279,14 +280,14 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           <div style={row}>
             <div style={{ flex: 1, fontSize: 13 }}>Theme</div>
             <div style={{ display: 'flex', gap: 4 }}>
-              {[{ value: false, label: 'Light' }, { value: true, label: 'Dark' }].map(t => (
-                <button key={String(t.value)}
-                  onClick={() => handleDarkChange(t.value)}
+              {THEME_MODES.map(t => (
+                <button key={t.value}
+                  onClick={() => handleThemeModeChange(t.value)}
                   style={{
                     ...btnBase, padding: '4px 10px',
-                    background: dark === t.value ? tokens.accent : tokens.bg,
-                    color:      dark === t.value ? tokens.bg     : tokens.text,
-                    borderColor: dark === t.value ? tokens.accent : tokens.border,
+                    background: themeMode === t.value ? tokens.accent : tokens.bg,
+                    color:      themeMode === t.value ? tokens.bg     : tokens.text,
+                    borderColor: themeMode === t.value ? tokens.accent : tokens.border,
                   }}>
                   {t.label}
                 </button>

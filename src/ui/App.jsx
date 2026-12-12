@@ -27,6 +27,7 @@ import { linksInText, pearLinkLabel, parsePearLink, eventLink, findLinkedEvent, 
 import { eventAddedByName } from '../ui-shared/lib/addedBy.js'
 import { defaultGroupsFor } from '../ui-shared/lib/defaultGroup.js'
 import { defaultStartupView, STARTUP_VIEWS } from '../ui-shared/lib/defaultView.js'
+import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
 import { FONT, colors, injectGlobalStyles, setTheme as applyTheme } from './theme.js'
 import { NoServersPicture } from './OnboardingPicture.jsx'
 import {
@@ -511,11 +512,14 @@ function mergeGroupState (prev, incoming) {
 }
 
 export default function App ({ db, notifs, sync }) {
-  const [dark,  setDark]  = useState(() => {
+  const [themeMode, setThemeMode] = useState(() => {
     setTheme(true) // default dark until profile loads
-    return true
+    return 'dark'
   })
+  const [systemDark, setSystemDark] = useState(() => readSystemDark())
+  const dark = resolveIsDark(themeMode, systemDark)
   useEffect(() => { setTheme(dark) }, [dark])
+  useEffect(() => subscribeSystemDark(setSystemDark), [])
   const [tab,   setTab]   = useState('calendar')
   const [ready, setReady] = useState(false)
   const [error, setError] = useState(null)
@@ -717,7 +721,7 @@ export default function App ({ db, notifs, sync }) {
         ])
         if (cancelled) return
         setProfile(prof)
-        if (prof?.dark !== undefined) setDark(prof.dark)
+        setThemeMode(themeModeFromProfile(prof))
         setGroups(grps)
         setReadyGroupKeys(new Set(grps.map(g => g.id)))
         setEvents(evts)
@@ -1886,11 +1890,11 @@ export default function App ({ db, notifs, sync }) {
           )}
           {tab === 'profile' && (
             <ProfileTab profile={profile} groups={groups} personalCalendars={cal.calendars} onUpdateProfile={updateProfile}
-              db={db} events={events} setEvents={setEvents} dark={dark} sync={sync} saveEvent={saveEvent}
+              db={db} events={events} setEvents={setEvents} themeMode={themeMode} sync={sync} saveEvent={saveEvent}
               deleteEventSeries={deleteEventSeries}
               blindPeerKey={blindPeerKey} setBlindPeerKey={setBlindPeerKey}
               qrScanModeRef={qrScanModeRef} onIcsFile={openIcsFile}
-              onToggleDark={() => { const nd = !dark; setDark(nd); updateProfile({ dark: nd }) }} />
+              onChangeThemeMode={(next) => { setThemeMode(next); updateProfile({ themeMode: next, dark: resolveIsDark(next, systemDark) }) }} />
           )}
           {tab === 'about' && (
             <AboutTab sync={sync} closeSheetRef={closeAboutSheetRef} onReplayTour={() => { updateProfile({ tourPending: true }); goTab('calendar') }} />
@@ -7642,7 +7646,7 @@ function AboutTab ({ sync, closeSheetRef, onReplayTour }) {
   )
 }
 
-function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile, db, events, setEvents, dark, onToggleDark, sync, saveEvent, deleteEventSeries, blindPeerKey, setBlindPeerKey, qrScanModeRef, onIcsFile }) {
+function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile, db, events, setEvents, themeMode, onChangeThemeMode, sync, saveEvent, deleteEventSeries, blindPeerKey, setBlindPeerKey, qrScanModeRef, onIcsFile }) {
   const [name,       setName]       = useState(profile?.name ?? '')
   const [editing,    setEditing]    = useState(false)
   const [saving,     setSaving]     = useState(false)
@@ -8184,15 +8188,25 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       <div style={{ maxHeight: personalOpen ? '2000px' : '0px', overflow:'hidden',
         transition:'max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1)' }}>
 
-      {/* Appearance */}
+      {/* Appearance (TODO #196) */}
       <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
         APPEARANCE
       </div>
       <div style={{ marginBottom:12 }}>
-        <div style={{ padding:'14px 16px', display:'flex', alignItems:'center',
-          justifyContent:'space-between' }}>
-          <div style={{ fontSize:13, color: colors.text.primary }}>Dark mode</div>
-          <Toggle val={dark} onChange={onToggleDark} accent={colors.primary} />
+        <div style={{ padding:'14px 16px', display:'flex', gap:8 }}>
+          {THEME_MODES.map(({ value, label }) => {
+            const active = themeMode === value
+            return (
+              <button key={value} onClick={() => { window.__pearSync?.haptic('light'); onChangeThemeMode(value) }}
+                style={{ flex:1, padding:'8px 0', borderRadius:10, fontSize:13,
+                  cursor:'pointer', fontFamily:FONT,
+                  border:'1.5px solid ' + (active ? colors.primary : colors.border),
+                  background: active ? colors.primary : 'transparent',
+                  color: active ? '#fff' : colors.text.muted }}>
+                {label}
+              </button>
+            )
+          })}
         </div>
       </div>
 
