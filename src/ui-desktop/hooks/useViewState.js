@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { todayStr } from '../../ui-shared/index.js'
 
 // View state for the desktop main pane: selectedDate (YYYY-MM-DD), the
@@ -42,7 +42,16 @@ function ymOfDate (dateStr) {
 export function useViewState () {
   const today0 = todayStr()
   const [selectedDate, _setSelectedDate] = useState(today0)
-  const [mode, setMode] = useState('day')
+  const [mode, _setMode] = useState('day')
+  const modeTouched = useRef(false)
+  const setMode = useCallback((next) => {
+    modeTouched.current = true
+    _setMode(next)
+  }, [])
+  const applyDefaultMode = useCallback((next) => {
+    if (modeTouched.current) return
+    _setMode(next)
+  }, [])
   const [navDir, setNavDir] = useState(0)
   const [miniCursor, _setMiniCursor] = useState(() => ymOfDate(today0))
 
@@ -86,7 +95,7 @@ export function useViewState () {
 
   return {
     selectedDate, setSelectedDate,
-    mode, setMode,
+    mode, setMode, applyDefaultMode,
     navDir, navigateBy,
     miniCursor, setMiniCursor,
     goToToday, isFullyToday,

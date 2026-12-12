@@ -40,6 +40,7 @@ import { canEditEvent } from './lib/eventPermissions.js'
 import { RecoveryPhraseModal } from './components/RecoveryPhraseModal.jsx'
 import { parsePearLink, findLinkedEvent, MISSING_EVENT_MESSAGE } from '../ui-shared/lib/pearLinks.js'
 import { defaultGroupsFor } from '../ui-shared/lib/defaultGroup.js'
+import { defaultStartupView } from '../ui-shared/lib/defaultView.js'
 
 const FONT = "'Manrope', -apple-system, BlinkMacSystemFont, sans-serif"
 
@@ -91,6 +92,12 @@ export default function App ({ db, notifs, sync }) {
   // Another year of every "repeat forever" series, birthdays included (#183).
   useForeverTopUp(db, events, setEvents, eventsReady)
   const view      = useViewState()
+  const appliedDefaultView = useRef(false)
+  useEffect(() => {
+    if (!profile || appliedDefaultView.current) return
+    appliedDefaultView.current = true
+    view.applyDefaultMode(defaultStartupView(profile, 'day'))
+  }, [profile, view.applyDefaultMode])
   // Personal calendars + per-device show/hide, persisted (TODO #189). The group
   // checkboxes the sidebar already had now go through the same stored list.
   const cal = useCalendars(db, { activeHolidayCountries: profile?.holidayCountries ?? [] })
