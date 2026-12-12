@@ -81,6 +81,11 @@ function _cancelForEvent (eventId) {
     for (const h of handles) clearTimeout(h)
     _reminders.delete(eventId)
   }
+  const recHandles = _reconcileTimers.get(eventId)
+  if (recHandles) {
+    for (const h of recHandles) clearTimeout(h)
+    _reconcileTimers.delete(eventId)
+  }
 }
 
 function _scheduleForEvent (ev, reminders, getMainWindow) {
@@ -122,20 +127,29 @@ function _scheduleForEvent (ev, reminders, getMainWindow) {
 // This is a single global batch (not per-event), so cancel is just clearing the
 // array — which keeps the UI's frequent reconciles AND the main-process daily
 // rehydration idempotent (each pass replaces the batch, never duplicates).
-let _reconcileTimers = []
+const _reconcileTimers = new Map() // eventId -> setTimeout handle[]
 function _reconcileSchedule (triples, getMainWindow) {
-  for (const h of _reconcileTimers) clearTimeout(h)
-  _reconcileTimers = []
+  for (const handles of _reminders.values()) {
+    for (const h of handles) clearTimeout(h)
+  }
+  _reminders.clear()
+  for (const handles of _reconcileTimers.values()) {
+    for (const h of handles) clearTimeout(h)
+  }
+  _reconcileTimers.clear()
   const list = Array.isArray(triples) ? triples : []
   const now = Date.now()
   for (const t of list) {
     if (!t || !t.fireAt || t.fireAt <= now) continue
     const delay = t.fireAt - now
     if (delay > MAX_TIMEOUT_DELAY) continue // a later reconcile arms it as it nears
-    _reconcileTimers.push(setTimeout(
-      () => _fireNotification(t.title ?? '', t.body ?? '', t.eventId ?? '', getMainWindow),
+    const eid = t.eventId ?? ''
+    const arr = _reconcileTimers.get(eid) || []
+    arr.push(setTimeout(
+      () => _fireNotification(t.title ?? '', t.body ?? '', eid, getMainWindow),
       delay
     ))
+    _reconcileTimers.set(eid, arr)
   }
 }
 
@@ -199,6 +213,7 @@ function handleBareEvent (event, data, getMainWindow) {
   switch (event) {
     case 'scheduleMorningDigest': _scheduleMorningDigest(data, getMainWindow); return true
     case 'cancelMorningDigest': _cancelMorningDigest(); return true
+    case 'cancelNotification': _cancelForEvent(data); return true
     case 'syncNotify': _handleSyncNotify(data, getMainWindow); return true
     case 'appDataReset': _handleAppDataReset(data); return true
   }

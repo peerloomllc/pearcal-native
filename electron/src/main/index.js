@@ -391,9 +391,22 @@ function startWakeWatch () {
   if (_wakePollTimer.unref) _wakePollTimer.unref()
 }
 
-app.on('before-quit', () => {
+let _bareShutdownDone = false
+let _bareShutdownInFlight = false
+app.on('before-quit', (e) => {
   isQuitting = true
   if (_wakePollTimer) { clearInterval(_wakePollTimer); _wakePollTimer = null }
+  if (_bareShutdownDone || !bridge) return
+  e.preventDefault()
+  if (_bareShutdownInFlight) return
+  _bareShutdownInFlight = true
+  Promise.race([
+    bridge.callBare('shutdown').catch(() => {}),
+    new Promise(r => setTimeout(r, 3000))
+  ]).finally(() => {
+    _bareShutdownDone = true
+    app.quit()
+  })
 })
 
 app.on('window-all-closed', () => {

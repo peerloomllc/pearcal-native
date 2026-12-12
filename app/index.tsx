@@ -59,6 +59,8 @@ let _ensureWorkletStarted: null | (() => Promise<any>) = null
 let _terminateTimer: any = null                 // pending delayed terminate from a prior Activity teardown
 let _notifyReady: null | (() => void) = null    // current mount's dbReady setter (routes 'ready' to the live component)
 let _remountWebView: null | (() => void) = null  // current mount's WebView remounter (routes 'appDataReset' to the live component)
+let _injectEvent: null | ((event: string, data: any) => void) = null  // current mount's WebView event injector
+let _notifyError: null | ((msg: string) => void) = null               // current mount's error setter
 let _nextId = 1
 const _pending = new Map<number, (msg: any) => void>()
 // Module-level, so it outlives any single mount. See src/lib/eventRegistry.js
@@ -901,6 +903,12 @@ export default function Root () {
     // prior mount's setter.
     if (_terminateTimer) { clearTimeout(_terminateTimer); _terminateTimer = null }
     _notifyReady = () => { setDbReady(true); dbReadyRef.current = true }
+    _notifyError = (msg: string) => setError(msg)
+    _injectEvent = (event: string, data: any) => {
+      webViewRef.current?.injectJavaScript(
+        'window.__pearEvent(' + JSON.stringify(event) + ',' + JSON.stringify(data) + ');true;'
+      )
+    }
     // Remount rather than reload: the WebView's source is inline HTML with
     // baseUrl 'https://localhost', and WKWebView's reload() re-requests that
     // baseUrl for real - so on iOS it tried to fetch https://localhost and
@@ -993,10 +1001,10 @@ export default function Root () {
       // Clearing here rather than in the teardown makes it idempotent by
       // construction: whatever path got us here, exactly one copy survives.
       _events.reset()
-      _workletStarted = true
-      _worklet = new Worklet()
+      const nextWorklet = new Worklet()
+      _worklet = nextWorklet
 
-      _worklet.IPC.on('data', (chunk: Uint8Array) => {
+      nextWorklet.IPC.on('data', (chunk: Uint8Array) => {
         buf += b4a.toString(chunk)
         const lines = buf.split('\n')
         buf = lines.pop() ?? ''
@@ -1059,13 +1067,10 @@ export default function Root () {
       })
       onEvent('error', (msg: string) => {
         if (msg && msg.includes('keep awake')) return // ignore second worklet startup error
-        setError(msg)
+        if (_notifyError) _notifyError(msg)
+        else setError(msg)
       })
-      onEvent('groupKeyUpdated', (group: any) => {
-webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("groupKeyUpdated",' + JSON.stringify(group) + ');true;'
-        )
-      })
+      onEvent('groupKeyUpdated', (group: any) => { _injectEvent?.('groupKeyUpdated', group) })
       onEvent('cancelNotification', (eventId: string) => {
         const base = notifId(eventId)
         for (let i = 0; i < 4; i++) {
@@ -1073,102 +1078,44 @@ webViewRef.current?.injectJavaScript(
         }
       })
       onEvent('sync', (payload: any) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("sync",' + JSON.stringify(payload) + ');true;'
-        )
+        _injectEvent?.('sync', payload)
         scheduleAutoExport()
         // No-op if no BGTask is pending; harmless for foreground syncs
         if (Platform.OS === 'ios') PearCalBGSync?.completeBGSync?.(true)
       })
-      onEvent('syncing', (data: any) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("syncing",' + JSON.stringify(data) + ');true;'
-        )
-      })
-      onEvent('synced', (data: any) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("synced",' + JSON.stringify(data) + ');true;'
-        )
-      })
-
-      onEvent('groupDeleted', (groupId: string) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("groupDeleted",' + JSON.stringify(groupId) + ');true;'
-        )
-      })
-
-      onEvent('pendingApproval', (groupId: string) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("pendingApproval",' + JSON.stringify(groupId) + ');true;'
-        )
-      })
-
-      onEvent('pendingApprovalCleared', (groupId: string) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("pendingApprovalCleared",' + JSON.stringify(groupId) + ');true;'
-        )
-      })
-
-      onEvent('pendingRejoin', (data: any) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("pendingRejoin",' + JSON.stringify(data) + ');true;'
-        )
-      })
-
-      onEvent('inviteBlocked', (groupId: string) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("inviteBlocked",' + JSON.stringify(groupId) + ');true;'
-        )
-      })
+      onEvent('syncing', (data: any) => { _injectEvent?.('syncing', data) })
+      onEvent('synced', (data: any) => { _injectEvent?.('synced', data) })
+      onEvent('groupDeleted', (groupId: string) => { _injectEvent?.('groupDeleted', groupId) })
+      onEvent('restoreChanged', (data: any) => { _injectEvent?.('restoreChanged', data ?? null) })
+      onEvent('joinFailed', (data: any) => { _injectEvent?.('joinFailed', data ?? null) })
+      onEvent('joinStalled', (data: any) => { _injectEvent?.('joinStalled', data ?? null) })
+      onEvent('personalCalendarsChanged', (data: any) => { _injectEvent?.('personalCalendarsChanged', data ?? null) })
+      onEvent('subscriptionsChanged', (data: any) => { _injectEvent?.('subscriptionsChanged', data ?? null) })
+      onEvent('pendingApproval', (groupId: string) => { _injectEvent?.('pendingApproval', groupId) })
+      onEvent('pendingApprovalCleared', (groupId: string) => { _injectEvent?.('pendingApprovalCleared', groupId) })
+      onEvent('pendingRejoin', (data: any) => { _injectEvent?.('pendingRejoin', data) })
+      onEvent('inviteBlocked', (groupId: string) => { _injectEvent?.('inviteBlocked', groupId) })
 
       // Device-pair events (TODO #11 Phase 4). Forward to WebView so the
       // OnboardingModal + ProfileTab listeners react to pair lifecycle.
-      onEvent('pairingStarted', (data: any) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("pairingStarted",' + JSON.stringify(data) + ');true;'
-        )
-      })
-      onEvent('pairingCompleted', (data: any) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("pairingCompleted",' + JSON.stringify(data) + ');true;'
-        )
-      })
-      onEvent('pairingFailed', (data: any) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("pairingFailed",' + JSON.stringify(data) + ');true;'
-        )
-      })
-      onEvent('pairingExpired', (data: any) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("pairingExpired",' + JSON.stringify(data) + ');true;'
-        )
-      })
+      onEvent('pairingStarted', (data: any) => { _injectEvent?.('pairingStarted', data) })
+      onEvent('pairingCompleted', (data: any) => { _injectEvent?.('pairingCompleted', data) })
+      onEvent('pairingFailed', (data: any) => { _injectEvent?.('pairingFailed', data) })
+      onEvent('pairingExpired', (data: any) => { _injectEvent?.('pairingExpired', data) })
 
       // Identity-scoped profile sync (TODO #11 follow-up). Fires when a
       // sibling device edits name/avatar so the UI re-reads profile state.
-      onEvent('profileChanged', (data: any) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("profileChanged",' + JSON.stringify(data ?? null) + ');true;'
-        )
-      })
+      onEvent('profileChanged', (data: any) => { _injectEvent?.('profileChanged', data ?? null) })
 
       // Linked-devices list change (TODO #95). Fires when any device's
-      // deviceMeta row is added or renamed so the Profile → DEVICES list
+      // deviceMeta row is added or renamed so the Profile -> DEVICES list
       // refreshes.
-      onEvent('linkedDevicesChanged', (data: any) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("linkedDevicesChanged",' + JSON.stringify(data ?? null) + ');true;'
-        )
-      })
+      onEvent('linkedDevicesChanged', (data: any) => { _injectEvent?.('linkedDevicesChanged', data ?? null) })
 
       // Blind-peer list change (#116 facet #2). Fires when a seederFollow row is
-      // added/updated/removed — including a live seeder groupCount update — so the
-      // Profile → Blind Peer list refreshes in place.
-      onEvent('blindPeersChanged', (data: any) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("blindPeersChanged",' + JSON.stringify(data ?? null) + ');true;'
-        )
-      })
+      // added/updated/removed - including a live seeder groupCount update - so the
+      // Profile -> Blind Peer list refreshes in place.
+      onEvent('blindPeersChanged', (data: any) => { _injectEvent?.('blindPeersChanged', data ?? null) })
 
       onEvent('scheduleMorningDigest', async (items: any) => {
         try {
@@ -1205,19 +1152,11 @@ webViewRef.current?.injectJavaScript(
       })
 
       // Handle share requests from WebView
-      onEvent('canOpenLightning', (can: boolean) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("canOpenLightning",' + JSON.stringify(can) + ');true;'
-        )
-      })
+      onEvent('canOpenLightning', (can: boolean) => { _injectEvent?.('canOpenLightning', can) })
       onEvent('haptic', (style: string) => {
         PearCalHaptic?.impact?.(style ?? 'light')
       })
-      onEvent('qrScanResult', (result: string) => {
-        webViewRef.current?.injectJavaScript(
-          'window.__pearEvent("qrScanResult",' + JSON.stringify(result) + ');true;'
-        )
-      })
+      onEvent('qrScanResult', (result: string) => { _injectEvent?.('qrScanResult', result) })
       onEvent('nativeShare', (data: any) => {
         try {
           const { title, text } = data
@@ -1227,25 +1166,25 @@ webViewRef.current?.injectJavaScript(
       onEvent('takePhoto', () => {
         PearCalCamera?.capture?.()
           .then((base64: string) => {
-            setTimeout(() => {
-              webViewRef.current?.injectJavaScript(
-                'window.__pearEvent("cameraResult",' + JSON.stringify(base64) + ');true;'
-              )
-            }, 500)
+            setTimeout(() => { _injectEvent?.('cameraResult', base64) }, 500)
           })
           .catch(() => {})
       })
       onEvent('qrScan', () => {
         PearCalQRScanner?.scan?.()
-          .then((result: string) => {
-            webViewRef.current?.injectJavaScript(
-              'window.__pearEvent("qrScanResult",' + JSON.stringify(result) + ');true;'
-            )
-          })
+          .then((result: string) => { _injectEvent?.('qrScanResult', result) })
           .catch(() => {})
       })
 
-      _worklet.start('/bare.bundle', source)
+      try {
+        nextWorklet.start('/bare.bundle', source)
+        _workletStarted = true
+      } catch (e) {
+        _workletStarted = false
+        _worklet = null
+        try { nextWorklet.terminate?.() } catch {}
+        throw e
+      }
         })
       }
       await _ensureWorkletStarted()
@@ -1269,6 +1208,8 @@ webViewRef.current?.injectJavaScript(
       // fresh mount gets the 'ready' that leaves the loading screen.
       _notifyReady = null
       _remountWebView = null
+      _injectEvent = null
+      _notifyError = null
       _autoExportDbReady = false  // the shutdown below closes the database
       if (_worklet) {
         sendToWorklet({ method: 'shutdown', args: [], id: -1 })

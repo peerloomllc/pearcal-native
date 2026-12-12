@@ -65,7 +65,7 @@ function installBridge ({ shim, getMainWindow, requestQuit }) {
         // don't also forward them to the renderer (which has no listener).
         if (handleBareEvent(msg.event, msg.data, getMainWindow)) continue
         const win = getMainWindow()
-        if (win && !win.isDestroyed()) {
+        if (win && !win.isDestroyed() && !win.webContents.isLoading()) {
           win.webContents.send('bare-event', msg)
         } else {
           bufferedEvents.push(msg)
@@ -94,7 +94,7 @@ function installBridge ({ shim, getMainWindow, requestQuit }) {
 
   function fireRendererEvent (event, data) {
     const win = getMainWindow()
-    if (win && !win.isDestroyed()) {
+    if (win && !win.isDestroyed() && !win.webContents.isLoading()) {
       win.webContents.send('bare-event', { type: 'event', event, data })
     } else {
       bufferedEvents.push({ type: 'event', event, data })
