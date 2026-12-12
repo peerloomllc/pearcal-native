@@ -267,3 +267,104 @@ test('the repair handles a US date corrected across the year boundary', async ()
   assert.deepEqual(deletes.map(e => e.id), ["holiday-2022-01-00-new-year's-day"])
   assert.equal(puts[0].date, '2021-12-31')
 })
+
+// -- expanded built-in countries (#195) --------------------------------------
+test('#195: every built-in country produces valid unique dates and unique titles per year', async () => {
+  const { HOLIDAY_COUNTRIES } = await load
+  assert.ok(HOLIDAY_COUNTRIES.length >= 20, `expected >= 20 holiday entries, got ${HOLIDAY_COUNTRIES.length}`)
+  const codes = HOLIDAY_COUNTRIES.map(c => c.code)
+  assert.equal(new Set(codes).size, codes.length, 'duplicate country codes')
+  for (const c of HOLIDAY_COUNTRIES) {
+    for (const year of YEARS) {
+      const hs = c.fn(year)
+      assert.ok(hs.length >= 4, `${c.code} ${year} has too few holidays`)
+      const dates = hs.map(h => h.date)
+      const titles = hs.map(h => h.title)
+      assert.equal(new Set(dates).size, dates.length, `duplicate date in ${c.code} ${year}: ${dates}`)
+      assert.equal(new Set(titles).size, titles.length, `duplicate title in ${c.code} ${year}: ${titles}`)
+      for (const h of hs) {
+        assert.match(h.date, /^\d{4}-\d{2}-\d{2}$/, `${c.code} ${h.title} ${year}: ${h.date}`)
+        const d = parse(h.date)
+        const back = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+        assert.equal(back, h.date, `${c.code} ${h.title} ${year} is not a real date`)
+      }
+    }
+  }
+})
+
+test('#195: Australia and New Zealand follow their statutory substitute rules', async () => {
+  const { getAustraliaHolidays, getNewZealandHolidays } = await load
+  // Australia 2025: 26 Jan is Sun -> Mon 27 Jan; Anzac Day 25 Apr stays fixed even on Sat (2026)
+  assert.equal(dateOf(getAustraliaHolidays(2025), 'Australia Day'), '2025-01-27')
+  assert.equal(dateOf(getAustraliaHolidays(2026), 'Anzac Day'), '2026-04-25')
+  assert.equal(dateOf(getAustraliaHolidays(2026), 'Boxing Day'), '2026-12-28')
+
+  // New Zealand 2022: 1 Jan Sat -> Mon 3, 2 Jan Sun -> Tue 4; 2023: 1 Jan Sun -> Tue 3, 2 Jan Mon stays Mon 2
+  assert.equal(dateOf(getNewZealandHolidays(2022), "New Year's Day"), '2022-01-03')
+  assert.equal(dateOf(getNewZealandHolidays(2022), "Day after New Year's Day"), '2022-01-04')
+  assert.equal(dateOf(getNewZealandHolidays(2023), "New Year's Day"), '2023-01-03')
+  assert.equal(dateOf(getNewZealandHolidays(2023), "Day after New Year's Day"), '2023-01-02')
+  // NZ 2026: ANZAC Day 25 Apr Sat -> Mon 27 Apr; King's Birthday 1st Mon Jun = 1 Jun
+  assert.equal(dateOf(getNewZealandHolidays(2026), 'ANZAC Day'), '2026-04-27')
+  assert.equal(dateOf(getNewZealandHolidays(2026), "King's Birthday"), '2026-06-01')
+})
+
+test('#195: European statutory rules (Germany, France, Ireland, Netherlands, Poland, Sweden)', async () => {
+  const {
+    getGermanyHolidays, getFranceHolidays, getIrelandHolidays,
+    getNetherlandsHolidays, getPolandHolidays, getSwedenHolidays,
+  } = await load
+  // Germany 2026 (Easter 5 Apr): Ascension 14 May, Whit Monday 25 May, Unity Day 3 Oct
+  const de26 = getGermanyHolidays(2026)
+  assert.equal(dateOf(de26, 'Ascension Day'), '2026-05-14')
+  assert.equal(dateOf(de26, 'Whit Monday'), '2026-05-25')
+  assert.equal(dateOf(de26, 'German Unity Day'), '2026-10-03')
+
+  // France 2026
+  const fr26 = getFranceHolidays(2026)
+  assert.equal(dateOf(fr26, 'Bastille Day'), '2026-07-14')
+  assert.equal(dateOf(fr26, 'Victory in Europe Day'), '2026-05-08')
+
+  // Ireland St. Brigid's Day: 1st Mon Feb normally, Friday 1 Feb when Feb 1 is Friday (2030)
+  assert.equal(dateOf(getIrelandHolidays(2026), "St. Brigid's Day"), '2026-02-02')
+  assert.equal(dateOf(getIrelandHolidays(2030), "St. Brigid's Day"), '2030-02-01')
+  assert.equal(dateOf(getIrelandHolidays(2022), "St. Brigid's Day"), undefined)
+
+  // Netherlands King's Day: 27 Apr Sun in 2025 -> Sat 26 Apr; 27 Apr Mon in 2026 stays 27 Apr
+  assert.equal(dateOf(getNetherlandsHolidays(2025), "King's Day"), '2025-04-26')
+  assert.equal(dateOf(getNetherlandsHolidays(2026), "King's Day"), '2026-04-27')
+
+  // Poland Christmas Eve added starting 2025
+  assert.equal(dateOf(getPolandHolidays(2024), 'Christmas Eve'), undefined)
+  assert.equal(dateOf(getPolandHolidays(2025), 'Christmas Eve'), '2025-12-24')
+
+  // Sweden Midsummer (Sat 20-26 Jun) and All Saints' (Sat 31 Oct-6 Nov)
+  assert.equal(dateOf(getSwedenHolidays(2026), 'Midsummer Day'), '2026-06-20')
+  assert.equal(dateOf(getSwedenHolidays(2026), "All Saints' Day"), '2026-10-31')
+})
+
+test('#195: Brazil and Japan statutory rules match published dates', async () => {
+  const { getBrazilHolidays, getJapanHolidays } = await load
+  // Brazil Black Awareness Day started 2024
+  assert.equal(dateOf(getBrazilHolidays(2023), 'Black Awareness Day'), undefined)
+  assert.equal(dateOf(getBrazilHolidays(2024), 'Black Awareness Day'), '2024-11-20')
+
+  // Japan 2026: Vernal Equinox 20 Mar, Autumnal Equinox 23 Sep, Silver Week Citizens' Holiday 22 Sep,
+  // Constitution Memorial Day (Sun 3 May) substitutes forward past 4 & 5 May to Wed 6 May
+  const jp26 = getJapanHolidays(2026)
+  assert.equal(dateOf(jp26, 'Vernal Equinox Day'), '2026-03-20')
+  assert.equal(dateOf(jp26, 'Autumnal Equinox Day'), '2026-09-23')
+  assert.equal(dateOf(jp26, "Citizens' Holiday"), '2026-09-22')
+  assert.equal(dateOf(jp26, 'Constitution Memorial Day'), '2026-05-06')
+  // Saturday holidays stay on Saturday in Japan (2026-03-20 is Fri, 2027-03-21 Sun -> Mon 22)
+  assert.equal(dateOf(getJapanHolidays(2027), 'Vernal Equinox Day'), '2027-03-22')
+})
+
+test('#195: filterHolidayCountries matches label substrings and country codes', async () => {
+  const { filterHolidayCountries, HOLIDAY_COUNTRIES } = await load
+  assert.equal(filterHolidayCountries('').length, HOLIDAY_COUNTRIES.length)
+  assert.deepEqual(filterHolidayCountries('japan').map(c => c.code), ['jp'])
+  assert.deepEqual(filterHolidayCountries('ch').map(c => c.code), ['ch'])
+  assert.deepEqual(filterHolidayCountries('de').map(c => c.code), ['de', 'se'])
+  assert.deepEqual(filterHolidayCountries('united').map(c => c.code), ['uk', 'us'])
+})

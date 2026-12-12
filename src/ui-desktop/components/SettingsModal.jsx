@@ -13,7 +13,7 @@
 // on sibling-device sync, never on local writes.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { HOLIDAY_COUNTRIES, holidayEventId, holidayCalendarIds, strayHolidayEvents, generateIcs, parseIcs, icsCalendarName } from '../../ui-shared/index.js'
+import { HOLIDAY_COUNTRIES, filterHolidayCountries, holidayEventId, holidayCalendarIds, strayHolidayEvents, generateIcs, parseIcs, icsCalendarName } from '../../ui-shared/index.js'
 import { REMINDER_OPTIONS } from '../lib/reminderOptions.js'
 import { relayUsageLine } from '../../lib/relayUsage.js'
 import { StorageReportModal } from './StorageReportModal.jsx'
@@ -40,6 +40,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
   const [phraseOpen, setPhraseOpen] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
   const [holidayWorking, setHolidayWorking] = useState(false)
+  const [holidayQuery, setHolidayQuery] = useState('')
   const icsFileRef = useRef(null)
   // Set when a picked file parses to nothing usable, so the click isn't silent.
   const [icsError, setIcsError] = useState('')
@@ -408,28 +409,49 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
         )}
 
         <div style={{ marginBottom: 18 }}>
-          <div style={label}>Holidays</div>
-          <div style={{ opacity: holidayWorking ? 0.6 : 1, transition: 'opacity 0.2s' }}>
-            {HOLIDAY_COUNTRIES.map(({ code, flag, label: cLabel, fn, color: flagColor }, i) => {
-              const thisYear = new Date().getFullYear()
-              return (
-                <div key={code} style={{
-                  display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0',
-                  borderBottom: i < HOLIDAY_COUNTRIES.length - 1 ? `1px solid ${tokens.border}` : 'none',
-                }}>
-                  <span style={{ fontSize: 18, color: flagColor }}>{flag}</span>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 13 }}>{cLabel}</div>
-                    <div style={{ fontSize: 11, color: tokens.muted }}>
-                      {fn(thisYear).length} holidays · {thisYear}–{thisYear + 1}
-                    </div>
+          <div style={label}>Holidays{activeCountries.size > 0 ? ` (${activeCountries.size} on)` : ''}</div>
+          <input
+            type="text"
+            value={holidayQuery}
+            onChange={e => setHolidayQuery(e.target.value)}
+            placeholder="Filter countries…"
+            style={{
+              width: '100%', boxSizing: 'border-box', padding: '6px 10px', marginBottom: 8,
+              borderRadius: 6, fontSize: 12, border: `1px solid ${tokens.border}`,
+              background: tokens.bg, color: tokens.text, fontFamily: tokens.font, outline: 'none',
+            }}
+          />
+          {(() => {
+            const filteredCountries = filterHolidayCountries(holidayQuery, HOLIDAY_COUNTRIES)
+            const thisYear = new Date().getFullYear()
+            return (
+              <div style={{
+                opacity: holidayWorking ? 0.6 : 1, transition: 'opacity 0.2s',
+                maxHeight: 260, overflowY: 'auto', paddingRight: 4,
+              }}>
+                {filteredCountries.length === 0 ? (
+                  <div style={{ fontSize: 12, color: tokens.muted, textAlign: 'center', padding: '10px 0' }}>
+                    No matching countries.
                   </div>
-                  <ToggleSwitch tokens={tokens} value={activeCountries.has(code)}
-                    onChange={v => { if (!holidayWorking) toggleCountry(code, fn, v) }} />
-                </div>
-              )
-            })}
-          </div>
+                ) : filteredCountries.map(({ code, flag, label: cLabel, fn, color: flagColor }, i) => (
+                  <div key={code} style={{
+                    display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0',
+                    borderBottom: i < filteredCountries.length - 1 ? `1px solid ${tokens.border}` : 'none',
+                  }}>
+                    <span style={{ fontSize: 18, color: flagColor }}>{flag}</span>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 13 }}>{cLabel}</div>
+                      <div style={{ fontSize: 11, color: tokens.muted }}>
+                        {fn(thisYear).length} holidays · {thisYear}–{thisYear + 1}
+                      </div>
+                    </div>
+                    <ToggleSwitch tokens={tokens} value={activeCountries.has(code)}
+                      onChange={v => { if (!holidayWorking) toggleCountry(code, fn, v) }} />
+                  </div>
+                ))}
+              </div>
+            )
+          })()}
           {activeCountries.size > 0 && (
             <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
               Added to your personal calendar. Toggle off to remove.
