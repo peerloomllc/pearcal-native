@@ -4,6 +4,7 @@
 // extracts them.
 
 export { parseIcs, icsCalendarName, generateIcs, icsFileGroups, routeIcsImport, autoExportFiles, icsFingerprint, planAutoExport } from './lib/ics.js'
+export { isEncryptedBackup } from './lib/backupEnvelope.js'
 export {
   MAX_COLOR_SEGMENTS,
   MEMBER_PALETTE,

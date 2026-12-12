@@ -85,10 +85,11 @@ function sendToWorklet (msg: object) {
 // electron/src/main/shell-handlers.js.
 const { PearCalFiles } = NativeModules
 const AUTO_EXPORT_CFG_FILE = FileSystem.documentDirectory + 'auto-export.json'
+const AUTO_EXPORT_PASS_KEY = 'pearcal_auto_export_password'
 const AUTO_EXPORT_CHECK_MS = 30 * 60 * 1000
 const AUTO_EXPORT_DELAY_MS = 3000
 type AutoExportCfg = {
-  enabled: boolean, dirUri: string | null, bookmark: string | null, folderName: string | null,
+  enabled: boolean, encrypted: boolean, dirUri: string | null, bookmark: string | null, folderName: string | null,
   calendars: string[], fingerprints: Record<string, string>, lastWrite: number | null, lastError: string | null
 }
 const autoExportSupported = () => !!PearCalFiles?.writeToFolder
@@ -99,7 +100,7 @@ let _autoExportDelay: any = null
 let _autoExportTimer: any = null
 
 async function loadAutoExportCfg (): Promise<AutoExportCfg> {
-  const base: AutoExportCfg = { enabled: false, dirUri: null, bookmark: null, folderName: null, calendars: [], fingerprints: {}, lastWrite: null, lastError: null }
+  const base: AutoExportCfg = { enabled: false, encrypted: false, dirUri: null, bookmark: null, folderName: null, calendars: [], fingerprints: {}, lastWrite: null, lastError: null }
   try {
     const raw = await FileSystem.readAsStringAsync(AUTO_EXPORT_CFG_FILE)
     return { ...base, ...JSON.parse(raw) }
@@ -108,10 +109,23 @@ async function loadAutoExportCfg (): Promise<AutoExportCfg> {
 async function saveAutoExportCfg (cfg: AutoExportCfg) {
   await FileSystem.writeAsStringAsync(AUTO_EXPORT_CFG_FILE, JSON.stringify(cfg))
 }
-// What the settings screen sees. The grant itself stays in the shell.
-function publicAutoExportCfg (cfg: AutoExportCfg) {
+async function getAutoExportPassword (): Promise<string | null> {
+  try { return await SecureStore.getItemAsync(AUTO_EXPORT_PASS_KEY) } catch { return null }
+}
+async function setAutoExportPassword (password: string): Promise<void> {
+  if (!password) {
+    await SecureStore.deleteItemAsync(AUTO_EXPORT_PASS_KEY).catch(() => {})
+    return
+  }
+  await SecureStore.setItemAsync(AUTO_EXPORT_PASS_KEY, password, {
+    keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+  })
+}
+// What the settings screen sees. The grant and password stay in the shell.
+function publicAutoExportCfg (cfg: AutoExportCfg, hasPassword: boolean) {
   return {
-    supported: autoExportSupported(), enabled: cfg.enabled, folderName: cfg.folderName,
+    supported: autoExportSupported(), enabled: cfg.enabled, encrypted: !!cfg.encrypted,
+    hasPassword, folderName: cfg.folderName,
     hasFolder: !!(cfg.dirUri || cfg.bookmark), calendars: cfg.calendars,
     lastWrite: cfg.lastWrite, lastError: cfg.lastError,
   }
@@ -144,11 +158,16 @@ async function runAutoExport () {
         workletCall('listEvents'), workletCall('listGroups'),
         workletCall('listPersonalCalendars').catch(() => []),
       ])
-      const files = autoExportFiles(events ?? [], groups ?? [], cfg.calendars, personalCalendars ?? [])
+      const files = autoExportFiles(events ?? [], groups ?? [], cfg.calendars, personalCalendars ?? [], { encrypted: !!cfg.encrypted })
       const plan = planAutoExport(files, cfg.fingerprints)
+      const password = cfg.encrypted && plan.write.length > 0 ? await getAutoExportPassword() : null
+      if (cfg.encrypted && plan.write.length > 0 && !password) {
+        throw new Error('Backup password missing; set a password to resume encrypted backups')
+      }
       let bookmark = cfg.bookmark
       for (const f of plan.write) {
-        const r = await PearCalFiles.writeToFolder(bookmark ?? cfg.dirUri, f.name, f.content)
+        const body = cfg.encrypted ? await workletCall('encryptBackup', [f.content, password]) : f.content
+        const r = await PearCalFiles.writeToFolder(bookmark ?? cfg.dirUri, f.name, body)
         if (typeof r?.bookmark === 'string') bookmark = r.bookmark
       }
       for (const name of plan.remove) {
@@ -868,12 +887,26 @@ export default function Root () {
           } else if (msg.method === 'autoExportSet') {
             const patch = msg.args?.[0] ?? {}
             const cfg = await loadAutoExportCfg()
+            if (typeof patch.password === 'string') {
+              await setAutoExportPassword(patch.password)
+              if (patch.password.length > 0) {
+                cfg.fingerprints = {}
+              } else {
+                cfg.encrypted = false
+              }
+            }
+            if (typeof patch.encrypted === 'boolean') {
+              if (patch.encrypted && !(await getAutoExportPassword())) {
+                throw new Error('Set a backup password first')
+              }
+              cfg.encrypted = patch.encrypted
+            }
             if (typeof patch.enabled === 'boolean') cfg.enabled = patch.enabled
             if (Array.isArray(patch.calendars)) cfg.calendars = patch.calendars.map(String)
             await saveAutoExportCfg(cfg)
           }
           if (msg.method !== 'autoExportGet') await runAutoExport()
-          return publicAutoExportCfg(await loadAutoExportCfg())
+          return publicAutoExportCfg(await loadAutoExportCfg(), !!(await getAutoExportPassword()))
         })()
           .then((result) => respond({ result }))
           .catch((err: any) => respond({ error: err?.message ?? String(err) }))

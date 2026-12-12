@@ -361,8 +361,9 @@ export function generateIcs (events) {
 // TODO #189: 'personal' still means every personal event, so settings saved
 // before personal calendars keep working. 'personal:{calendarId}' picks one
 // personal calendar; `personalCalendars` supplies their names.
-export function autoExportFiles (events, groups, calendarIds, personalCalendars = []) {
+export function autoExportFiles (events, groups, calendarIds, personalCalendars = [], opts = {}) {
   const chosen = new Set(calendarIds ?? [])
+  const ext = opts?.encrypted ? '.ics.enc' : '.ics'
   const cals = []
   if (chosen.has('personal')) cals.push({ id: 'personal', name: 'Personal' })
   for (const c of personalCalendars ?? []) {
@@ -373,8 +374,8 @@ export function autoExportFiles (events, groups, calendarIds, personalCalendars 
   const used = new Set()
   return cals.map(cal => {
     const slug = String(cal.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'calendar'
-    let name = 'pearcal-' + slug + '.ics'
-    if (used.has(name)) name = 'pearcal-' + slug + '-' + String(cal.id).replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toLowerCase() + '.ics'
+    let name = 'pearcal-' + slug + ext
+    if (used.has(name)) name = 'pearcal-' + slug + '-' + String(cal.id).replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toLowerCase() + ext
     used.add(name)
     const personal = own.filter(e => !Array.isArray(e.groups) || e.groups.length === 0)
     const evs = cal.id === 'personal'

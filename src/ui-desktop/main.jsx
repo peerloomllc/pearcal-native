@@ -122,6 +122,8 @@ const db = {
   getSubscriptionFeeds:   ()  => window.__pearDB.call('getSubscriptionFeeds'),
   putSubscriptionFeed:    (id, f) => window.__pearDB.call('putSubscriptionFeed', id, f),
   fetchCalendarUrl:       (url) => window.__pearDB.call('fetchCalendarUrl', url),
+  encryptBackup:          (text, pw) => window.__pearDB.call('encryptBackup', text, pw),
+  decryptBackup:          (raw, pw)  => window.__pearDB.call('decryptBackup', raw, pw),
   // TODO #134 - the relay ENGINE was already here (prepack.js vendors src/, so
   // desktop picks up the shared worklet automatically), but the renderer is a
   // separate UI tree, so the relay was on with no way to turn it off. It is the

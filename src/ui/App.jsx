@@ -31,7 +31,7 @@ import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark, subsc
 import { FONT, colors, injectGlobalStyles, setTheme as applyTheme } from './theme.js'
 import { NoServersPicture } from './OnboardingPicture.jsx'
 import {
-  parseIcs, icsCalendarName, generateIcs, icsFileGroups, routeIcsImport,
+  parseIcs, icsCalendarName, generateIcs, icsFileGroups, routeIcsImport, isEncryptedBackup,
   MAX_COLOR_SEGMENTS,
   eventColors, memberColorFor, memberColorIndexed, derivedEventColors,
   stripeBackground, leftStripeStyle, dotBackground,
@@ -603,7 +603,17 @@ export default function App ({ db, notifs, sync }) {
   // The .ics import sheet lives here, not in ProfileTab, because a calendar
   // file opened from another app (#24) can arrive on any tab.
   const [icsImport, setIcsImport] = useState(null) // null | { events, filename }
+  const [encryptedIcs, setEncryptedIcs] = useState(null) // null | { text, filename }
+  const [unlockPw, setUnlockPw] = useState('')
+  const [unlockErr, setUnlockErr] = useState('')
+  const [unlockBusy, setUnlockBusy] = useState(false)
   const openIcsFile = useCallback((text, filename) => {
+    if (isEncryptedBackup(text)) {
+      setUnlockPw('')
+      setUnlockErr('')
+      setEncryptedIcs({ text, filename })
+      return
+    }
     const parsed = parseIcs(text)
     if (parsed.length === 0) {
       setInfoSheet({ title: 'No events found', message: `${filename || 'That file'} has no events PearCal can read.`,
@@ -1971,6 +1981,54 @@ export default function App ({ db, notifs, sync }) {
             setShowPhraseIntro(false)
             updateProfile({ recoveryPhraseIntroSeen: true })
           }} />
+        )}
+
+        {encryptedIcs && (
+          <BottomSheet onClose={() => { if (!unlockBusy) setEncryptedIcs(null) }} title="Encrypted backup">
+            <div style={{ padding:'4px 0 8px', display:'flex', flexDirection:'column', gap:12 }}>
+              <div style={{ fontSize:13, color: colors.text.muted, lineHeight:1.5 }}>
+                Enter the backup password to unlock {encryptedIcs.filename || 'this file'}.
+              </div>
+              <input
+                type="password"
+                autoFocus
+                value={unlockPw}
+                onChange={e => { setUnlockPw(e.target.value); if (unlockErr) setUnlockErr('') }}
+                placeholder="Backup password"
+                style={{ width:'100%', boxSizing:'border-box', padding:'10px 12px', borderRadius:10, fontSize:14,
+                  border:`1px solid ${colors.border}`, background:colors.surface.input, color:colors.text.primary, fontFamily:FONT, outline:'none' }}
+              />
+              {unlockErr && (
+                <div style={{ fontSize:12, color:'var(--color-destructive)' }}>{unlockErr}</div>
+              )}
+              <div style={{ display:'flex', gap:8 }}>
+                <button disabled={unlockBusy} onClick={() => setEncryptedIcs(null)}
+                  style={{ flex:1, padding:'10px 12px', borderRadius:10, fontSize:13, cursor:'pointer',
+                    border:`1px solid ${colors.border}`, background:'transparent', color:colors.text.primary, fontFamily:FONT }}>
+                  Cancel
+                </button>
+                <button disabled={unlockBusy || !unlockPw} onClick={async () => {
+                  setUnlockBusy(true); setUnlockErr('')
+                  try {
+                    const decrypted = await db.decryptBackup(encryptedIcs.text, unlockPw)
+                    const fname = encryptedIcs.filename
+                    setEncryptedIcs(null)
+                    setUnlockPw('')
+                    openIcsFile(decrypted, fname)
+                  } catch (e) {
+                    setUnlockErr(e?.message === 'wrong password' ? 'Wrong password.' : (e?.message || 'Could not unlock backup.'))
+                  } finally {
+                    setUnlockBusy(false)
+                  }
+                }}
+                  style={{ flex:1, padding:'10px 12px', borderRadius:10, fontSize:13, cursor:'pointer',
+                    border:'none', background:colors.primary, color:'#fff', fontFamily:FONT,
+                    opacity: unlockBusy || !unlockPw ? 0.6 : 1 }}>
+                  {unlockBusy ? 'Unlocking…' : 'Unlock'}
+                </button>
+              </div>
+            </div>
+          </BottomSheet>
         )}
 
         {icsImport && (
@@ -7814,12 +7872,18 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   // null until the shell answers, and hidden when it says unsupported.
   const [autoExport, setAutoExport] = useState(null)
   const [autoExportBusy, setAutoExportBusy] = useState(false)
+  const [encFormOpen, setEncFormOpen] = useState(false)
+  const [encPw, setEncPw] = useState('')
+  const [encConfirm, setEncConfirm] = useState('')
+  const [encErr, setEncErr] = useState('')
   useEffect(() => {
     db.getAutoExport?.().then(c => setAutoExport(c ?? null)).catch(() => {})
   }, [db])
   async function changeAutoExport (fn) {
     setAutoExportBusy(true)
-    try { const c = await fn(); if (c) setAutoExport(c) } catch (e) {} finally { setAutoExportBusy(false) }
+    try { const c = await fn(); if (c) setAutoExport(c); return c }
+    catch (e) { setEncErr(e?.message || 'Could not save backup setting.'); return null }
+    finally { setAutoExportBusy(false) }
   }
   function toggleAutoExport (on) {
     changeAutoExport(async () => {
@@ -7838,6 +7902,23 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
     const next = new Set(autoExport?.calendars ?? [])
     if (on) next.add(id); else next.delete(id)
     changeAutoExport(() => db.setAutoExport({ calendars: [...next] }))
+  }
+  function toggleAutoExportEncrypted (on) {
+    setEncErr('')
+    if (on && !autoExport?.hasPassword) {
+      setEncPw(''); setEncConfirm(''); setEncFormOpen(true)
+      return
+    }
+    changeAutoExport(() => db.setAutoExport({ encrypted: on }))
+  }
+  async function saveAutoExportPassword () {
+    if (!encPw) { setEncErr('Enter a password.'); return }
+    if (encPw !== encConfirm) { setEncErr('Passwords do not match.'); return }
+    setEncErr('')
+    const res = await changeAutoExport(() => db.setAutoExport({ password: encPw, encrypted: true }))
+    if (res) {
+      setEncPw(''); setEncConfirm(''); setEncFormOpen(false)
+    }
   }
 
   const [relayStatus, setRelayStatus] = useState(null)
@@ -8663,7 +8744,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       </div>
       <div style={{ marginBottom:12 }}>
         <div style={{ padding:'14px 16px', display:'flex', flexDirection:'column', gap:10 }}>
-            <input ref={icsFileRef} type="file" accept=".ics,.ical,text/calendar"
+            <input ref={icsFileRef} type="file" accept=".ics,.ical,.enc,text/calendar,application/octet-stream"
               style={{ display:'none' }} onChange={e => {
                 const file = e.target.files?.[0]
                 if (!file) return
@@ -8679,7 +8760,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
               <UploadSimple size={18} weight="thin" color="var(--color-accent)" />
               <div style={{ flex:1, textAlign:'left' }}>
                 <div style={{ fontSize:14, color: colors.text.primary }}>Import Events</div>
-                <div style={{ fontSize:11, color:colors.text.muted }}>Import from .ics file</div>
+                <div style={{ fontSize:11, color:colors.text.muted }}>Import from .ics or encrypted .ics.enc file</div>
               </div>
             </button>
             <button onClick={() => {
@@ -8736,9 +8817,60 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                         onChange={v => { if (!autoExportBusy) toggleAutoExportCalendar(c.id, v) }} />
                     </div>
                   ))}
+                  <div style={{ display:'flex', alignItems:'center', gap:10, paddingTop:4, borderTop:`1px solid ${colors.border}` }}>
+                    <Lock size={16} weight="thin" color="var(--color-accent)" style={{ flexShrink:0 }} />
+                    <div style={{ flex:1, minWidth:0 }}>
+                      <div style={{ fontSize:13, color: colors.text.primary }}>Encrypt backups</div>
+                      <div style={{ fontSize:11, color: colors.text.muted }}>Save as password-protected .ics.enc files</div>
+                    </div>
+                    <Toggle val={!!autoExport.encrypted} accent={colors.primary}
+                      onChange={v => { if (!autoExportBusy) toggleAutoExportEncrypted(v) }} />
+                  </div>
+                  {autoExport.encrypted && !encFormOpen && (
+                    <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+                      <div style={{ flex:1, fontSize:12, color: colors.text.muted }}>Password set</div>
+                      <button disabled={autoExportBusy}
+                        onClick={() => { setEncPw(''); setEncConfirm(''); setEncErr(''); setEncFormOpen(true) }}
+                        style={{ padding:'6px 12px', borderRadius:8, cursor:'pointer', fontSize:12,
+                          border:`1px solid ${colors.border}`, background:'transparent', color: colors.text.primary, fontFamily:FONT }}>
+                        Change password
+                      </button>
+                    </div>
+                  )}
+                  {encFormOpen && (
+                    <div style={{ display:'flex', flexDirection:'column', gap:8, padding:10, borderRadius:8,
+                      border:`1px solid ${colors.border}`, background: colors.surface.input }}>
+                      <input type="password" value={encPw} onChange={e => { setEncPw(e.target.value); setEncErr('') }}
+                        placeholder="Backup password"
+                        style={{ width:'100%', boxSizing:'border-box', padding:'8px 10px', borderRadius:8, fontSize:13,
+                          border:`1px solid ${colors.border}`, background: colors.surface.base, color: colors.text.primary, fontFamily:FONT, outline:'none' }} />
+                      <input type="password" value={encConfirm} onChange={e => { setEncConfirm(e.target.value); setEncErr('') }}
+                        placeholder="Confirm password"
+                        style={{ width:'100%', boxSizing:'border-box', padding:'8px 10px', borderRadius:8, fontSize:13,
+                          border:`1px solid ${colors.border}`, background: colors.surface.base, color: colors.text.primary, fontFamily:FONT, outline:'none' }} />
+                      <div style={{ fontSize:11, color: colors.text.muted, lineHeight:1.4 }}>
+                        A forgotten password cannot be recovered.
+                      </div>
+                      {encErr && <div style={{ fontSize:11, color:'var(--color-destructive)' }}>{encErr}</div>}
+                      <div style={{ display:'flex', gap:8 }}>
+                        <button disabled={autoExportBusy} onClick={() => { setEncFormOpen(false); setEncPw(''); setEncConfirm(''); setEncErr('') }}
+                          style={{ flex:1, padding:'7px 10px', borderRadius:8, fontSize:12, cursor:'pointer',
+                            border:`1px solid ${colors.border}`, background:'transparent', color: colors.text.primary, fontFamily:FONT }}>
+                          Cancel
+                        </button>
+                        <button disabled={autoExportBusy} onClick={saveAutoExportPassword}
+                          style={{ flex:1, padding:'7px 10px', borderRadius:8, fontSize:12, cursor:'pointer',
+                            border:'none', background: colors.primary, color:'#fff', fontFamily:FONT }}>
+                          Save password
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <div style={{ fontSize:11, color: colors.text.muted, lineHeight:1.4 }}>
-                    Other apps that can open this folder, such as Syncthing, Nextcloud or a backup tool, can read these events.
-                    The files update while PearCal is open and catch up the next time you open it.
+                    {autoExport.encrypted
+                      ? 'Files are encrypted with your password before saving (.ics.enc). You will need this password to import them.'
+                      : 'Other apps that can open this folder, such as Syncthing, Nextcloud or a backup tool, can read these events.'}
+                    {' '}The files update while PearCal is open and catch up the next time you open it.
                   </div>
                 </>)}
               </div>
