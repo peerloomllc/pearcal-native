@@ -1,2 +1,12 @@
-New Features
-  - Choose a default group in Settings. New events you create on that device start in that group, so they're shared even if you forget to pick one. You can still change the group on any event.
+## What's Changed
+
+Bug Fixes
+  - Leaving or deleting a group (or a failed join) no longer clears your personal events, holidays or birthdays from the screen.
+  - "Remove this group" now permanently removes broken groups instead of letting them reappear on next launch.
+  - Day View now shows shared group events you were specifically invited to.
+  - Editing a recurring series ("This & Future" or "Entire Series") now keeps meeting links, RSVP settings and multi-day spans intact.
+  - Picking a title suggestion or changing an event's start date can no longer leave an end date earlier than the start date, and clearing a start time no longer shows invalid text.
+  - Pasted invite links in the Join Group box are now easy to read in dark mode, private notes stay visible after editing and Android Back closes popup dialogs properly.
+  - New members joining a group no longer reset admin roles or pending invites, and members with the same display name are no longer accidentally removed.
+  - Reminders no longer ring for group events you weren't invited to, and desktop reminders no longer fire twice or keep ringing after an event is edited or deleted.
+  - Improved mobile live updates after reopening the app, prevented disconnects during handshake from crashing the backend and fixed desktop shutting down cleanly on quit.
