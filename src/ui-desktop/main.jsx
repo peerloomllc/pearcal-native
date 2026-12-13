@@ -144,6 +144,9 @@ const db = {
   restoreFromPhrase:  (m) => window.__pearDB.call('restoreFromPhrase', m),
   restoreStatus:      ()  => window.__pearDB.call('restoreStatus'),
   recoverCopy:        (gid) => window.__pearDB.call('recoverCopy', gid),
+  getGroupHealth:     (gid) => window.__pearDB.call('getGroupHealth', gid),
+  rebuildLocalGroup:  (gid) => window.__pearDB.call('rebuildLocalGroup', gid),
+  resetBrokenGroup:   (gid) => window.__pearDB.call('resetBrokenGroup', gid),
   // #163: hand a group to another member, or claim one whose owner has gone
   // quiet. The engine checks both again in apply().
   transferOwnership:  (gid, targetId) => window.__pearDB.call('transferOwnership', gid, targetId),

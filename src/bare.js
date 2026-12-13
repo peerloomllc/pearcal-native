@@ -56,6 +56,7 @@ const { createGroupTopics } = require('./lib/groupTopics.js')
 const { pendingLeaveTopicHex, rejoinPendingLeaves } = require('./lib/pendingLeaveTopic.js')
 const { resetPlan } = require('./lib/resetPlan.js')
 const { classifySyncHealth, shouldStampSync } = require('./lib/syncHealth.js')
+const { classifyCalendarHealth } = require('./lib/calendarHealth.js')
 const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
 const { decideIndexerChange } = require('./lib/indexerPolicy.js')
 const { buildLiveSeen, mergeLiveSeen, isRelayedLive, SHARE_INTERVAL_MS } = require('./lib/liveness.js')
@@ -360,6 +361,9 @@ async function handle (method, args) {
     // seeder rows first, while the base is open.
     case 'deleteGroup':      return plsLeaveRows(args[0]).catch(() => 0).then(() => deleteGroup(args[0]))
     case 'removeBrokenGroup': return removeBrokenGroup(args[0])
+    case 'getGroupHealth':    return getGroupHealth(args[0])
+    case 'rebuildLocalGroup': return rebuildLocalGroup(args[0])
+    case 'resetBrokenGroup':  return resetBrokenGroup(args[0])
     case 'keylessGroupStatus':      return keylessGroupStatus(args[0])
     case 'repairKeylessGroup':      return repairKeylessGroupFromInvite(args[0], args[1])
     case 'isBlockedFromGroup': return db.get('blockedFromGroup:' + args[0]).then(n => !!n).catch(() => false)
@@ -3060,6 +3064,12 @@ async function getGroup (id) {
     g.rollout = await rolloutStatusFor(g.id, g).catch(() => null)
     g.recovery = await recoveryStateFor(g.id).catch(() => null)
     if (g.recovery) g.recoveryVia = await recoveryViaFor(g.id)
+    g.calendarHealth = classifyCalendarHealth({
+      group: g,
+      indexers: g.indexers,
+      syncHealth: g.syncHealth,
+      writable: bases.get(g.id)?.writable ?? null,
+    })
   }
   return g
 }
@@ -3189,6 +3199,12 @@ async function listGroups () {
     // enriched record from a raw one (mergeGroupState).
     hydrated.recovery = await recoveryStateFor(value.id).catch(() => null)
     if (hydrated.recovery) hydrated.recoveryVia = await recoveryViaFor(value.id)
+    hydrated.calendarHealth = classifyCalendarHealth({
+      group: hydrated,
+      indexers: hydrated.indexers,
+      syncHealth: hydrated.syncHealth,
+      writable: bases.get(value.id)?.writable ?? null,
+    })
     groups.push(hydrated)
   }
   return groups
@@ -3833,6 +3849,55 @@ async function removeBrokenGroup (groupId) {
   return { ok: true, groupId }
 }
 
+async function getGroupHealth (groupId) {
+  const g = await getGroup(groupId).catch(() => null)
+  if (!g) return { state: 'healthy', reason: 'not-found' }
+  return g.calendarHealth || classifyCalendarHealth({
+    group: g,
+    indexers: g.indexers,
+    syncHealth: g.syncHealth,
+    writable: bases.get(groupId)?.writable ?? null,
+  })
+}
+
+// #156: Rebuild this device's local Autobase copy for a group from peers.
+// Moves the local corestore namespace to a fresh key, clears brokenAt/brokenError
+// and re-joins using the stored groupKey (and encryptionKey if encrypted). Local
+// mirrored events stay visible while peers re-sync and identity-match re-admits
+// this device as a writer.
+async function rebuildLocalGroup (groupId) {
+  const node = await db.get(NS.groups + groupId).catch(() => null)
+  const local = node?.value
+  if (!local) throw new Error('rebuildLocalGroup: unknown group ' + groupId)
+  if (!local.groupKey) throw new Error('rebuildLocalGroup: group has no groupKey')
+  if (local.encrypted && !local.encryptionKey) {
+    throw new Error('rebuildLocalGroup: group is missing its encryption key - paste a fresh invite link instead')
+  }
+
+  const oldBase = bases.get(groupId)
+  if (oldBase) {
+    try { await oldBase.close() } catch (e) { console.warn('[REBUILD] base close:', e?.message) }
+    bases.delete(groupId)
+  }
+  if (swarm) {
+    try {
+      const topic = groupSwarmTopic(local.groupKey, local.encryptionKey)
+      await swarm.leave(topic).catch(() => {})
+    } catch (e) { console.warn('[REBUILD] swarm.leave:', e?.message) }
+  }
+
+  const freshNs = groupId + ':r' + Date.now()
+  await db.put('localNamespace:' + groupId, { ns: freshNs, ts: Date.now() })
+
+  const { brokenAt: _bAt, brokenError: _bErr, ...cleaned } = local
+  await putGroupRecord(groupId, { ...cleaned, updatedAt: Date.now() }, 'rebuildLocalGroup')
+
+  await joinGroup(cleaned)
+  emitSync(groupId)
+  console.log('[REBUILD] reopened', groupId, 'in fresh namespace', freshNs)
+  return { ok: true, groupId, namespace: freshNs }
+}
+
 async function listMembers (groupId) {
   const members = []
   for await (const { value } of db.createReadStream({ gt: NS.members + groupId + ':', lt: NS.members + groupId + ':\xff' })) {
@@ -4000,7 +4065,8 @@ async function _joinGroupImpl (group) {
 
   const profile = await getProfile()
   const isOwner = group.ownerId === profile?.id
-  const groupStore = store.namespace(group.id)
+  const nsNode = await db.get('localNamespace:' + group.id).catch(() => null)
+  const groupStore = store.namespace(nsNode?.value?.ns || group.id)
 
   // All peers (incl. restored owner) open the existing Autobase by groupKey.
   // For the real-first-time group-creator path, see createGroup() above.
@@ -6214,7 +6280,7 @@ async function resumePendingPair () {
 // to write the signed groupMigration marker into the old base. Does NOT
 // join the swarm, register with the blind peer, or mirror the new group
 // to local DB — the old group stays live for the UI until Phase 2 flips.
-async function rekeyGroup (oldGroupId) {
+async function rekeyGroup (oldGroupId, opts = {}) {
   const profile = await getProfile()
   if (!profile?.id) throw new Error('rekeyGroup: no profile')
 
@@ -6222,16 +6288,36 @@ async function rekeyGroup (oldGroupId) {
   if (!oldGroup) throw new Error('rekeyGroup: unknown group ' + oldGroupId)
   if (oldGroup.ownerId !== profile.id) throw new Error('rekeyGroup: not owner of ' + oldGroupId)
 
-  const oldBase = bases.get(oldGroupId)
-  if (!oldBase) throw new Error('rekeyGroup: base not open for ' + oldGroupId)
+  const oldBase = bases.get(oldGroupId) || null
+  if (!oldBase && !opts.allowLocalFallback) throw new Error('rekeyGroup: base not open for ' + oldGroupId)
 
   const existing = await db.get('pendingMigration:' + oldGroupId).catch(() => null)
   if (existing?.value) return existing.value
 
   const newGroupId = 'g' + Math.random().toString(36).slice(2, 8)
+  const encryptionKey = (opts.freshEncryptionKey && (oldGroup.encrypted || oldGroup.encryptionKey))
+    ? _hex32()
+    : null
+
+  let fallbackSnapshot = null
+  if (opts.allowLocalFallback) {
+    const events = []
+    for await (const { key, value } of db.createReadStream({ gt: NS.events, lt: NS.events + '\xff' })) {
+      if (Array.isArray(value?.groups) && value.groups.includes(oldGroupId)) {
+        events.push({ key, value })
+      }
+    }
+    fallbackSnapshot = { avatars: [], events, rsvps: [] }
+  }
 
   const { newBase, descriptor } = await _rekeyGroupLib({
-    oldBase, oldGroupId, newGroupId, store,
+    oldBase,
+    oldGroupId,
+    newGroupId,
+    store,
+    encryptionKey,
+    fallbackSnapshot,
+    fallbackGroupRecord: opts.allowLocalFallback ? oldGroup : null,
   })
 
   bases.set(newGroupId, newBase)
@@ -6272,19 +6358,40 @@ async function commitRekey (oldGroupId) {
     throw new Error('commitRekey: no pendingMigration for ' + oldGroupId + ' — run rekeyGroup first')
   }
 
-  const oldBase = bases.get(oldGroupId)
-  if (!oldBase) throw new Error('commitRekey: old base not open for ' + oldGroupId)
+  const oldBase = bases.get(oldGroupId) || null
 
   const mKey = migrationMarkerKey(oldGroupId)
   let markerWritten = false
-  const existing = await oldBase.view.get(mKey).catch(() => null)
-  if (!existing) {
-    const marker = buildMigrationMarker(descriptor, profile)
-    if (await safeAppend(oldBase, { op: 'put', type: 'migration', key: mKey, value: marker })) {
-      await oldBase.update()
-      markerWritten = true
+  let marker = null
+  if (oldBase) {
+    const existing = await oldBase.view.get(mKey).catch(() => null)
+    if (existing?.value) {
+      marker = existing.value
+    } else {
+      marker = buildMigrationMarker(descriptor, profile)
+      if (await safeAppend(oldBase, { op: 'put', type: 'migration', key: mKey, value: marker })) {
+        await oldBase.update().catch(() => {})
+        markerWritten = true
+      }
     }
+  } else {
+    marker = buildMigrationMarker(descriptor, profile)
   }
+  // Persist signed marker so we keep delivering it over the control channel
+  // during MIGRATION_GRACE_MS even when oldBase has lost quorum.
+  const oldTopicHex = oldGroup.groupKey
+    ? b4a.toString(groupSwarmTopic(oldGroup.groupKey, oldGroup.encryptionKey), 'hex')
+    : null
+  await db.put('migrationMarker:' + oldGroupId, {
+    marker,
+    oldGroupId,
+    oldTopicHex,
+    createdAt: Date.now(),
+  }).catch(() => {})
+  try {
+    const buf = b4a.from(JSON.stringify({ groupMigration: marker }))
+    for (const ch of activeChannels) { try { ch.send(buf) } catch (e) {} }
+  } catch (e) {}
   // Apply should have added groupId to migratedGroups by now; belt-and-suspenders:
   migratedGroups.add(oldGroupId)
 
@@ -6297,10 +6404,16 @@ async function commitRekey (oldGroupId) {
 
   // New local group record inherits old metadata (name/emoji/color/members/
   // admins/etc.) with the new id + key and a migratedFrom tag.
+  const {
+    brokenAt: _bAt, brokenError: _bErr, keyless: _kl, syncHealth: _sh,
+    indexers: _ix, rollout: _ro, recovery: _rc, recoveryVia: _rv,
+    calendarHealth: _ch, ...cleanOld
+  } = oldGroup
   const newGroupRec = {
-    ...oldGroup,
+    ...cleanOld,
     id:           descriptor.newGroupId,
     groupKey:     descriptor.newGroupKey,
+    ...(descriptor.newEncryptionKey ? { encryptionKey: descriptor.newEncryptionKey, encrypted: true } : {}),
     migratedFrom: oldGroupId,
     joinedAt:     Date.now(),
     updatedAt:    Date.now(),
@@ -6347,6 +6460,18 @@ async function commitRekey (oldGroupId) {
   }
 }
 
+// #156: Owner-run calendar reset for a permanently stuck shared calendar.
+// Builds a fresh Autobase with a fresh encryption key (if encrypted), copies
+// events and metadata, and delivers an owner-signed migration marker over both
+// oldBase (best-effort) and the Hyperswarm control channel so surviving members
+// auto-adopt even when the old base's quorum is permanently lost.
+async function resetBrokenGroup (oldGroupId) {
+  await rekeyGroup(oldGroupId, { freshEncryptionKey: true, allowLocalFallback: true })
+  const res = await commitRekey(oldGroupId)
+  await db.del('pendingMigration:' + oldGroupId).catch(() => {})
+  return res
+}
+
 // Phase 2b: member-side auto-pickup. Called when a verified migration marker
 // lands on our copy of the OLD base — either live via apply(), or via the
 // marker preload on a later joinGroup. Non-owners inherit local metadata from
@@ -6380,10 +6505,16 @@ async function adoptGroupMigration (oldGroupId, marker) {
 
   const existingNew = await db.get(NS.groups + newGroupId).catch(() => null)
   if (!existingNew?.value) {
+    const {
+      brokenAt: _bAt, brokenError: _bErr, keyless: _kl, syncHealth: _sh,
+      indexers: _ix, rollout: _ro, recovery: _rc, recoveryVia: _rv,
+      calendarHealth: _ch, ...cleanOld
+    } = oldGroup
     const newGroupRec = {
-      ...oldGroup,
+      ...cleanOld,
       id:           newGroupId,
       groupKey:     newGroupKey,
+      ...(marker.newEncryptionKey ? { encryptionKey: marker.newEncryptionKey, encrypted: true } : {}),
       ownerId:      marker.ownerId,
       migratedFrom: oldGroupId,
       joinedAt:     Date.now(),
@@ -10037,6 +10168,19 @@ async function _doInit (dir, attempt = 0) {
               activeChannels.add(msg)
               _channelWriters.set(msg, connLiveWriters)
               if (_remotePubkeyHex) activeChannelPubkeys.set(msg, _remotePubkeyHex)
+              // #156: replay any active owner-signed migration markers so
+              // straggler members on a quorum-dead group still auto-adopt.
+              try {
+                const now = Date.now()
+                for await (const { key, value } of db.createReadStream({ gt: 'migrationMarker:', lt: 'migrationMarker:\xff' })) {
+                  if (!value?.marker) continue
+                  if (value.createdAt && (now - value.createdAt) > MIGRATION_GRACE_MS) {
+                    db.del(key).catch(() => {})
+                    continue
+                  }
+                  try { msg.send(b4a.from(JSON.stringify({ groupMigration: value.marker }))) } catch (e) {}
+                }
+              } catch (e) {}
             }
           } catch (e) {
             console.warn('[WRITER-ANNOUNCE] onopen error:', e?.message)
@@ -10063,6 +10207,30 @@ async function _doInit (dir, attempt = 0) {
             // Builds before this one fall through to the announce path and
             // park one empty entry in pendingWriterAnnouncements, harmlessly.
             if (parsed.liveSeen) { receiveLiveSeen(parsed.liveSeen); return }
+            // #156: owner-signed migration marker delivered over the control
+            // channel so members can adopt a reset even when oldBase lost quorum.
+            if (parsed.groupMigration) {
+              const m = parsed.groupMigration
+              const oldId = m?.oldGroupId
+              if (oldId) {
+                try {
+                  const localNode = await db.get(NS.groups + oldId).catch(() => null)
+                  const localGroup = localNode?.value
+                  if (localGroup && verifyMigrationMarker(m, {
+                    expectedOwnerId: localGroup.ownerId,
+                    expectedOldGroupId: oldId,
+                  })) {
+                    migratedGroups.add(oldId)
+                    await adoptGroupMigration(oldId, m)
+                  } else if (localGroup) {
+                    console.warn('[REKEY] ignoring unverified control-channel migration marker for', oldId)
+                  }
+                } catch (e) {
+                  console.warn('[REKEY] control-channel migration error:', e?.message)
+                }
+              }
+              return
+            }
             // Handle member left broadcast from non-owner
             if (parsed.memberLeft) {
               const { memberLeft: memberId, groupId } = parsed
@@ -10813,7 +10981,16 @@ async function _doInit (dir, attempt = 0) {
           continue
         }
         const target = await db.get(NS.groups + g.migratedTo).catch(() => null)
-        if (target?.value) continue
+        if (target?.value) {
+          // #156: keep announcing the old topic during the grace window so
+          // straggler members on a quorum-dead group receive the signed
+          // migration marker over the control channel without re-opening oldBase.
+          const mRow = await db.get('migrationMarker:' + g.id).catch(() => null)
+          if (mRow?.value?.oldTopicHex && (!mRow.value.createdAt || (Date.now() - mRow.value.createdAt) <= MIGRATION_GRACE_MS)) {
+            try { swarm?.join(b4a.from(mRow.value.oldTopicHex, 'hex'), { server: true, client: false }) } catch (e) {}
+          }
+          continue
+        }
       }
       // Fire-and-forget: opening a group's Autobase must NOT block boot. A group
       // whose bootstrap blocks aren't in local storage yet (a wiped or

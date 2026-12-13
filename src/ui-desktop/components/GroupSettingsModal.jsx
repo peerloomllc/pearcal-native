@@ -35,6 +35,33 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
     setRecovering(true); setRecoverErr('')
     try { await db.recoverCopy(group.id); onClose() } catch (e) { setRecoverErr(e?.message || 'Could not copy it'); setRecovering(false) }
   }
+  // #156: in-place repair actions (retry sync, rebuild local copy, owner reset).
+  const [retrying, setRetrying] = useState(false)
+  const [retryMsg, setRetryMsg] = useState('')
+  async function retrySync () {
+    setRetrying(true); setRetryMsg('')
+    try {
+      await db.resyncGroup(group.id)
+      const h = await db.getGroupHealth?.(group.id).catch(() => null)
+      setRetryMsg(h?.state === 'healthy' ? 'Synced just now.' : 'Tried syncing - still waiting for other members.')
+    } catch (e) {
+      setRetryMsg(e?.message || 'Could not sync right now.')
+    }
+    setRetrying(false)
+  }
+  const [rebuilding, setRebuilding] = useState(false)
+  const [rebuildErr, setRebuildErr] = useState('')
+  async function rebuildLocal () {
+    setRebuilding(true); setRebuildErr('')
+    try { await db.rebuildLocalGroup(group.id); onClose() } catch (e) { setRebuildErr(e?.message || 'Could not rebuild local copy'); setRebuilding(false) }
+  }
+  const [resetting, setResetting] = useState(false)
+  const [resetErr, setResetErr] = useState('')
+  async function resetCalendar () {
+    if (!window.confirm(`Reset "${group.name}"? Events and members move to a fresh calendar copy automatically.`)) return
+    setResetting(true); setResetErr('')
+    try { await db.resetBrokenGroup(group.id); onClose() } catch (e) { setResetErr(e?.message || 'Could not reset calendar'); setResetting(false) }
+  }
   const myMember = (group?.members ?? []).find(m => m.id === profile?.id)
   const [nickname, setNickname] = useState(myMember?.nickname ?? '')
   const [nickSaving, setNickSaving] = useState(false)
@@ -215,11 +242,21 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
             its own. */}
         <GroupNotices
           group={group}
+          isOwner={isOwner}
           pendingApproval={pendingApproval}
           theme={{ text: tokens.text, muted: tokens.muted }}
           onRecoverCopy={recoverCopy}
           recoverBusy={recovering}
-          recoverError={recoverErr} />
+          recoverError={recoverErr}
+          onRetrySync={retrySync}
+          retryBusy={retrying}
+          retryMessage={retryMsg}
+          onRebuild={rebuildLocal}
+          rebuildBusy={rebuilding}
+          rebuildError={rebuildErr}
+          onReset={resetCalendar}
+          resetBusy={resetting}
+          resetError={resetErr} />
 
         {!isOwner && (
           <div style={{

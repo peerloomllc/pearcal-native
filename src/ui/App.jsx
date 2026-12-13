@@ -42,7 +42,7 @@ import {
   holidayEventId, holidayCalendarIds, strayHolidayEvents,
   useProfile, useRsvps, useGroups, useEvents, useHolidayRepair, useCalendars, useWebCalendars,
   emitter, Tour,
-  KeylessNotice, SyncHealthNotice, PendingApprovalNotice, RecoveryNotice,
+  KeylessNotice, SyncHealthNotice, QuorumStalledNotice, PendingApprovalNotice, RecoveryNotice,
 } from '../ui-shared/index.js'
 export { parseIcs, generateIcs, emitter } from '../ui-shared/index.js'
 import {
@@ -508,6 +508,7 @@ function mergeGroupState (prev, incoming) {
   if (merged.rollout === undefined && prev?.rollout !== undefined) merged.rollout = prev.rollout
   if (merged.recovery === undefined && prev?.recovery !== undefined) merged.recovery = prev.recovery
   if (merged.recoveryVia === undefined && prev?.recoveryVia !== undefined) merged.recoveryVia = prev.recoveryVia
+  if (merged.calendarHealth === undefined && prev?.calendarHealth !== undefined) merged.calendarHealth = prev.calendarHealth
   return merged
 }
 
@@ -1650,6 +1651,29 @@ export default function App ({ db, notifs, sync }) {
     setSettingsGroup(null)
   }, [db])
 
+  const rebuildLocalGroup = useCallback(async (id) => {
+    if (!db?.rebuildLocalGroup) return
+    await db.rebuildLocalGroup(id)
+    groupsLoadSeqRef.current++
+    const fresh = await db.listGroups().catch(() => null)
+    if (Array.isArray(fresh)) setGroups(fresh)
+    setSettingsGroup(null)
+  }, [db])
+
+  const resetBrokenGroup = useCallback(async (id) => {
+    if (!db?.resetBrokenGroup) return
+    await db.resetBrokenGroup(id)
+    groupsLoadSeqRef.current++
+    eventsLoadSeqRef.current++
+    const [freshGroups, freshEvents] = await Promise.all([
+      db.listGroups().catch(() => null),
+      db.listEvents().catch(() => null),
+    ])
+    if (Array.isArray(freshGroups)) setGroups(freshGroups)
+    if (Array.isArray(freshEvents)) setEvents(freshEvents)
+    setSettingsGroup(null)
+  }, [db])
+
   const removeMember = useCallback(async (g, uid) => {
     const removedMember = g.members.find(m => m.id === uid)
     const removedEntry = removedMember
@@ -2291,6 +2315,24 @@ export default function App ({ db, notifs, sync }) {
                   confirmLabel: 'Remove',
                   dangerous: true,
                   onConfirm: () => removeBrokenGroup(req.g.id),
+                })
+              } else if (req.type === 'rebuildLocalGroup') {
+                raise({
+                  title: 'Rebuild Local Copy?',
+                  message: `This device will re-download "${req.g.name}" from the other members. Your events stay visible while it reconnects.`,
+                  icon: <Warning size={36} weight="thin" color="#F5A623" />,
+                  confirmLabel: 'Rebuild',
+                  dangerous: false,
+                  onConfirm: () => rebuildLocalGroup(req.g.id),
+                })
+              } else if (req.type === 'resetBrokenGroup') {
+                raise({
+                  title: 'Reset Calendar?',
+                  message: `Events and members from "${req.g.name}" will move to a fresh calendar copy automatically. Members on older builds can join with a fresh invite link.`,
+                  icon: <Warning size={36} weight="thin" color="var(--color-destructive)" />,
+                  confirmLabel: 'Reset calendar',
+                  dangerous: true,
+                  onConfirm: () => resetBrokenGroup(req.g.id),
                 })
               } else if (req.type === 'removeMember') {
                 const member = req.g.members.find(m => m.id === req.memberId)
@@ -5724,6 +5766,23 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
   const [copyFailed,       setCopyFailed]       = useState(null)
   const [recovering,       setRecovering]       = useState(null)   // groupId being copied (#176)
   const [recoverErr,       setRecoverErr]       = useState({})
+  const [retryingId,       setRetryingId]       = useState(null)   // groupId running Retry sync (#156)
+  const [retryMsg,         setRetryMsg]         = useState({})
+
+  async function retryGroupSync (g) {
+    setRetryingId(g.id); setRetryMsg(prev => ({ ...prev, [g.id]: '' }))
+    try {
+      await db?.resyncGroup?.(g.id)
+      const h = await db?.getGroupHealth?.(g.id).catch(() => null)
+      setRetryMsg(prev => ({
+        ...prev,
+        [g.id]: h?.state === 'healthy' ? 'Synced just now.' : 'Tried syncing - still waiting for other members.',
+      }))
+    } catch (e) {
+      setRetryMsg(prev => ({ ...prev, [g.id]: e?.message || 'Could not sync right now.' }))
+    }
+    setRetryingId(null)
+  }
 
   async function recoverCopy (g) {
     setRecovering(g.id); setRecoverErr(prev => ({ ...prev, [g.id]: '' }))
@@ -5799,8 +5858,14 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
                   icon={<Hourglass size={18} weight="thin" color="#F5C474" />} />
                 <KeylessNotice group={g} theme={theme}
                   icon={<Lock size={18} weight="thin" color="#E5484D" />} />
+                <QuorumStalledNotice group={g} isOwner={g.ownerId === me?.id} theme={theme}
+                  icon={<Warning size={18} weight="thin" color="#E5484D" />}
+                  onReset={() => onRequestConfirm({ type: 'resetBrokenGroup', g })} />
                 <SyncHealthNotice group={g} theme={theme}
-                  icon={<Warning size={18} weight="thin" color="#F5A623" />} />
+                  icon={<Warning size={18} weight="thin" color="#F5A623" />}
+                  onRetrySync={() => retryGroupSync(g)}
+                  retryBusy={retryingId === g.id}
+                  retryMessage={retryMsg[g.id] || ''} />
               </>)
             })()}
 
@@ -6137,10 +6202,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                 ⚠ This group's data couldn't be loaded
               </div>
               <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.5, marginBottom:10 }}>
-                The local copy of this group is corrupted and can't be recovered in place.
-                {isOwner
-                  ? ' As the owner, you\u2019ll need to recreate the group and re-invite everyone.'
-                  : ' Ask the group owner to send you a fresh invite link.'}
+                This device's local copy couldn't load. You can rebuild it from the other members without recreating the group.
               </div>
               {g.brokenError && (
                 <div style={{ fontSize:10, color:colors.text.muted, fontFamily:'monospace',
@@ -6148,12 +6210,20 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                   {g.brokenError}
                 </div>
               )}
-              <button onClick={() => { onRequestConfirm({ type: 'removeBrokenGroup', g }) }}
-                style={{ background:'#D45F7A', border:'none', borderRadius:8, color:'#fff',
-                  fontSize:13, padding:'8px 14px', cursor:'pointer', fontFamily:FONT,
-                  display:'flex', alignItems:'center', gap:6 }}>
-                <Trash size={14} weight="thin" /> Remove this group
-              </button>
+              <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
+                <button onClick={() => { onRequestConfirm({ type: 'rebuildLocalGroup', g }) }}
+                  style={{ background:colors.accent, border:'none', borderRadius:8, color:'#fff',
+                    fontSize:13, padding:'8px 14px', cursor:'pointer', fontFamily:FONT,
+                    display:'flex', alignItems:'center', gap:6 }}>
+                  Rebuild from peers
+                </button>
+                <button onClick={() => { onRequestConfirm({ type: 'removeBrokenGroup', g }) }}
+                  style={{ background:'transparent', border:'1px solid #D45F7A88', borderRadius:8, color:'#D45F7A',
+                    fontSize:13, padding:'8px 14px', cursor:'pointer', fontFamily:FONT,
+                    display:'flex', alignItems:'center', gap:6 }}>
+                  <Trash size={14} weight="thin" /> Remove this group
+                </button>
+              </div>
             </div>
           )}
           {/* Identity — owner only */}

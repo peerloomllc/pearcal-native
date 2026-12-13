@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-12 - Repair broken shared calendars in place (#156)
+Tier: T2 (proposals/2026-12-12-repair-broken-calendar.md, PR #426 approved).
+Context: Shared calendars that stopped syncing had only a passive warning or a dead-end "Remove this group" button, leaving users to recreate groups and re-enter events by hand.
+Choice: Classify each group into `healthy`, `keyless`, `broken-local`, `quorum-stalled` or `stale` (`src/lib/calendarHealth.js`). Add one-tap `Retry sync` on stale calendars, `rebuildLocalGroup` (fresh local corestore namespace via `localNamespace:<groupId>`, preserving local mirrored events while re-syncing from peers) for broken local copies, and owner-only `resetBrokenGroup` built on `rekeyGroup` / `commitRekey` / `adoptGroupMigration`. On reset, mint a fresh `encryptionKey` for encrypted groups, include it in the owner-signed migration marker and deliver that marker over both `oldBase` (best-effort) and the Hyperswarm control channel during `MIGRATION_GRACE_MS` so members on quorum-dead calendars still auto-adopt.
+Alternatives considered: Reusing the existing encryption key on reset - rejected in favour of a fresh key for clean isolation (older builds can still join via a normal invite link). Allowing non-owners to reset after 30 days - rejected to prevent competing forks.
+Consequences: Non-owners on quorum-stalled groups are told to ask the owner to reset. Old group records stay marked `migratedTo` and keep announcing the old topic during the 14-day grace window without re-opening the old Autobase.
+
 ## 2026-12-12 - Auto encrypted backups use a per-device password and `.ics.enc` envelopes
 Tier: T3 (proposals/2026-12-12-auto-encrypted-backups.md, PR #421 approved).
 Context: Users syncing their automatic export folder through cloud storage or Syncthing asked for backups encrypted at rest rather than plaintext `.ics` files.

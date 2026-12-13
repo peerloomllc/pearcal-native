@@ -35,6 +35,7 @@ function buildMarker (descriptor, profile, now = Date.now()) {
     oldGroupId:  descriptor.oldGroupId,
     newGroupId:  descriptor.newGroupId,
     newGroupKey: descriptor.newGroupKey,
+    ...(descriptor.newEncryptionKey ? { newEncryptionKey: descriptor.newEncryptionKey } : {}),
     preparedAt:  descriptor.preparedAt ?? now,
     migratedAt:  now,
     ownerId:     profile.id,
