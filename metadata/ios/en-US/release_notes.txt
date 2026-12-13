@@ -1,12 +1,6 @@
 ## What's Changed
 
-### New Features
+## New Features
 
-  - **Encrypted automatic backups:** Turn on password encryption for automatic folder backups in Settings on both phone and desktop. Your chosen calendars save as encrypted `.ics.enc` files, and importing one prompts for your password.
-  - **Auto dark mode:** Choose Auto alongside Dark and Light in Settings so PearCal follows your phone or computer's light and dark appearance automatically.
-  - **Default startup view:** Pick whether PearCal opens to Month, Week or Day view on startup in Settings on both phone and desktop.
-  - **More built-in holidays:** Added 15 more countries to Settings > Holidays (Australia, Austria, Brazil, France, Germany, Ireland, Italy, Japan, Netherlands, New Zealand, Poland, Portugal, Spain, Sweden and Switzerland) along with a search box to find countries quickly.
-
-### Bug Fixes
-
-  - **Newly linked device sync:** Personal events, notes, reminders, calendars and web calendar feeds saved right after linking a new device now sync to your other devices instead of staying stuck on the new device.
+  - **Pakistan holidays:** Turn on Pakistan in Settings > Holidays to see national holidays along with approximate dates for Islamic holidays, all calculated offline.
+  - **Repair shared calendars in place:** If a shared calendar stops syncing or fails to load, PearCal now shows what went wrong and lets you try syncing again, rebuild your device's copy from other members or have the owner reset a stuck calendar while carrying events and members over automatically.
