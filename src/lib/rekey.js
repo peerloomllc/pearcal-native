@@ -67,24 +67,44 @@ function rewriteEventGroups (value, oldGroupId, newGroupId) {
   return { ...value, groups: rewritten }
 }
 
-async function rekeyGroup ({ oldBase, oldGroupId, newGroupId, store }) {
-  if (!oldBase) throw new Error('rekeyGroup: oldBase required')
+async function rekeyGroup ({ oldBase, oldGroupId, newGroupId, store, encryptionKey = null, fallbackSnapshot = null, fallbackGroupRecord = null }) {
+  if (!oldBase && !fallbackSnapshot) throw new Error('rekeyGroup: oldBase or fallbackSnapshot required')
   if (!oldGroupId) throw new Error('rekeyGroup: oldGroupId required')
   if (!newGroupId) throw new Error('rekeyGroup: newGroupId required')
   if (!store) throw new Error('rekeyGroup: store required')
 
-  const snapshot = await snapshotView(oldBase.view)
+  let snapshot = { avatars: [], events: [], rsvps: [], groupRecord: null }
+  if (oldBase?.view) {
+    try {
+      snapshot = await snapshotView(oldBase.view)
+    } catch (e) {
+      if (!fallbackSnapshot) throw e
+    }
+  }
+  if (fallbackSnapshot) {
+    if (!snapshot.events.length && Array.isArray(fallbackSnapshot.events) && fallbackSnapshot.events.length) {
+      snapshot.events = fallbackSnapshot.events
+    }
+    if (!snapshot.avatars.length && Array.isArray(fallbackSnapshot.avatars) && fallbackSnapshot.avatars.length) {
+      snapshot.avatars = fallbackSnapshot.avatars
+    }
+    if (!snapshot.rsvps.length && Array.isArray(fallbackSnapshot.rsvps) && fallbackSnapshot.rsvps.length) {
+      snapshot.rsvps = fallbackSnapshot.rsvps
+    }
+  }
 
-  const oldGroupNode = await oldBase.view.get(NS.groups + oldGroupId).catch(() => null)
-  const oldGroupRec  = oldGroupNode?.value || null
+  const oldGroupNode = oldBase?.view ? await oldBase.view.get(NS.groups + oldGroupId).catch(() => null) : null
+  const oldGroupRec  = oldGroupNode?.value || fallbackGroupRecord || null
 
   const newStore = store.namespace(newGroupId)
-  const newBase  = new Autobase(newStore, null, {
+  const baseOpts = {
     valueEncoding: 'json',
     open:  (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
     apply: makeReplayApply(),
     ackInterval: 1000,
-  })
+  }
+  if (encryptionKey) baseOpts.encryptionKey = b4a.from(encryptionKey, 'hex')
+  const newBase = new Autobase(newStore, null, baseOpts)
   await newBase.ready()
 
   const newGroupKey  = b4a.toString(newBase.key, 'hex')
@@ -100,10 +120,12 @@ async function rekeyGroup ({ oldBase, oldGroupId, newGroupId, store }) {
   }
 
   const now = Date.now()
+  const { encryptionKey: _dropKey, brokenAt: _dropBrokenAt, brokenError: _dropBrokenErr, ...cleanOldGroup } = (oldGroupRec || {})
   const newGroupRec = {
-    ...(oldGroupRec || {}),
+    ...cleanOldGroup,
     id:            newGroupId,
     groupKey:      newGroupKey,
+    ...(encryptionKey ? { encrypted: true } : {}),
     migratedFrom:  oldGroupId,
     updatedAt:     now,
   }
@@ -131,6 +153,7 @@ async function rekeyGroup ({ oldBase, oldGroupId, newGroupId, store }) {
       oldGroupId,
       newGroupId,
       newGroupKey,
+      ...(encryptionKey ? { newEncryptionKey: encryptionKey } : {}),
       newWriterKey,
       preparedAt: now,
     },

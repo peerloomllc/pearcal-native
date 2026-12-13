@@ -87,20 +87,101 @@ export function KeylessNotice ({ group, theme, icon = null }) {
  *
  * Suppressed when KeylessNotice is already saying it, so the two cannot stack.
  */
-export function SyncHealthNotice ({ group, theme, icon = null }) {
+export function SyncHealthNotice ({
+  group, theme, icon = null,
+  onRetrySync = null, retryBusy = false, retryMessage = '',
+}) {
   if (!group || group.keyless) return null
+  if (group.calendarHealth?.state === 'quorum-stalled' || group.calendarHealth?.state === 'broken-local') return null
   if (group.syncHealth?.state !== 'stale') return null
   const never = group.syncHealth.reason === 'never-synced'
   return (
     <Notice tone={AMBER} theme={theme} icon={icon}
       title={never
         ? "This calendar hasn't synced yet"
-        : "This calendar hasn't synced in " + fmtSyncAge(group.syncHealth.sinceMs)}>
+        : "This calendar hasn't synced in " + fmtSyncAge(group.syncHealth.sinceMs)}
+      footer={retryMessage || null}>
       {never
         ? 'Nothing has arrived from the other members since you joined.'
         : 'Nothing has arrived from the other members for a while.'}
       {' '}They may simply be offline. If they are using it and you still see this,
-      ask one of them to send you a fresh invite link and paste it into Join Group.
+      try syncing again or ask one of them for a fresh invite link.
+      {onRetrySync ? (
+        <div style={{ marginTop: 8 }}>
+          <button onClick={e => { e.stopPropagation(); onRetrySync() }} disabled={retryBusy}
+            style={{
+              background: AMBER.fg, color: '#1a1a1a', border: 'none', borderRadius: 8,
+              padding: '6px 12px', fontSize: 12, cursor: retryBusy ? 'default' : 'pointer',
+              opacity: retryBusy ? 0.6 : 1, fontFamily: 'inherit',
+            }}>
+            {retryBusy ? 'Syncing…' : 'Try syncing now'}
+          </button>
+        </div>
+      ) : null}
+    </Notice>
+  )
+}
+
+/**
+ * #156 - a shared calendar whose signing quorum is stalled (too many signers
+ * lost or unreachable). The owner can reset it in place: events and members
+ * carry over to a fresh calendar log automatically.
+ */
+export function QuorumStalledNotice ({
+  group, isOwner = false, theme, icon = null,
+  onReset = null, resetBusy = false, resetError = '',
+}) {
+  if (!group || group.keyless || group.brokenAt != null) return null
+  if (group.calendarHealth?.state !== 'quorum-stalled') return null
+  return (
+    <Notice tone={RED} theme={theme} icon={icon}
+      title="This calendar is stuck and can't save changes"
+      footer={resetError || null}>
+      {isOwner
+        ? 'Too many signing devices are unreachable. Resetting this calendar moves your events and members to a fresh copy automatically.'
+        : 'Too many signing devices are unreachable. Ask the calendar owner to reset it in Group Settings.'}
+      {isOwner && onReset ? (
+        <div style={{ marginTop: 8 }}>
+          <button onClick={e => { e.stopPropagation(); onReset() }} disabled={resetBusy}
+            style={{
+              background: RED.fg, color: '#fff', border: 'none', borderRadius: 8,
+              padding: '6px 12px', fontSize: 12, cursor: resetBusy ? 'default' : 'pointer',
+              opacity: resetBusy ? 0.6 : 1, fontFamily: 'inherit',
+            }}>
+            {resetBusy ? 'Resetting…' : 'Reset calendar'}
+          </button>
+        </div>
+      ) : null}
+    </Notice>
+  )
+}
+
+/**
+ * #156 - local Autobase failed to open on this device. Offers one-tap rebuild
+ * from online peers while keeping local mirrored events visible.
+ */
+export function BrokenLocalNotice ({
+  group, theme, icon = null,
+  onRebuild = null, rebuildBusy = false, rebuildError = '',
+}) {
+  if (!group || group.brokenAt == null) return null
+  return (
+    <Notice tone={RED} theme={theme} icon={icon}
+      title="This device's copy of the calendar couldn't load"
+      footer={rebuildError || group.brokenError || null}>
+      You can rebuild this device's copy from the other members without recreating the group.
+      {onRebuild ? (
+        <div style={{ marginTop: 8 }}>
+          <button onClick={e => { e.stopPropagation(); onRebuild() }} disabled={rebuildBusy}
+            style={{
+              background: RED.fg, color: '#fff', border: 'none', borderRadius: 8,
+              padding: '6px 12px', fontSize: 12, cursor: rebuildBusy ? 'default' : 'pointer',
+              opacity: rebuildBusy ? 0.6 : 1, fontFamily: 'inherit',
+            }}>
+            {rebuildBusy ? 'Rebuilding…' : 'Rebuild from peers'}
+          </button>
+        </div>
+      ) : null}
     </Notice>
   )
 }
@@ -166,13 +247,21 @@ export function PendingApprovalNotice ({ pending, theme, icon = null }) {
  * All three in the order they should appear, for a host with nothing special to
  * say. `icons` is optional: { keyless, stale, pending }.
  */
-export function GroupNotices ({ group, pendingApproval, theme, icons = {}, onRecoverCopy = null, recoverBusy = false, recoverError = '' }) {
+export function GroupNotices ({
+  group, isOwner = false, pendingApproval, theme, icons = {},
+  onRecoverCopy = null, recoverBusy = false, recoverError = '',
+  onRetrySync = null, retryBusy = false, retryMessage = '',
+  onRebuild = null, rebuildBusy = false, rebuildError = '',
+  onReset = null, resetBusy = false, resetError = '',
+}) {
   return (
     <>
       <RecoveryNotice group={group} theme={theme} icon={icons.recovery} onCopy={onRecoverCopy} busy={recoverBusy} error={recoverError} />
       <PendingApprovalNotice pending={pendingApproval} theme={theme} icon={icons.pending} />
       <KeylessNotice group={group} theme={theme} icon={icons.keyless} />
-      <SyncHealthNotice group={group} theme={theme} icon={icons.stale} />
+      <BrokenLocalNotice group={group} theme={theme} icon={icons.broken} onRebuild={onRebuild} rebuildBusy={rebuildBusy} rebuildError={rebuildError} />
+      <QuorumStalledNotice group={group} isOwner={isOwner} theme={theme} icon={icons.stalled} onReset={onReset} resetBusy={resetBusy} resetError={resetError} />
+      <SyncHealthNotice group={group} theme={theme} icon={icons.stale} onRetrySync={onRetrySync} retryBusy={retryBusy} retryMessage={retryMessage} />
     </>
   )
 }
