@@ -82,7 +82,7 @@ ssh "$MAC_HOST" "set -o pipefail && export PATH=/opt/homebrew/bin:\$PATH && expo
   cd ~/$MAC_REPO && $PODS_STEP \
   xcodebuild -workspace ios/PearCal.xcworkspace -scheme PearCal -configuration Release \
     -destination 'generic/platform=iOS' DEVELOPMENT_TEAM=$TEAM_ID $VERSION_ARG \
-    OTHER_CODE_SIGN_FLAGS='--keychain ~/Library/Keychains/buildkey.keychain' 2>&1 | tail -20 && \
+    OTHER_CODE_SIGN_FLAGS=\"--keychain \$HOME/Library/Keychains/buildkey.keychain\" 2>&1 | tail -20 && \
   rm -rf /tmp/Payload && mkdir -p /tmp/Payload && \
   cp -r \"\$(ls -d ~/Library/Developer/Xcode/DerivedData/PearCal-*/Build/Products/Release-iphoneos/PearCal.app | head -1)\" /tmp/Payload/ && \
   cd /tmp && ditto -c -k --sequesterRsrc --keepParent Payload PearCal-release.ipa && rm -rf Payload && echo 'IPA ready'"
