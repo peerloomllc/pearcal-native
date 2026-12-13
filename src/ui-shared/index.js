@@ -45,6 +45,7 @@ export {
   getJapanHolidays,
   getNetherlandsHolidays,
   getNewZealandHolidays,
+  getPakistanHolidays,
   getPolandHolidays,
   getPortugalHolidays,
   getSpainHolidays,

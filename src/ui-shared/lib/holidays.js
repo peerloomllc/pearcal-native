@@ -526,6 +526,50 @@ export function getJapanHolidays (year) {
   return applySundaySubstitutes([...base, ...citizens])
 }
 
+// Islamic (Hijri) date -> 'YYYY-MM-DD', using the arithmetic (tabular) Islamic
+// calendar. Pakistan fixes its Islamic holidays by moon sighting, so the real
+// date can differ from this by a day. Checked against Pakistan's announced
+// dates for 2023-2025: both Eids and Ashura matched, Eid Milad-un-Nabi came out
+// one day early.
+function hijriToYmd (hy, hm, hd) {
+  const jdn = hd + Math.ceil(29.5 * (hm - 1)) + (hy - 1) * 354 + Math.floor((3 + 11 * hy) / 30) + 1948439
+  const dt = new Date(Date.UTC(1970, 0, 1) + (jdn - 2440588) * 86400000)
+  return ymd(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate())
+}
+
+// Pakistan federal public holidays. No substitute-day rule. The Islamic
+// holidays are approximate (see hijriToYmd) and say so in their titles. A
+// Hijri year is about 11 days shorter than a Gregorian one, so the same Islamic
+// holiday can fall twice in one Gregorian year; every Hijri year that touches
+// `year` is generated and filtered to it.
+export function getPakistanHolidays (year) {
+  const list = [
+    { title: 'Kashmir Solidarity Day', date: ymd(year, 2, 5)   },
+    { title: 'Pakistan Day',           date: ymd(year, 3, 23)  },
+    { title: 'Labour Day',             date: ymd(year, 5, 1)   },
+    { title: 'Independence Day',       date: ymd(year, 8, 14)  },
+    { title: 'Quaid-e-Azam Day',       date: ymd(year, 12, 25) },
+  ]
+  // Youm-e-Takbeer became a public holiday in 2024. Iqbal Day was dropped in
+  // 2015 and restored in 2022.
+  if (year >= 2024) list.push({ title: 'Youm-e-Takbeer', date: ymd(year, 5, 28) })
+  if (year < 2015 || year >= 2022) list.push({ title: 'Iqbal Day', date: ymd(year, 11, 9) })
+  const islamic = [
+    [1, 9, '9th Muharram'], [1, 10, 'Ashura'],
+    [3, 12, 'Eid Milad-un-Nabi'],
+    [10, 1, 'Eid ul-Fitr'], [10, 2, 'Eid ul-Fitr Day 2'], [10, 3, 'Eid ul-Fitr Day 3'],
+    [12, 10, 'Eid ul-Adha'], [12, 11, 'Eid ul-Adha Day 2'], [12, 12, 'Eid ul-Adha Day 3'],
+  ]
+  const firstHy = Math.floor((year - 622) * 33 / 32) - 1
+  for (let hy = firstHy; hy <= firstHy + 3; hy++) {
+    for (const [hm, hd, title] of islamic) {
+      const date = hijriToYmd(hy, hm, hd)
+      if (date.startsWith(year + '-')) list.push({ title: title + ' (approx.)', date })
+    }
+  }
+  return sortByDate(list)
+}
+
 // Subscribable holiday calendars. `color`/`desc` override the per-event
 // defaults ('#CF3535' / 'Public Holiday') when present; `colors` (2-3 entries)
 // paints a segmented strip instead of a solid color.
@@ -542,6 +586,7 @@ export const HOLIDAY_COUNTRIES = [
   { code: 'mx',  flag: '🇲🇽', label: 'Mexico',         fn: getMexicoHolidays,      color: '#006847', colors: ['#006847', '#FFFFFF', '#CE1126'] },
   { code: 'nl',  flag: '🇳🇱', label: 'Netherlands',    fn: getNetherlandsHolidays, color: '#AE1C28', colors: ['#AE1C28', '#FFFFFF', '#21468B'] },
   { code: 'nz',  flag: '🇳🇿', label: 'New Zealand',    fn: getNewZealandHolidays,  color: '#00247D', colors: ['#00247D', '#FFFFFF', '#CC142B'] },
+  { code: 'pk',  flag: '🇵🇰', label: 'Pakistan',       fn: getPakistanHolidays,    color: '#01411C', colors: ['#FFFFFF', '#01411C', '#01411C'] },
   { code: 'pl',  flag: '🇵🇱', label: 'Poland',         fn: getPolandHolidays,      color: '#DC143C', colors: ['#FFFFFF', '#DC143C'] },
   { code: 'pt',  flag: '🇵🇹', label: 'Portugal',       fn: getPortugalHolidays,    color: '#006600', colors: ['#006600', '#FF0000'] },
   { code: 'es',  flag: '🇪🇸', label: 'Spain',          fn: getSpainHolidays,       color: '#AA151B', colors: ['#AA151B', '#F1BF00', '#AA151B'] },
