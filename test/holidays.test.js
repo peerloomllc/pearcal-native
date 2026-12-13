@@ -280,7 +280,10 @@ test('#195: every built-in country produces valid unique dates and unique titles
       assert.ok(hs.length >= 4, `${c.code} ${year} has too few holidays`)
       const dates = hs.map(h => h.date)
       const titles = hs.map(h => h.title)
-      assert.equal(new Set(dates).size, dates.length, `duplicate date in ${c.code} ${year}: ${dates}`)
+      // Pakistan's Islamic holidays drift through the year and genuinely share a
+      // day with a fixed holiday some years (Eid ul-Adha Day 2 on Youm-e-Takbeer
+      // in 2026), so only Pakistan may repeat a date.
+      if (c.code !== 'pk') assert.equal(new Set(dates).size, dates.length, `duplicate date in ${c.code} ${year}: ${dates}`)
       assert.equal(new Set(titles).size, titles.length, `duplicate title in ${c.code} ${year}: ${titles}`)
       for (const h of hs) {
         assert.match(h.date, /^\d{4}-\d{2}-\d{2}$/, `${c.code} ${h.title} ${year}: ${h.date}`)
@@ -358,6 +361,35 @@ test('#195: Brazil and Japan statutory rules match published dates', async () =>
   assert.equal(dateOf(jp26, 'Constitution Memorial Day'), '2026-05-06')
   // Saturday holidays stay on Saturday in Japan (2026-03-20 is Fri, 2027-03-21 Sun -> Mon 22)
   assert.equal(dateOf(getJapanHolidays(2027), 'Vernal Equinox Day'), '2027-03-22')
+})
+
+test('Pakistan: fixed holidays plus approximate Islamic holidays', async () => {
+  const { getPakistanHolidays, filterHolidayCountries } = await load
+  const pk25 = getPakistanHolidays(2025)
+  assert.equal(dateOf(pk25, 'Pakistan Day'), '2025-03-23')
+  assert.equal(dateOf(pk25, 'Independence Day'), '2025-08-14')
+  assert.equal(dateOf(pk25, 'Quaid-e-Azam Day'), '2025-12-25')
+  // Matches Pakistan's announced dates for 2024 and 2025.
+  assert.equal(dateOf(pk25, 'Eid ul-Fitr (approx.)'), '2025-03-31')
+  assert.equal(dateOf(pk25, 'Eid ul-Adha (approx.)'), '2025-06-07')
+  assert.equal(dateOf(pk25, 'Ashura (approx.)'), '2025-07-06')
+  const pk24 = getPakistanHolidays(2024)
+  assert.equal(dateOf(pk24, 'Eid ul-Fitr (approx.)'), '2024-04-10')
+  assert.equal(dateOf(pk24, 'Eid ul-Adha (approx.)'), '2024-06-17')
+  // Year rules: Youm-e-Takbeer from 2024, Iqbal Day dropped 2015-2021.
+  assert.equal(dateOf(getPakistanHolidays(2023), 'Youm-e-Takbeer'), undefined)
+  assert.equal(dateOf(pk24, 'Youm-e-Takbeer'), '2024-05-28')
+  assert.equal(dateOf(getPakistanHolidays(2020), 'Iqbal Day'), undefined)
+  assert.equal(dateOf(getPakistanHolidays(2022), 'Iqbal Day'), '2022-11-09')
+  // Every Islamic holiday shows up at least once a year, inside that year.
+  for (const year of YEARS) {
+    const hs = getPakistanHolidays(year)
+    for (const t of ['Ashura', 'Eid Milad-un-Nabi', 'Eid ul-Fitr', 'Eid ul-Adha']) {
+      assert.ok(hs.some(h => h.title === t + ' (approx.)'), `${t} missing in ${year}`)
+    }
+    for (const h of hs) assert.ok(h.date.startsWith(year + '-'), `${h.title} ${h.date} outside ${year}`)
+  }
+  assert.deepEqual(filterHolidayCountries('pakistan').map(c => c.code), ['pk'])
 })
 
 test('#195: filterHolidayCountries matches label substrings and country codes', async () => {
