@@ -131,6 +131,7 @@ export default function App ({ db, notifs, sync }) {
   const [groupSettings, setGroupSettings] = useState(null)        // group object or null
   const [newGroupOpen,  setNewGroupOpen]  = useState(false)
   const [joinGroupOpen, setJoinGroupOpen] = useState(false)
+  const [joinUrl,       setJoinUrl]       = useState('')  // invite link that opened the join modal
   // The one-time Recovery phrase screen waits a moment after launch, so it does
   // not cover the calendar before it has even drawn.
   const [phraseIntroReady, setPhraseIntroReady] = useState(false)
@@ -237,12 +238,28 @@ export default function App ({ db, notifs, sync }) {
     setLinkedDevicesOpen(false)
   }, [])
 
+  // A clicked invite link (main.jsx's __pearHandleInvite) opens the join modal
+  // with the link filled in. Nothing listened for this before.
+  useEffect(() => {
+    const onJoin = () => {
+      const url = window.__pearPendingJoin
+      window.__pearPendingJoin = null
+      if (!url) return
+      closeAllTransient()
+      setJoinUrl(url)
+      setJoinGroupOpen(true)
+    }
+    window.addEventListener('pear:pendingJoin', onJoin)
+    onJoin()
+    return () => window.removeEventListener('pear:pendingJoin', onJoin)
+  }, [closeAllTransient])
+
   function openSettings ()           { closeAllTransient(); setSettingsOpen(true) }
   function openAbout    ()           { closeAllTransient(); setAboutOpen(true) }
   function openProfile  ()           { closeAllTransient(); setProfileOpen(true) }
   function openGroupSettings (group) { closeAllTransient(); setGroupSettings(group) }
   function openNewGroup  ()          { closeAllTransient(); setNewGroupOpen(true) }
-  function openJoinGroup ()          { closeAllTransient(); setJoinGroupOpen(true) }
+  function openJoinGroup ()          { closeAllTransient(); setJoinUrl(''); setJoinGroupOpen(true) }
   function openLinkedDevices ()      { closeAllTransient(); setLinkedDevicesOpen(true) }
 
   // Group create/join hand-off — mirrors mobile's addGroup
@@ -882,6 +899,8 @@ export default function App ({ db, notifs, sync }) {
       )}
       {joinGroupOpen && (
         <JoinGroupModal
+          key={joinUrl}
+          initialUrl={joinUrl}
           tokens={tokens}
           profile={profile}
           db={db}
