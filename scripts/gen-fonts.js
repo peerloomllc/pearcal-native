@@ -8,6 +8,7 @@ const weights = [
   { w: 300, file: 'manrope-latin-300-normal.woff2' },
   { w: 400, file: 'manrope-latin-400-normal.woff2' },
   { w: 500, file: 'manrope-latin-500-normal.woff2' },
+  { w: 600, file: 'manrope-latin-600-normal.woff2' },
 ]
 
 let css = ''

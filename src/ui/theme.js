@@ -41,7 +41,7 @@ const THEME_VARS = `
 :root, :root[data-theme="dark"] {
   --color-primary:#C8922A; --color-primary-dark:#A5761F; --color-accent:var(--color-primary);
   --color-error:#C0504A; --color-warn:#E5864A; --color-success:#5DBF8A;
-  --color-text-primary:#F2EFE8; --color-text-secondary:#B8B2A6; --color-text-muted:#8A8478; --color-text-on-primary:#1A1916;
+  --color-text-primary:#F2EFE8; --color-text-secondary:#B8B2A6; --color-text-muted:#9E988C; --color-text-on-primary:#1A1916;
   --color-surface-base:#0E0D0C; --color-surface-card:#1A1916; --color-surface-elevated:#252220; --color-surface-input:#0E0D0C;
   --color-border:#2C2A26; --color-divider:#232120; --color-track:#4A4640;
   --color-accent-faint:rgba(200,146,42,0.12); --color-destructive-faint:rgba(192,80,74,0.12);
@@ -82,19 +82,19 @@ const RESET = `
 *, *::before, *::after { box-sizing: border-box; }
 * { -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-overflow-scrolling: touch; }
 html, body, #root { height: 100%; margin: 0; background: var(--color-surface-base); }
-/* Body owns the family and the 300 weight, so text nodes inherit it instead of
-   each re-declaring fontWeight:300 inline (the pre-suite App.jsx did that 300+
-   times). Headings step up to 400, emphasis to 500 — those are the only three
-   weights fonts.js ships. */
+/* Body owns the family and the 400 weight, so text nodes inherit it instead of
+   each re-declaring it inline. Headings step up to 500, emphasis to 600; fonts.js
+   ships 300-600. PearCal moved off the suite's lighter 300 body on 2026-12-15
+   (TODO #199): the thin text read washed out next to other calendar apps. */
 body {
   color: var(--color-text-primary);
   font-family: var(--font-sans);
-  font-weight: 300;
+  font-weight: 400;
   -webkit-font-smoothing: antialiased;
 }
 input, textarea { -webkit-user-select: text; user-select: text; }
 input, textarea, select, button { font-family: var(--font-sans); }
-input, textarea { font-size: 16px; font-weight: 300; }  /* 16px is the iOS "don't zoom on focus" floor */
+input, textarea { font-size: 16px; font-weight: 400; }  /* 16px is the iOS "don't zoom on focus" floor */
 button { transition: transform var(--duration-fast) var(--easing); }
 button:active { transform: scale(0.97); }
 input:focus, textarea:focus { border-color: var(--color-primary) !important; }
