@@ -258,6 +258,8 @@ window.__pearHandleInvite = function(url) {
     window.dispatchEvent(new CustomEvent('pear:openLink'))
     return
   }
+  // Kept for a cold launch from an invite link, until <App> has its listener.
+  window.__pearPendingJoin = url
   window.dispatchEvent(new CustomEvent('pear:pendingJoin', { detail: url }))
 }
 window.__pearHandlePair = function(url) {

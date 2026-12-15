@@ -25,8 +25,8 @@ function nameFromUrl (url) {
   try { return new URL(url).searchParams.get('name') || '' } catch { return '' }
 }
 
-export function JoinGroupModal ({ tokens, profile, db, sync, onJoined, onClose }) {
-  const [url,      setUrl]      = useState('')
+export function JoinGroupModal ({ tokens, profile, db, sync, onJoined, onClose, initialUrl = '' }) {
+  const [url,      setUrl]      = useState(initialUrl)
   const [nickname, setNickname] = useState(profile?.name ?? '')
   const [joining,  setJoining]  = useState(false)
   const [err,      setErr]      = useState('')
