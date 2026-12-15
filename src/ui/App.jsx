@@ -2624,10 +2624,11 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
   return (
     <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
       style={{ display:'flex', flexDirection:'column', flex:1, minHeight:0, overflow:'hidden' }}>
-    <div style={{
+    <div data-slide style={{
       transform: slideDir === -1 ? 'translateX(-8%)' : slideDir === 1 ? 'translateX(8%)' : 'translateX(0)',
       opacity: isSliding ? 0 : 1,
       transition: isSliding ? 'transform 0.22s ease, opacity 0.22s ease' : 'none',
+      animation: 'pearFadeIn 180ms ease',
       display:'flex', flexDirection:'column', flex:1, minHeight:0,
     }}>
       {/* Day chip strip, lined up over the grid's day columns */}
@@ -2871,10 +2872,11 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
   return (
     <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
       style={{ display:'flex', flexDirection:'column', flex:1, minHeight:0, overflow:'hidden' }}>
-    <div style={{
+    <div data-slide style={{
       transform: slideDir === -1 ? 'translateX(-8%)' : slideDir === 1 ? 'translateX(8%)' : 'translateX(0)',
       opacity: isSliding ? 0 : 1,
       transition: isSliding ? 'transform 0.22s ease, opacity 0.22s ease' : 'none',
+      animation: 'pearFadeIn 180ms ease',
       display:'flex', flexDirection:'column', flex:1, minHeight:0,
     }}>
       {/* Day scroller strip */}
@@ -3370,6 +3372,14 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
       }
       setSlideDir(0)
       setIsSliding(false)
+      // Slide the new month/week/day in from the side the old one left
+      // towards, so a swipe reads as one motion instead of a jump.
+      requestAnimationFrame(() => {
+        const el = document.querySelector('[data-slide]')
+        if (!el?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+        el.animate([{ opacity:0, transform:`translateX(${dir === -1 ? 8 : -8}%)` }, { opacity:1, transform:'translateX(0)' }],
+          { duration:220, easing:'ease-out' })
+      })
     }, 220)
   }
 
@@ -3484,10 +3494,11 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
       {calView === 'month' && (
       <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
         style={{ overflow:'hidden', position:'relative' }}>
-      <div style={{
+      <div data-slide style={{
         transform: slideDir === -1 ? 'translateX(-8%)' : slideDir === 1 ? 'translateX(8%)' : 'translateX(0)',
         opacity: isSliding ? 0 : 1,
         transition: isSliding ? 'transform 0.22s ease, opacity 0.22s ease' : 'none',
+        animation: 'pearFadeIn 180ms ease',
       }}>
       {/* Day headers */}
       <div style={{ display:'grid', gridTemplateColumns:'repeat(7,1fr)', marginBottom:4 }}>
