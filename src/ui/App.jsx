@@ -401,10 +401,7 @@ const MOBILE_TOUR_STEPS = [
     body: 'Share a calendar with others. Tap Groups to create a new one, or scan/paste an invite link to join. Each group surfaces a QR + paste link to invite more people.' },
   { anchor: 'nav-profile', placement: 'top',
     title: 'Profile & settings',
-    body: 'Edit your name and photo, change theme, notifications, and time format. Linked devices and recovery phrase live here too — pair another phone or computer under the same identity.' },
-  { anchor: 'nav-about', placement: 'top',
-    title: 'About & help',
-    body: 'How P2P works, app info, donations, and a "Replay welcome tour" button if you want to revisit this.' },
+    body: 'Edit your name and photo, change theme, notifications, and time format. Linked devices and recovery phrase live here too — pair another phone or computer under the same identity. About & help, at the bottom, explains how P2P works and can replay this tour.' },
 ]
 
 // Shared style recipes. Components read the design tokens straight from
@@ -1947,10 +1944,11 @@ export default function App ({ db, notifs, sync }) {
               deleteEventSeries={deleteEventSeries}
               blindPeerKey={blindPeerKey} setBlindPeerKey={setBlindPeerKey}
               qrScanModeRef={qrScanModeRef} onIcsFile={openIcsFile}
+              onOpenAbout={() => goTab('about')}
               onChangeThemeMode={(next) => { setThemeMode(next); updateProfile({ themeMode: next, dark: resolveIsDark(next, systemDark) }) }} />
           )}
           {tab === 'about' && (
-            <AboutTab sync={sync} closeSheetRef={closeAboutSheetRef} onReplayTour={() => { updateProfile({ tourPending: true }); goTab('calendar') }} />
+            <AboutTab sync={sync} closeSheetRef={closeAboutSheetRef} onBack={() => { tabHistoryRef.current.pop(); tabRef.current = 'profile'; setTab('profile') }} onReplayTour={() => { updateProfile({ tourPending: true }); goTab('calendar') }} />
           )}
           </div>
         </div>
@@ -1969,9 +1967,8 @@ export default function App ({ db, notifs, sync }) {
             { key: 'calendar', Icon: CalendarBlank, label: 'Calendar' },
             { key: 'groups',   Icon: Users,         label: 'Groups'   },
             { key: 'profile',  Icon: User,          label: 'Profile'  },
-            { key: 'about',    Icon: Info,          label: 'About'    },
           ].map(t => {
-            const isActive = tab === t.key
+            const isActive = tab === t.key || (t.key === 'profile' && tab === 'about')
             return (
               <button key={t.key} onClick={() => goTab(t.key)}
                 data-tour={'nav-' + t.key}
@@ -7783,7 +7780,7 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
   )
 }
 
-function AboutTab ({ sync, closeSheetRef, onReplayTour }) {
+function AboutTab ({ sync, closeSheetRef, onReplayTour, onBack }) {
   const lsBsCloseRef = useRef(null)
   const [lightningModal, setLightningModal] = useState(false)
   const [lnDetected, setLnDetected] = useState(false)
@@ -7831,6 +7828,12 @@ function AboutTab ({ sync, closeSheetRef, onReplayTour }) {
   return (
     <div style={{ padding:'16px 20px 0', overflowY:'auto', flex:1,
       paddingBottom:'calc(16px + env(safe-area-inset-bottom))', WebkitOverflowScrolling: 'touch' }}>
+      {onBack && (
+        <button onClick={onBack} style={{ ...iconBtn, padding:'4px 0', display:'flex', alignItems:'center', gap:4,
+          fontSize:15, color:colors.primary, marginBottom:4 }}>
+          <CaretLeft size={18} weight="regular" /> Profile
+        </button>
+      )}
       {/* App info */}
       <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:4, marginBottom:16 }}>
         <PearIcon size={44} />
@@ -8000,7 +8003,7 @@ function AboutTab ({ sync, closeSheetRef, onReplayTour }) {
   )
 }
 
-function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile, db, events, setEvents, themeMode, onChangeThemeMode, sync, saveEvent, deleteEventSeries, blindPeerKey, setBlindPeerKey, qrScanModeRef, onIcsFile }) {
+function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile, db, events, setEvents, themeMode, onChangeThemeMode, sync, saveEvent, deleteEventSeries, blindPeerKey, setBlindPeerKey, qrScanModeRef, onIcsFile, onOpenAbout }) {
   const [name,       setName]       = useState(profile?.name ?? '')
   const [editing,    setEditing]    = useState(false)
   const [saving,     setSaving]     = useState(false)
@@ -8008,7 +8011,6 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   const [holidayWorking,    setHolidayWorking]    = useState(false)
   const [holidayQuery,      setHolidayQuery]      = useState('')
   const [holidaysOpen,      setHolidaysOpen]      = useState((profile?.holidayCountries ?? []).length > 0)
-  const [personalOpen,      setPersonalOpen]      = useState(false)
   const [advancedOpen,      setAdvancedOpen]      = useState(false)
   const [appearanceOpen,    setAppearanceOpen]    = useState(false)
   const [timeFormatOpen,    setTimeFormatOpen]    = useState(false)
@@ -8550,21 +8552,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         SETTINGS
       </div>
 
-      {/* Personal */}
-      <div style={{ background: colors.surface.card, borderRadius:12, marginBottom:16, overflow:'hidden' }}>
-        <div onClick={() => { window.__pearSync?.haptic('light'); setPersonalOpen(o => !o) }}
-          style={{ display:'flex', alignItems:'center', justifyContent:'space-between',
-            padding:'14px 16px', cursor:'pointer' }}>
-          <div style={{ fontSize:12, color:colors.text.muted, letterSpacing:'0.06em' }}>
-            PERSONAL
-          </div>
-          <CaretRight size={16} weight="regular" color="var(--color-muted)"
-            style={{ transition: 'transform 0.3s', transform: personalOpen ? 'rotate(90deg)' : 'rotate(0deg)', display: 'inline-block' }} />
-        </div>
-      </div>
-
-      <div style={{ maxHeight: personalOpen ? '3000px' : '0px', overflow:'hidden',
-        transition:'max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1)' }}>
+      <div>
 
       {/* Appearance (TODO #196) */}
       <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
@@ -8885,8 +8873,8 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         <div onClick={() => { window.__pearSync?.haptic('light'); setAdvancedOpen(o => !o) }}
           style={{ display:'flex', alignItems:'center', justifyContent:'space-between',
             padding:'14px 16px', cursor:'pointer' }}>
-          <div style={{ fontSize:12, color:colors.text.muted, letterSpacing:'0.06em' }}>
-            ADVANCED
+          <div style={{ fontSize:15, color:colors.text.primary }}>
+            Advanced settings
           </div>
           <CaretRight size={16} weight="regular" color="var(--color-muted)"
             style={{ transition: 'transform 0.3s', transform: advancedOpen ? 'rotate(90deg)' : 'rotate(0deg)', display: 'inline-block' }} />
@@ -9987,6 +9975,15 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       )}
 
 
+      </div>
+
+      {/* About used to be its own tab (TODO #205). */}
+      <div onClick={() => { window.__pearSync?.haptic('light'); onOpenAbout?.() }}
+        style={{ background: colors.surface.card, borderRadius:12, marginBottom:16, padding:'14px 16px',
+          display:'flex', alignItems:'center', gap:10, cursor:'pointer' }}>
+        <Info size={18} weight="regular" color="var(--color-text)" />
+        <div style={{ flex:1, fontSize:15, color:colors.text.primary }}>About & help</div>
+        <CaretRight size={16} weight="regular" color="var(--color-muted)" />
       </div>
 
       {pairHost && (
