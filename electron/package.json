@@ -114,9 +114,6 @@
       "maintainer": "Timothy Hudgins <peerloomllc@proton.me>",
       "synopsis": "Peer-to-peer calendar",
       "description": "PearCal is a peer-to-peer calendar with no servers and no accounts. Share calendars with friends and family directly between devices.",
-      "mimeTypes": [
-        "x-scheme-handler/pearcal"
-      ],
       "desktop": {
         "Name": "PearCal",
         "StartupWMClass": "pearcal-electron"
