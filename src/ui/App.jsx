@@ -2681,19 +2681,6 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
         </div>
       )}
 
-      {/* Add event button */}
-      <div style={{ display:'flex', justifyContent:'flex-end', padding:'0 16px 8px' }}>
-        <button onClick={() => openCreate(selectedDate)} data-tour="mobile-create" style={{
-          width: 36, height: 36, borderRadius: 10,
-          background: 'var(--color-surface)',
-          border: '1px solid var(--color-border)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          cursor: 'pointer',
-        }}>
-          <Plus size={18} weight="regular" color="var(--color-text)" />
-        </button>
-      </div>
-
       {/* Week time grid (TODO #202): seven day columns with hours down the
           side, like other calendar apps. All-day and multi-day all-day events
           sit in a bar row above the hours. */}
@@ -3428,8 +3415,8 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
           {/* Month picker */}
           <div style={{ position:'relative' }}>
             <button onClick={() => { setShowMonthPicker(v => !v); setShowYearPicker(false) }}
-              style={{ ...iconBtn, fontSize:17, padding:'4px 8px',
-                border:`1px solid ${showMonthPicker ? colors.primary : colors.border}`, borderRadius:8 }}>
+              style={{ ...iconBtn, fontSize:17, padding:'4px 6px',
+                color: showMonthPicker ? colors.primary : colors.text.primary }}>
               {MONTHS[m]} ▾
             </button>
             {showMonthPicker && (
@@ -3446,8 +3433,8 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
           {/* Year picker */}
           <div style={{ position:'relative' }}>
             <button onClick={() => { setShowYearPicker(v => !v); setShowMonthPicker(false) }}
-              style={{ ...iconBtn, fontSize:17, padding:'4px 8px',
-                border:`1px solid ${showYearPicker ? colors.primary : colors.border}`, borderRadius:8 }}>
+              style={{ ...iconBtn, fontSize:17, padding:'4px 6px',
+                color: showYearPicker ? colors.primary : colors.text.primary }}>
               {y} ▾
             </button>
             {showYearPicker && (
@@ -3581,46 +3568,38 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
       {/* Static date header + add button */}
       <div style={{ padding:'8px 16px 8px', borderTop:'1px solid ' + colors.border,
         display:'flex', alignItems:'center', justifyContent:'space-between', flexShrink:0 }}>
-        <span style={{ fontWeight:500, fontSize:15, color: colors.text.primary }}>
+        <span style={{ fontWeight:500, fontSize:15, color: colors.text.primary,
+          minWidth:0, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
           {selectedDate === todayStr ? 'Today · ' : ''}
           {selectedDate && new Date(selectedDate + 'T12:00:00').toLocaleDateString('en-US',
-            { weekday:'long', month:'short', day:'numeric' })}
+            { weekday:'short', month:'short', day:'numeric' })}
           {selectedDate < todayStr &&
             <span style={{ fontSize:11, color:colors.text.muted, fontWeight:400, marginLeft:8 }}>past</span>}
         </span>
-        <div style={{ display:'flex', gap:8 }}>
+        <div style={{ display:'flex', gap:8, flexShrink:0, marginLeft:8 }}>
           {onOpenCalendars && (
           <button onClick={onOpenCalendars} aria-label="Calendars" style={{
-            width: 36, height: 36, borderRadius: 10, position: 'relative',
+            height: 32, padding: '0 10px', borderRadius: 10, position: 'relative',
             background: 'var(--color-surface)',
             border: '1px solid var(--color-border)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            cursor: 'pointer',
+            display: 'flex', alignItems: 'center', gap: 6,
+            cursor: 'pointer', fontFamily: FONT, fontSize: 13, color: 'var(--color-text)',
           }}>
-            <Stack size={18} weight="regular" color="var(--color-text)" />
+            <Stack size={16} weight="regular" color="var(--color-text)" /> Calendars
             {hiddenCalendarCount > 0 && (
               <span style={{ position:'absolute', top:4, right:4, width:7, height:7, borderRadius:4,
                 background: colors.primary }} />
             )}
           </button>
           )}
-          <button onClick={() => { setFullGrid(true) }} style={{
-            width: 36, height: 36, borderRadius: 10,
+          <button onClick={() => { setFullGrid(true) }} aria-label="Grid" style={{
+            height: 32, padding: '0 10px', borderRadius: 10,
             background: 'var(--color-surface)',
             border: '1px solid var(--color-border)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            cursor: 'pointer',
+            display: 'flex', alignItems: 'center', gap: 6,
+            cursor: 'pointer', fontFamily: FONT, fontSize: 13, color: 'var(--color-text)',
           }}>
-            <GridFour size={18} weight="regular" color="var(--color-text)" />
-          </button>
-          <button onClick={() => openCreate(selectedDate)} style={{
-            width: 36, height: 36, borderRadius: 10,
-            background: 'var(--color-surface)',
-            border: '1px solid var(--color-border)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            cursor: 'pointer',
-          }}>
-            <Plus size={18} weight="regular" color="var(--color-text)" />
+            <GridFour size={16} weight="regular" color="var(--color-text)" /> Grid
           </button>
         </div>
       </div>
@@ -3774,6 +3753,15 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
           onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
           slideDir={slideDir} isSliding={isSliding} myRsvps={myRsvps} myProfileId={profile?.id} />
       )}
+
+      {/* One floating + for every view (TODO #203), like other calendar apps. */}
+      <button onClick={() => openCreate(selectedDate)} data-tour="mobile-create" aria-label="New event"
+        style={{ position:'fixed', right:16, bottom:'calc(53px + var(--safe-area-bottom) + 12px)', zIndex:20,
+          width:52, height:52, borderRadius:26, border:'none', cursor:'pointer',
+          background: colors.primary, boxShadow:'0 4px 16px rgba(0,0,0,0.28)',
+          display:'flex', alignItems:'center', justifyContent:'center' }}>
+        <Plus size={24} weight="bold" color={colors.text.onPrimary} />
+      </button>
 
     </div>
   )
