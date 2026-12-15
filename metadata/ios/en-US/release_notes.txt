@@ -1,6 +1,21 @@
-## What's Changed
+New Features
 
-## New Features
+  - Events can now span several days with start and end times, like a trip from Dec 31 at 11 PM to Jan 2 at 2 AM. Pick a start date and time and an end date and time separately.
+  - Multi-day events show as a bar across the days in the month view.
+  - The week view is now a time grid: seven days side by side with hours down the side. Tap an empty slot to add an event at that time.
+  - Tapping an event now shows a clean details card first. Tap Edit to change it.
 
-  - **Pakistan holidays:** Turn on Pakistan in Settings > Holidays to see national holidays along with approximate dates for Islamic holidays, all calculated offline.
-  - **Repair shared calendars in place:** If a shared calendar stops syncing or fails to load, PearCal now shows what went wrong and lets you try syncing again, rebuild your device's copy from other members or have the owner reset a stuck calendar while carrying events and members over automatically.
+Improvements
+
+  - Settings has been redesigned: short grouped lists showing your current choices, with Holidays, Birthdays, Linked devices, Seeders, Import & export and Storage each on their own page.
+  - The Profile tab is now called Settings, and About & help lives inside it. The bottom bar has three tabs.
+  - A simpler calendar header and one floating + button for adding events in every view.
+  - The event form now reads simply: All day, Starts, Ends.
+  - Text and icons are easier to read, and events in the day view are bolder.
+  - Smoother motion: swiping between months, weeks and days slides, views fade in, and deleted events fade away. Turn on your phone's reduce motion setting to switch these off.
+  - The desktop settings window now uses the same order and names as the phone.
+
+Bug Fixes
+
+  - Fixed the Groups page showing up blank in version 1.0.62.
+  - On desktop, clicking a PearCal invite link now opens the join window.
