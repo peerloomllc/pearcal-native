@@ -2616,8 +2616,9 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
 
   useEffect(() => {
     if (!weekScrollRef.current) return
-    const el = weekScrollRef.current.querySelector('[data-weekday="' + selectedDate + '"]')
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const h = weekDays.includes(todayStr) ? Math.max(0, new Date().getHours() - 1) : 7
+    const el = weekScrollRef.current.querySelector('[data-hour="' + h + '"]')
+    if (el) weekScrollRef.current.scrollTop = el.offsetTop
   }, [weekDays])
 
   return (
@@ -2629,8 +2630,8 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
       transition: isSliding ? 'transform 0.22s ease, opacity 0.22s ease' : 'none',
       display:'flex', flexDirection:'column', flex:1, minHeight:0,
     }}>
-      {/* Day chip strip */}
-      <div style={{ display:'flex', gap:4, padding:'0 16px 10px', justifyContent:'space-between' }}>
+      {/* Day chip strip, lined up over the grid's day columns */}
+      <div style={{ display:'flex', gap:0, padding:'0 8px 10px 44px', justifyContent:'space-between' }}>
         {weekDays.map(ds => {
           const d = new Date(ds + 'T12:00:00')
           const isSel = ds === selectedDate
@@ -2693,40 +2694,111 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
         </button>
       </div>
 
-      {/* Day sections */}
-      <div ref={weekScrollRef} style={{ flex:1, overflowY:'auto', padding:'0 16px calc(72px + var(--safe-area-bottom))', minHeight:0 }}>
-        {weekDays.map(ds => {
-          const d = new Date(ds + 'T12:00:00')
-          const isSel = ds === selectedDate
-          let dayEvents = eventsOnDate(ds)
-          if (filterGroupIds.size > 0) dayEvents = dayEvents.filter(e => (e.groups ?? []).some(gid => filterGroupIds.has(gid)))
-          dayEvents.sort((a, b) => {
-            if (a.allDay && !b.allDay) return -1
-            if (!a.allDay && b.allDay) return 1
-            return (a.start || '').localeCompare(b.start || '')
+      {/* Week time grid (TODO #202): seven day columns with hours down the
+          side, like other calendar apps. All-day and multi-day all-day events
+          sit in a bar row above the hours. */}
+      {(() => {
+        const GUTTER = 36
+        const HOUR_H = 44
+        const formatHour = h => use24h ? String(h).padStart(2, '0') : (h === 12 ? '12p' : h > 12 ? (h - 12) + 'p' : h + 'a')
+        const filtered = ds => {
+          let evs = eventsOnDate(ds)
+          if (filterGroupIds.size > 0) evs = evs.filter(e => (e.groups ?? []).some(gid => filterGroupIds.has(gid)))
+          return evs
+        }
+        // All-day bars: one per event, spanning its columns, packed into lanes.
+        const allDay = new Map()
+        weekDays.forEach(ds => { for (const e of filtered(ds)) if (e.allDay) allDay.set(e.id, e) })
+        const laneEnds = []
+        const bars = [...allDay.values()]
+          .sort((a, b) => a.date.localeCompare(b.date) || (b.endDate || b.date).localeCompare(a.endDate || a.date))
+          .map(e => {
+            const end = e.endDate && e.endDate > e.date ? e.endDate : e.date
+            const c0 = Math.max(0, weekDays.indexOf(e.date) === -1 ? 0 : weekDays.indexOf(e.date))
+            const c1 = weekDays.indexOf(end) === -1 ? 6 : weekDays.indexOf(end)
+            let lane = laneEnds.findIndex(x => x < c0)
+            if (lane === -1) { lane = laneEnds.length; laneEnds.push(c1) } else laneEnds[lane] = c1
+            return { e, c0, c1, lane, cutL: e.date < weekDays[0], cutR: end > weekDays[6] }
           })
-          return (
-            <div key={ds} data-weekday={ds} style={{ marginBottom:16 }}>
-              <div style={{ fontSize:12, fontWeight: isSel ? 500 : 400, color: ds === todayStr ? colors.primary : colors.text.muted,
-                letterSpacing:'0.05em', marginBottom:8, paddingBottom:4,
-                borderBottom:'1px solid ' + colors.border }}>
-                {ds === todayStr ? 'TODAY' : d.toLocaleDateString('en-US',
-                  { weekday:'long', month:'short', day:'numeric' }).toUpperCase()}
+        const colW = `(100% - ${GUTTER}px) / 7`
+        const now = new Date()
+        const nowMin = now.getHours() * 60 + now.getMinutes()
+        return (<>
+            {bars.length > 0 && (
+              <div style={{ position:'relative', flexShrink:0, height: laneEnds.length * 22 + 4, margin:`0 8px 0 ${8 + GUTTER}px`,
+                borderBottom:`1px solid ${colors.border}` }}>
+                {bars.map(({ e, c0, c1, lane, cutL, cutR }) => {
+                  const cs = derivedEventColors(e, groups)
+                  return (
+                    <div key={e.id} onClick={() => { window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...e } }) }}
+                      style={{ position:'absolute', top: lane * 22 + 2, height:20,
+                        left: `calc(${c0} * (100% / 7) + 1px)`, width: `calc(${c1 - c0 + 1} * (100% / 7) - 2px)`,
+                        borderRadius: `${cutL ? 0 : 6}px ${cutR ? 0 : 6}px ${cutR ? 0 : 6}px ${cutL ? 0 : 6}px`,
+                        background: (dotBackground(cs) ?? e.color), color:'#fff', fontSize:11, fontWeight:500,
+                        padding:'2px 6px', overflow:'hidden', whiteSpace:'nowrap', textOverflow:'ellipsis', cursor:'pointer' }}>
+                      {e.title}
+                    </div>
+                  )
+                })}
               </div>
-              {dayEvents.length === 0 ? (
-                <div style={{ fontSize:13, color:colors.text.muted, padding:'8px 0', fontStyle:'italic' }}>
-                  No events
-                </div>
-              ) : dayEvents.map((ev, i) => (
-                <div key={ev.id} style={{ animation: `pearFadeUp 150ms var(--easing) ${i * 30}ms both` }}>
-                  <EventCard ev={ev} isPast={ds < todayStr} myRsvpStatus={myRsvps[ev.id]} myProfileId={myProfileId}
-                    use24h={use24h} groups={groups} onClick={() => setModal({ mode:'edit', event:{ ...ev } })} />
+            )}
+          <div ref={weekScrollRef} style={{ flex:1, overflowY:'auto', minHeight:0, padding:'0 8px calc(72px + var(--safe-area-bottom))' }}>
+            <div style={{ position:'relative', height: 24 * HOUR_H }}>
+              {Array.from({ length: 24 }, (_, h) => (
+                <div key={h} data-hour={h} style={{ position:'absolute', top: h * HOUR_H, left:0, right:0, height:HOUR_H,
+                  borderTop:`1px solid ${colors.border}` }}>
+                  <span style={{ position:'absolute', left:0, top:2, width:GUTTER - 4, textAlign:'right',
+                    fontSize:10, color:colors.text.muted }}>{h === 0 ? '' : formatHour(h)}</span>
                 </div>
               ))}
+              {weekDays.map((ds, col) => {
+                const timed = filtered(ds).filter(e => !e.allDay && e.start)
+                  .map(e => ({ e, sl: timedSliceOn(e, ds) })).filter(x => x.sl)
+                  .sort((a, b) => a.sl.startMin - b.sl.startMin)
+                const cols = []
+                const placed = timed.map(({ e, sl }) => {
+                  const top = sl.startMin / 60 * HOUR_H
+                  const height = Math.max((sl.endMin - sl.startMin) / 60 * HOUR_H, 18)
+                  let c = 0
+                  while (cols[c] && cols[c] > top) c++
+                  cols[c] = top + height
+                  return { e, top, height, c }
+                })
+                const n = Math.max(1, cols.length)
+                return (
+                  <div key={ds} style={{ position:'absolute', top:0, bottom:0,
+                    left: `calc(${GUTTER}px + ${col} * ${colW})`, width: `calc(${colW})`,
+                    borderLeft:`1px solid ${colors.divider}`,
+                    background: ds === todayStr ? colors.accentFaint : 'transparent' }}
+                    onClick={ev => {
+                      const r = ev.currentTarget.getBoundingClientRect()
+                      const h = Math.min(23, Math.max(0, Math.floor((ev.clientY - r.top) / HOUR_H)))
+                      openCreate(ds, String(h).padStart(2, '0') + ':00')
+                    }}>
+                    {placed.map(({ e, top, height, c }) => {
+                      const cs = derivedEventColors(e, groups)
+                      return (
+                        <div key={e.id} onClick={ev => { ev.stopPropagation(); window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...e } }) }}
+                          style={{ position:'absolute', top, height, left: `calc(${c} * 100% / ${n} + 1px)`, width: `calc(100% / ${n} - 2px)`,
+                            borderRadius:4, overflow:'hidden', cursor:'pointer',
+                            background: (cs[0] ?? e.color) + '55', ...leftStripeStyle(cs, 2),
+                            padding:'1px 2px 1px 4px', fontSize:10, fontWeight:500, lineHeight:1.2,
+                            color:colors.text.primary, wordBreak:'break-word' }}>
+                          {e.title}
+                        </div>
+                      )
+                    })}
+                    {ds === todayStr && (
+                      <div style={{ position:'absolute', left:0, right:0, top: nowMin / 60 * HOUR_H, height:2,
+                        background:colors.error, pointerEvents:'none' }} />
+                    )}
+                  </div>
+                )
+              })}
             </div>
-          )
-        })}
-      </div>
+          </div>
+        </>)
+      })()}
     </div>
     </div>
   )
