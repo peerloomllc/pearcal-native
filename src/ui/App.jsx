@@ -1925,6 +1925,14 @@ export default function App ({ db, notifs, sync }) {
               pendingApprovalGroups={pendingApprovalGroups}
               onNewGroup={() => setNewGroupOpen(true)}
               onSettings={g => setSettingsGroup({ ...g })}
+              onResetBroken={g => setConfirmSheet({
+                title: 'Reset Calendar?',
+                message: `Events and members from "${g.name}" will move to a fresh calendar copy automatically. Members on older builds can join with a fresh invite link.`,
+                icon: <Warning size={36} weight="regular" color="var(--color-destructive)" />,
+                confirmLabel: 'Reset calendar',
+                dangerous: true,
+                onConfirm: () => resetBrokenGroup(g.id),
+              })}
               onQrGroup={g => setQrGroup(g)}
               closeInviteSheetRef={closeInviteSheetRef}
               onJoined={g => {
@@ -5973,7 +5981,7 @@ function NicknameBeforeJoinSheet ({ groupName, defaultName, onConfirm, onClose, 
   )
 }
 
-function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApprovalGroups, onNewGroup, onSettings, onQrGroup, onJoined, joinOpen, setJoinOpen, closeInviteSheetRef }) {
+function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApprovalGroups, onNewGroup, onSettings, onResetBroken, onQrGroup, onJoined, joinOpen, setJoinOpen, closeInviteSheetRef }) {
   const [copiedId,         setCopiedId]         = useState(null)
   // Set when the worklet refuses to mint a link because this device holds no
   // block key for an encrypted group (#164). Better a visible refusal than a
@@ -6073,9 +6081,9 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
                   icon={<Hourglass size={18} weight="regular" color="#F5C474" />} />
                 <KeylessNotice group={g} theme={theme}
                   icon={<Lock size={18} weight="regular" color="#E5484D" />} />
-                <QuorumStalledNotice group={g} isOwner={g.ownerId === me?.id} theme={theme}
+                <QuorumStalledNotice group={g} isOwner={g.ownerId === profile?.id} theme={theme}
                   icon={<Warning size={18} weight="regular" color="#E5484D" />}
-                  onReset={() => onRequestConfirm({ type: 'resetBrokenGroup', g })} />
+                  onReset={() => onResetBroken(g)} />
                 <SyncHealthNotice group={g} theme={theme}
                   icon={<Warning size={18} weight="regular" color="#F5A623" />}
                   onRetrySync={() => retryGroupSync(g)}
