@@ -2941,9 +2941,9 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
               style={{ padding:'4px 10px 4px 14px', borderRadius:8, marginBottom:4,
                 cursor: (isShadow && !shadowEditable) ? 'default' : 'pointer',
                 opacity: isShadow ? 0.6 : 1, fontStyle: isShadow ? 'italic' : 'normal',
-                backgroundColor: (cs[0] ?? ev.color) + '22',
+                backgroundColor: (cs[0] ?? ev.color) + '55',
                 ...leftStripeStyle(cs, 3) }}>
-              <span style={{ fontSize:13, color: colors.text.primary }}>{ev.title}
+              <span style={{ fontSize:13, fontWeight:500, color: colors.text.primary }}>{ev.title}
                 {isShadow && creatorName ? <span style={{ color:colors.text.muted }}> — {creatorName}</span> : null}
               </span>
             </div>
@@ -2985,11 +2985,11 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
                   left: colLeft, width: `calc(${colWidth} - 4px)`,
                   borderRadius:8, cursor: (isShadow && !shadowEditable) ? 'default' : 'pointer', overflow:'hidden',
                   opacity: isShadow ? 0.6 : 1, fontStyle: isShadow ? 'italic' : 'normal',
-                  backgroundColor: (cs[0] ?? ev.color) + '22',
+                  backgroundColor: (cs[0] ?? ev.color) + '55',
                   ...leftStripeStyle(cs, 3),
                   zIndex:10, display:'flex', gap:0 }}>
                 <div style={{ flex:1, minWidth:0, padding:'4px 8px 4px 12px' }}>
-                  <div style={{ fontSize:12, fontWeight:500, color: colors.text.primary, lineHeight:'1.3' }}>{ev.title}
+                  <div style={{ fontSize:12, fontWeight:600, color: colors.text.primary, lineHeight:'1.3' }}>{ev.title}
                     {isShadow && creatorName ? <span style={{ color:colors.text.muted, fontWeight:400 }}> — {creatorName}</span> : null}
                   </div>
                   <div style={{ fontSize:11, color:colors.text.muted }}>
