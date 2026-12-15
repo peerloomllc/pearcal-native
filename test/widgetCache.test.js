@@ -307,3 +307,29 @@ test('the tomorrow preview comes from the cached day, not a separate read', asyn
   assert.equal(cache.events.length, 0)
   assert.equal(cache.tomorrowFirst.id, 'tmw')
 })
+
+// --- timed events that end on a later day (TODO #198) --------------------------
+
+test('#198: a timed span is not pruned on its start day by its end time', async () => {
+  const ev = [{ id: 'nye', title: 'NYE', start: '23:00', end: '02:00', endDate: '2026-07-16' }]
+  assert.deepEqual(await idsAt(13, 30, ev), ['nye'])
+})
+
+test('#198: a timed span is an all-day row on a middle day', async () => {
+  const ev = [{ id: 'nye', date: YESTERDAY, title: 'NYE', start: '23:00', end: '02:00', endDate: '2026-07-15' }]
+  const { events } = await cacheAt(13, 30, ev)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].allDay, true)
+})
+
+test('#198: a timed span is carried on its last day until it ends, listed once', async () => {
+  const ev = [
+    { id: 'long', date: '2026-07-12', title: 'Long', start: '23:00', end: '02:00', endDate: TODAY },
+    { id: 'shift', date: YESTERDAY, title: 'Shift', start: '23:00', end: '07:00', endDate: TODAY },
+  ]
+  const early = await cacheAt(1, 0, ev)
+  assert.deepEqual(early.events.map(e => e.id).sort(), ['long', 'shift'])
+  assert.ok(early.events.every(e => e.carried))
+  assert.deepEqual(await idsAt(3, 0, ev), ['shift'])
+  assert.deepEqual(await idsAt(8, 0, ev), [])
+})

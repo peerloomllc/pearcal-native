@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { REMINDER_OPTIONS } from '../lib/reminderOptions.js'
+import { timedEndDate, endsBeforeStart, moveStartKeepLength } from '../../ui-shared/lib/timedSpan.js'
 import { canEditEvent, isHolidayEvent as isHoliday } from '../lib/eventPermissions.js'
 
 function makeEventId () {
@@ -67,14 +68,34 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
   // End changes (and the implicit duration is whatever they set).
   // Standard Apple Calendar / Outlook behavior.
   function handleStartChange (newStart) {
-    const oldDuration = (toMin(end) - toMin(start) + 1440) % 1440
+    if (isRecurring) {
+      const oldDuration = (toMin(end) - toMin(start) + 1440) % 1440
+      setStart(newStart)
+      setEnd(fromMin(toMin(newStart) + oldDuration))
+      return
+    }
+    // The end may be on a later day (TODO #198), so move its date too.
+    const next = moveStartKeepLength({ date, start, end, endDate: timedEndDate({ date, start, end, endDate }) }, date, newStart)
     setStart(newStart)
-    setEnd(fromMin(toMin(newStart) + oldDuration))
+    setEnd(next.end)
+    setEndDate(next.endDate)
   }
-  // All-day events may span multiple days. We store the inclusive end day in
-  // `endDate`; '' means single-day. Only surfaced for all-day, non-recurring
-  // events (matches the mobile UI).
-  const [endDate,  setEndDate]  = useState(initial?.endDate ?? '')
+  function handleDateChange (nextDate) {
+    if (!allDay && !isRecurring && nextDate && start) {
+      setEndDate(moveStartKeepLength({ date, start, end, endDate }, nextDate, start).endDate)
+    }
+    setDate(nextDate)
+  }
+  // Events may span multiple days. We store the inclusive end day in
+  // `endDate`; '' means single-day. Only surfaced for non-recurring events
+  // (matches the mobile UI). Timed events gained it in TODO #198; an old
+  // overnight record (end before start, no endDate) opens with its real end day.
+  const [endDate,  setEndDate]  = useState(() => {
+    const e = initial ?? {}
+    if (!e.endDate && !e.allDay && (e.recurrence ?? 'none') === 'none' && !e.recurrenceId && e.start && e.end && e.end < e.start) return timedEndDate(e)
+    return e.endDate ?? ''
+  })
+  const [timeErr,  setTimeErr]  = useState('')
   const [groupIds, setGroupIds] = useState(initial?.groups ?? [])
   const [notes,    setNotes]    = useState(initial?.desc ?? '')
   const [location, setLocation] = useState(initial?.location ?? '')
@@ -177,7 +198,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
   const [scopePrompt,  setScopePrompt]  = useState(null)  // pending {ev, opts} for a series edit
 
   const isRecurring = recurrence !== 'none'
-  const showEndDate = allDay && !isRecurring
+  const showEndDate = !isRecurring
 
   function defaultRecEnd () {
     if (!date) return ''
@@ -231,6 +252,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
     if (isReadOnly) { onClose(); return }
     const t = title.trim()
     if (!t || !date) return
+    if (!allDay && !isRecurring && endsBeforeStart({ date, start, endDate, end })) { setTimeErr('The end must be after the start.'); return }
     const ev = {
       id: initial?.id ?? makeEventId(),
       title: t,
@@ -256,8 +278,8 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
       recurrenceInterval: recurrence === 'none' ? 1 : recInterval,
       repeatForever:     recurrence === 'none' ? false : repeatForever,
       editPermission:    groupIds.length ? editPermission : 'creator',
-      // Persist the chosen end day only for multi-day all-day events; a timed
-      // event or a single-day all-day event clears it back to ''.
+      // Persist the chosen end day only for multi-day events; a single-day or
+      // repeating event clears it back to ''.
       endDate:           (showEndDate && endDate && endDate !== date) ? endDate : '',
       // Only the creator of a group event controls RSVP; otherwise preserve.
       rsvpEnabled:       (isEventCreator && groupIds.length) ? rsvpEnabled : (initial?.rsvpEnabled ?? false),
@@ -390,7 +412,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
         <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
           <div style={{ flex: 1 }}>
             <div style={label}>Date</div>
-            <input type="date" value={date} onChange={e => setDate(e.target.value)} style={inputBase} />
+            <input type="date" value={date} onChange={e => handleDateChange(e.target.value)} style={inputBase} />
           </div>
           <label style={{
             display: 'flex', alignItems: 'flex-end', gap: 6, paddingBottom: 8,
@@ -418,8 +440,9 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
           <div style={{ marginBottom: 12 }}>
             <div style={label}>End date</div>
             <input type="date" value={endDate || date} min={date}
-                   onChange={e => setEndDate(e.target.value === date ? '' : e.target.value)}
+                   onChange={e => { setTimeErr(''); setEndDate(e.target.value === date ? '' : e.target.value) }}
                    style={inputBase} />
+            {timeErr && <div style={{ fontSize: 12, color: '#D45F7A', marginTop: 4 }}>{timeErr}</div>}
           </div>
         )}
 

@@ -4,6 +4,7 @@
 import { useMemo, useRef } from 'react'
 import { derivedEventColors, leftStripeStyle, formatTime, expandRecurring } from '../../ui-shared/index.js'
 import { buildRowItems, packLanes } from '../lib/multiDayLanes.js'
+import { isTimedMultiDay, timedSliceOn } from '../../ui-shared/lib/timedSpan.js'
 import { useDragCreate, fromMinHHMM } from '../hooks/useDragCreate.js'
 import { useDragEvent } from '../hooks/useDragEvent.js'
 import { DragPreview } from './DragPreview.jsx'
@@ -188,8 +189,8 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
                   borderTop: `1px solid ${tokens.border}`,
                 }} />
               ))}
-              {eventsForDate(events, d).filter(e => !e.allDay && e.start).map(ev => (
-                <PositionedEvent key={ev.id} ev={ev} tokens={tokens} groupsById={groupsById} myRsvps={myRsvps}
+              {eventsForDate(events, d).filter(e => !e.allDay && e.start && (!isTimedMultiDay(e) || timedSliceOn(e, d))).map(ev => (
+                <PositionedEvent key={ev.id} ev={ev} day={d} tokens={tokens} groupsById={groupsById} myRsvps={myRsvps}
                                  use24h={use24h} interactions={interactions}
                                  dragState={dragEv.dragState} onDragStart={dragEv.start} />
               ))}
@@ -277,9 +278,14 @@ function AllDayRow ({ tokens, days, today, events, groupsById, myRsvps, interact
   )
 }
 
-function PositionedEvent ({ ev, tokens, groupsById, myRsvps, use24h, interactions, dragState, onDragStart }) {
-  const startMin = parseTimeToMinutes(ev.start)
-  const endMin   = ev.end ? parseTimeToMinutes(ev.end) : startMin + 30
+function PositionedEvent ({ ev, day, tokens, groupsById, myRsvps, use24h, interactions, dragState, onDragStart }) {
+  // A timed event that ends on a later day (TODO #198) is drawn as the piece
+  // that falls on `day`. It opens on click but does not drag: moving or
+  // resizing works within one day only.
+  const spans = isTimedMultiDay(ev)
+  const slice = spans ? timedSliceOn(ev, day) : null
+  const startMin = slice ? slice.startMin : parseTimeToMinutes(ev.start)
+  const endMin   = slice ? slice.endMin : (ev.end ? parseTimeToMinutes(ev.end) : startMin + 30)
   const isDragged = dragState && dragState.ev.id === ev.id
   let vStart = startMin, vEnd = endMin
   if (isDragged) {
@@ -294,10 +300,18 @@ function PositionedEvent ({ ev, tokens, groupsById, myRsvps, use24h, interaction
   const height = Math.max(20, ((vEnd - vStart) / 60) * HOUR_HEIGHT)
   const colors = derivedEventColors(ev, eventGroups(ev, groupsById))
   const declined = myRsvps[ev.id] === 'declined'
-  function onMouseDown (e) { onDragStart?.(e, ev, HOUR_HEIGHT) }
+  function onMouseDown (e) {
+    if (spans) { e.stopPropagation(); return }
+    onDragStart?.(e, ev, HOUR_HEIGHT)
+  }
+  function onClick (e) {
+    if (!spans) return
+    e.stopPropagation()
+    interactions.onEventClick?.(ev, e.clientX, e.clientY)
+  }
   function onContextMenu (e) { e.stopPropagation(); e.preventDefault(); interactions.onEventContextMenu?.(ev, e.clientX, e.clientY) }
   return (
-    <div data-event-id={ev.id} onMouseDown={onMouseDown} onContextMenu={onContextMenu} style={{
+    <div data-event-id={ev.id} onMouseDown={onMouseDown} onClick={onClick} onContextMenu={onContextMenu} style={{
       position: 'absolute', top, left: 4, right: 4, height,
       background: tokens.surface, border: `1px solid ${tokens.border}`,
       borderRadius: 4, padding: '2px 6px 2px 8px',
@@ -315,7 +329,7 @@ function PositionedEvent ({ ev, tokens, groupsById, myRsvps, use24h, interaction
       </div>
       {height >= 30 && (
         <div style={{ color: tokens.muted, fontSize: 10, fontVariantNumeric: 'tabular-nums', pointerEvents: 'none' }}>
-          {formatTime(ev.start, use24h)}
+          {slice && !slice.first ? (slice.last ? 'until ' + formatTime(ev.end, use24h) : '') : formatTime(ev.start, use24h)}
         </div>
       )}
       <div style={{

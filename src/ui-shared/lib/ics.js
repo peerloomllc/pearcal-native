@@ -4,6 +4,7 @@
 
 import { expandRecurring, stepRecurrenceDate, fmtDate, parseDate } from './recurring.js'
 import { withBirthdayTitle, birthdayTitle } from './birthdays.js'
+import { timedEndDate } from './timedSpan.js'
 
 function _icsUnescape (s) {
   return s.replace(/\\n/g, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\')
@@ -117,7 +118,9 @@ export function parseIcs (text, today = new Date()) {
     if (raw.trim() === 'END:VEVENT') {
       inEvent = false
       if (cur && cur.title && cur.date) {
-        const { rrule, ...ev } = cur
+        const { rrule, _endDay, ...ev } = cur
+        // A one-off timed event that ends on a later day (TODO #198).
+        if (!rrule && !ev.allDay && _endDay && _endDay > ev.date) ev.endDate = _endDay
         const rec = rrule ? rruleToRecurrence(rrule, ev.date, today) : null
         if (rec && ev.endDate && rec.date !== ev.date) {
           // A forever series moved its start up to this year; keep the span.
@@ -171,7 +174,9 @@ export function parseIcs (text, today = new Date()) {
         const incl = d.toISOString().slice(0, 10)
         if (incl !== cur.date) cur.endDate = incl
       } else {
-        cur.end = _icsParseDateTime(value).time
+        const p = _icsParseDateTime(value)
+        cur.end = p.time
+        cur._endDay = p.date
       }
     }
   }
@@ -335,7 +340,7 @@ export function generateIcs (events) {
       lines.push('DTEND;VALUE=DATE:' + d.toISOString().slice(0,10).replace(/-/g,''))
     } else {
       lines.push('DTSTART:' + _icsDateTime(ev.date, ev.start || '00:00'))
-      if (ev.end) lines.push('DTEND:' + _icsDateTime(ev.date, ev.end))
+      if (ev.end) lines.push('DTEND:' + _icsDateTime(timedEndDate(ev), ev.end))
     }
     if (ev.rrule) lines.push('RRULE:' + ev.rrule)
     lines.push('SUMMARY:' + _icsEscape(ev.title))

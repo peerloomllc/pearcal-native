@@ -156,7 +156,7 @@ export function ImportIcsModal ({ tokens, events, filename, calName, groups = []
                 {r.ev.date}
                 {r.ev.allDay
                   ? (r.ev.endDate ? ` - ${r.ev.endDate} · All day` : ' · All day')
-                  : (r.ev.start ? ` · ${r.ev.start}${r.ev.end ? '-' + r.ev.end : ''}` : '')}
+                  : (r.ev.start ? ` · ${r.ev.start}${r.ev.end ? '-' + r.ev.end : ''}${r.ev.endDate ? ` (ends ${r.ev.endDate})` : ''}` : '')}
               </div>
             </div>
           ))}

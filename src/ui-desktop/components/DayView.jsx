@@ -8,6 +8,7 @@
 
 import { useMemo, useRef } from 'react'
 import { derivedEventColors, leftStripeStyle, formatTime, expandRecurring } from '../../ui-shared/index.js'
+import { isTimedMultiDay, timedSliceOn, timedEndDate } from '../../ui-shared/lib/timedSpan.js'
 import { useDragCreate, fromMinHHMM } from '../hooks/useDragCreate.js'
 import { useDragEvent } from '../hooks/useDragEvent.js'
 import { DragPreview } from './DragPreview.jsx'
@@ -51,6 +52,12 @@ function formatHour (h, use24h) {
   return (h > 12 ? h - 12 : h) + (h >= 12 ? 'pm' : 'am')
 }
 
+// "Dec 31 11:00pm–Jan 2 2:00am" for a timed event that ends on a later day.
+function timedRangeLabel (ev, use24h) {
+  const day = d => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return day(ev.date) + ' ' + formatTime(ev.start, use24h) + '–' + day(timedEndDate(ev)) + ' ' + formatTime(ev.end, use24h)
+}
+
 function eventGroups (ev, groupsById) {
   return (ev.groups ?? []).map(id => groupsById.get(id)).filter(Boolean)
 }
@@ -58,7 +65,7 @@ function eventGroups (ev, groupsById) {
 export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, use24h, pendingCreateRange = null, interactions = {} }) {
   const dayEvents    = useMemo(() => eventsForDate(events, selectedDate), [events, selectedDate])
   const allDayEvents = dayEvents.filter(e => e.allDay)
-  const timedEvents  = dayEvents.filter(e => !e.allDay && e.start)
+  const timedEvents  = dayEvents.filter(e => !e.allDay && e.start && (!isTimedMultiDay(e) || timedSliceOn(e, selectedDate)))
   const timelineRef  = useRef(null)
 
   // Drag-to-create. Click (no movement) → top-of-hour, no end (modal
@@ -147,7 +154,7 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
               pointer-events: none. */}
           <div style={{ position: 'absolute', top: 0, left: HOUR_PAD_LEFT, right: 24, bottom: 0, pointerEvents: 'none' }}>
             {timedEvents.map(ev => (
-              <PositionedEvent key={ev.id} ev={ev} tokens={tokens} groupsById={groupsById} myRsvps={myRsvps}
+              <PositionedEvent key={ev.id} ev={ev} day={selectedDate} tokens={tokens} groupsById={groupsById} myRsvps={myRsvps}
                                use24h={use24h} interactions={interactions}
                                dragState={dragEv.dragState} onDragStart={dragEv.start} />
             ))}
@@ -166,9 +173,14 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
   )
 }
 
-function PositionedEvent ({ ev, tokens, groupsById, myRsvps, use24h, interactions, dragState, onDragStart }) {
-  const startMin = parseTimeToMinutes(ev.start)
-  const endMin   = ev.end ? parseTimeToMinutes(ev.end) : startMin + 30
+function PositionedEvent ({ ev, day, tokens, groupsById, myRsvps, use24h, interactions, dragState, onDragStart }) {
+  // A timed event that ends on a later day (TODO #198) is drawn as the piece
+  // that falls on `day`. It opens on click but does not drag: moving or
+  // resizing works within one day only.
+  const spans = isTimedMultiDay(ev)
+  const slice = spans ? timedSliceOn(ev, day) : null
+  const startMin = slice ? slice.startMin : parseTimeToMinutes(ev.start)
+  const endMin   = slice ? slice.endMin : (ev.end ? parseTimeToMinutes(ev.end) : startMin + 30)
   // Visual position derives from in-flight drag if this is the dragging
   // event; otherwise use the persisted start/end. Saves don't fire until
   // mouseup, so the underlying record stays unchanged during drag.
@@ -188,7 +200,13 @@ function PositionedEvent ({ ev, tokens, groupsById, myRsvps, use24h, interaction
   const declined = myRsvps[ev.id] === 'declined'
 
   function onMouseDown (e) {
+    if (spans) { e.stopPropagation(); return }
     onDragStart?.(e, ev, HOUR_HEIGHT)
+  }
+  function onClick (e) {
+    if (!spans) return
+    e.stopPropagation()
+    interactions.onEventClick?.(ev, e.clientX, e.clientY)
   }
   function onContextMenu (e) {
     e.stopPropagation()
@@ -197,7 +215,7 @@ function PositionedEvent ({ ev, tokens, groupsById, myRsvps, use24h, interaction
   }
 
   return (
-    <div data-event-id={ev.id} onMouseDown={onMouseDown} onContextMenu={onContextMenu}
+    <div data-event-id={ev.id} onMouseDown={onMouseDown} onClick={onClick} onContextMenu={onContextMenu}
       style={{
         position: 'absolute', top, left: 8, right: 8, height,
         background: tokens.surface,
@@ -221,7 +239,7 @@ function PositionedEvent ({ ev, tokens, groupsById, myRsvps, use24h, interaction
         {ev.title}
       </div>
       <div style={{ color: tokens.muted, fontSize: 11, fontVariantNumeric: 'tabular-nums', pointerEvents: 'none' }}>
-        {formatTime(ev.start, use24h)}{ev.end ? '–' + formatTime(ev.end, use24h) : ''}
+        {spans ? timedRangeLabel(ev, use24h) : <>{formatTime(ev.start, use24h)}{ev.end ? '–' + formatTime(ev.end, use24h) : ''}</>}
       </div>
       {/* Bottom 8px is the resize handle; mousedown there starts a resize
           drag, mousedown elsewhere on the card starts a move drag. */}

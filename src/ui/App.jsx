@@ -26,6 +26,7 @@ import { calendarListLine, calendarsLine, personalLine } from '../ui-shared/lib/
 import { linksInText, pearLinkLabel, parsePearLink, eventLink, findLinkedEvent, openPearLink, MISSING_EVENT_MESSAGE } from '../ui-shared/lib/pearLinks.js'
 import { eventAddedByName } from '../ui-shared/lib/addedBy.js'
 import { defaultGroupsFor } from '../ui-shared/lib/defaultGroup.js'
+import { timedEndDate, isTimedMultiDay, timedSliceOn, endsBeforeStart, moveStartKeepLength } from '../ui-shared/lib/timedSpan.js'
 import { defaultStartupView, STARTUP_VIEWS } from '../ui-shared/lib/defaultView.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
 import { FONT, colors, injectGlobalStyles, setTheme as applyTheme } from './theme.js'
@@ -220,6 +221,14 @@ function shiftDateStr (dateStr, days) {
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`
 }
 
+// "9:00 AM – 10:00 AM", or with dates when a timed event ends on a later day
+// (TODO #198): "Dec 31, 11:00 PM – Jan 2, 2:00 AM".
+function timedRangeLabel (ev, use24h) {
+  if (!isTimedMultiDay(ev)) return `${formatTime(ev.start, use24h)} – ${formatTime(ev.end, use24h)}`
+  const day = d => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month:'short', day:'numeric' })
+  return `${day(ev.date)}, ${formatTime(ev.start, use24h)} – ${day(timedEndDate(ev))}, ${formatTime(ev.end, use24h)}`
+}
+
 function extractURLs (text) {
   if (!text) return []
   const re = /https?:\/\/[^\s<>"']+/gi
@@ -306,7 +315,7 @@ function isShadowHidden (e, allEvents, myId) {
   // still renders as the sole proxy.
   if (e.creatorId && e.creatorId === myId && allEvents.some(x =>
         !x.isShadow && x.title === e.title && x.date === e.date &&
-        x.start === e.start && x.end === e.end)) return true
+        x.start === e.start && x.end === e.end && (x.endDate ?? '') === (e.endDate ?? ''))) return true
   return false
 }
 
@@ -547,7 +556,9 @@ export default function App ({ db, notifs, sync }) {
       const sub = web.subscriptions.find(s => s.id === ev.subscriptionId)
       const when = ev.allDay
         ? (ev.endDate && ev.endDate !== ev.date ? ev.date + ' to ' + ev.endDate : ev.date)
-        : ev.date + ', ' + formatTime(ev.start, profile?.use24h) + (ev.end ? ' - ' + formatTime(ev.end, profile?.use24h) : '')
+        : (isTimedMultiDay(ev)
+          ? timedRangeLabel(ev, profile?.use24h)
+          : ev.date + ', ' + formatTime(ev.start, profile?.use24h) + (ev.end ? ' - ' + formatTime(ev.end, profile?.use24h) : ''))
       setInfoSheet({
         title: ev.title,
         message: [when, ev.location, ev.desc, 'From the web calendar "' + (sub?.name ?? 'Web calendar') + '". It can only be changed on that website.']
@@ -2761,9 +2772,11 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
   const positioned = useMemo(() => {
     const sorted = [...timedEvents].sort((a, b) => (a.start || '').localeCompare(b.start || ''))
     const cols = []
-    return sorted.map(ev => {
-      const top = timeToY(ev.start)
-      const bot = timeToY(ev.end || ev.start)
+    // A timed event that ends on a later day (TODO #198) is drawn as just the
+    // piece that falls on this day.
+    return sorted.map(ev => ({ ev, slice: timedSliceOn(ev, selectedDate) })).filter(x => x.slice).map(({ ev, slice }) => {
+      const top = slice.startMin / 60 * HOUR_H
+      const bot = slice.endMin / 60 * HOUR_H
       const height = Math.max(bot - top, 30)
       let col = 0
       while (cols[col] && cols[col] > top) col++
@@ -2921,7 +2934,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
                     {isShadow && creatorName ? <span style={{ color:colors.text.muted, fontWeight:300 }}> — {creatorName}</span> : null}
                   </div>
                   <div style={{ fontSize:11, color:colors.text.muted }}>
-                    {formatTime(ev.start, use24h)}{ev.end ? ` – ${formatTime(ev.end, use24h)}` : ''}
+                    {isTimedMultiDay(ev) ? timedRangeLabel(ev, use24h) : <>{formatTime(ev.start, use24h)}{ev.end ? ` – ${formatTime(ev.end, use24h)}` : ''}</>}
                   </div>
                   {ev.meetingLink && (
                     <div onClick={e2 => { e2.stopPropagation(); window.__pearSync?.openURL(ev.meetingLink.trim()) }}
@@ -4477,7 +4490,7 @@ function EventCard ({ ev, onClick, compact, isPast, use24h, myRsvpStatus, myProf
             ? (ev.endDate && ev.endDate !== ev.date
                 ? `${new Date(ev.date + 'T12:00:00').toLocaleDateString('en-US', { month:'short', day:'numeric' })} – ${new Date(ev.endDate + 'T12:00:00').toLocaleDateString('en-US', { month:'short', day:'numeric' })}`
                 : 'All day')
-            : `${formatTime(ev.start, use24h)} – ${formatTime(ev.end, use24h)}`}
+            : timedRangeLabel(ev, use24h)}
           {dayIndex && dayTotal ? ` · day ${dayIndex} of ${dayTotal}` : ''}
           {compact && ` · ${new Date(ev.date + 'T12:00:00').toLocaleDateString('en-US',
             { month:'short', day:'numeric' })}`}
@@ -4691,7 +4704,16 @@ function RemindersEditor ({ reminders, setReminders }) {
 }
 
 function EventModal ({ modal, setModal, groups, calendars = [], profile, events = [], onSave, onForward, onPrivateNoteChange, onDelete, onDeleteSeries, REMINDER_OPTIONS, db, onRequestConfirm, closeRef, notifs, setMyRsvps }) {
-  const [ev, setEv] = useState(modal.event)
+  // An old overnight record (end before start, no endDate) opens with its real
+  // end date filled in, unless it repeats (TODO #198).
+  const [ev, setEv] = useState(() => {
+    const e = modal.event
+    const repeats = !!e?.recurrenceId || (e?.recurrence ?? 'none') !== 'none'
+    return (e && !e.allDay && !repeats && !e.endDate && e.start && e.end && e.end < e.start)
+      ? { ...e, endDate: timedEndDate(e) } : e
+  })
+  const timedRepeats = !!ev.recurrenceId || (ev.recurrence ?? 'none') !== 'none'
+  const [timeErr, setTimeErr] = useState('')
   const origDate = modal.mode === 'edit' ? modal.event.date : null
   const set = (k, v) => setEv(e => ({ ...e, [k]:v }))
 
@@ -4874,11 +4896,15 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
     }
     if (!ev.title.trim()) { setTitleErr('Event title is required.'); return }
     setTitleErr('')
+    if (!ev.allDay && !timedRepeats && endsBeforeStart(ev)) { setTimeErr('The end must be after the start.'); return }
+    setTimeErr('')
+    // Repeating timed events cannot span days yet (TODO #198).
+    const out = (!ev.allDay && timedRepeats && ev.endDate) ? { ...ev, endDate: '' } : ev
     // Edit mode: fire forward diff immediately against current events. Create
     // mode: hand myForwards off to saveEvent so it can fan out against the
     // newly-expanded occurrences (which aren't in events state yet).
     if (modal.mode === 'edit' && forwardsDirty) onForward?.(modal.event, effectiveForwards)
-    const baseSave = origDate && origDate !== ev.date ? { ...ev, _prevDate: origDate } : ev
+    const baseSave = origDate && origDate !== out.date ? { ...out, _prevDate: origDate } : out
     const toSave = modal.mode === 'create' && effectiveForwards.length > 0
       ? { ...baseSave, _myForwards: effectiveForwards }
       : baseSave
@@ -5029,7 +5055,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                       if (match?.location) setLocOpen(true)
                       if (match?.meetingLink) setMlOpen(true)
                       setEv(prev => {
-                        const matchSpan = match?.allDay ? dateSpanDays(match.date, match.endDate) : 0
+                        const matchSpan = match ? dateSpanDays(match.date, match.endDate) : 0
                         return {
                           ...prev,
                           title: s,
@@ -5065,12 +5091,14 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               <div><Label>Date</Label>
                 <input type="date" style={inputStyle} value={ev.date} onChange={e => {
                   const nextDate = e.target.value
-                  setEv(prev => ({ ...prev, date: nextDate, endDate: prev.endDate && nextDate && prev.endDate < nextDate ? '' : prev.endDate }))
+                  setEv(prev => (!prev.allDay && prev.start && nextDate && !timedRepeats)
+                    ? { ...prev, date: nextDate, ...moveStartKeepLength(prev, nextDate, prev.start) }
+                    : { ...prev, date: nextDate, endDate: prev.endDate && nextDate && prev.endDate < nextDate ? '' : prev.endDate })
                 }} />
               </div>
               <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                 <span style={{ fontSize:14, color: colors.text.primary }}>All Day</span>
-                <Toggle val={ev.allDay} onChange={v => { set('allDay', v); if (!v) set('endDate', '') }} accent={colors.primary} />
+                <Toggle val={ev.allDay} onChange={v => set('allDay', v)} accent={colors.primary} />
               </div>
               {ev.allDay && !ev.recurrenceId && ev.recurrence === 'none' && (
                 <div><Label>End Date</Label>
@@ -5083,17 +5111,27 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   <div><Label>Start</Label>
                     <input type="time" style={inputStyle} value={ev.start} onChange={e => {
                       const newStart = e.target.value
-                      set('start', newStart)
-                      const parts = newStart.split(':').map(Number)
-                      if (parts.length === 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
-                        const endH = String((parts[0] + 1) % 24).padStart(2, '0')
-                        set('end', endH + ':' + String(parts[1]).padStart(2, '0'))
-                      }
+                      if (!/^\d{2}:\d{2}$/.test(newStart)) { set('start', newStart); return }
+                      // Keep the event's length, so the end (and its date) moves too.
+                      setEv(prev => {
+                        const next = moveStartKeepLength({ ...prev, endDate: timedEndDate(prev) }, prev.date, newStart)
+                        return { ...prev, start: newStart, end: next.end, ...(timedRepeats ? {} : { endDate: next.endDate }) }
+                      })
                     }} />
                   </div>
                   <div><Label>End</Label>
                     <input type="time" style={inputStyle} value={ev.end} onChange={e => set('end', e.target.value)} />
                   </div>
+                </div>
+              )}
+              {/* Timed events may end on a later day (TODO #198). Repeating
+                  ones keep the old one-day form, where an end before the
+                  start means it ends the next morning. */}
+              {!ev.allDay && !timedRepeats && (
+                <div><Label>End Date</Label>
+                  <input type="date" style={inputStyle} value={ev.endDate || ev.date} min={ev.date}
+                    onChange={e => set('endDate', e.target.value === ev.date ? '' : e.target.value)} />
+                  {timeErr && <div style={{ fontSize:12, color:'#D45F7A', marginTop:4 }}>{timeErr}</div>}
                 </div>
               )}
               {(modal.mode === 'create' || !ev.recurrenceId) && (
@@ -7544,7 +7582,7 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
                 {r.ev.date}
                 {r.ev.allDay
                   ? (r.ev.endDate ? ` – ${r.ev.endDate} · All day` : ' · All day')
-                  : (r.ev.start ? ` · ${r.ev.start}${r.ev.end ? '–'+r.ev.end : ''}` : '')}
+                  : (r.ev.start ? ` · ${r.ev.start}${r.ev.end ? '–'+r.ev.end : ''}${r.ev.endDate ? ` (ends ${r.ev.endDate})` : ''}` : '')}
               </div>
             </div>
           ))}
