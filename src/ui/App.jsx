@@ -5124,49 +5124,46 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
             <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
               textTransform:'uppercase', marginBottom:12 }}>When</div>
             <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
-              <div><Label>Date</Label>
-                <input type="date" style={inputStyle} value={ev.date} onChange={e => {
-                  const nextDate = e.target.value
-                  setEv(prev => (!prev.allDay && prev.start && nextDate && !timedRepeats)
-                    ? { ...prev, date: nextDate, ...moveStartKeepLength(prev, nextDate, prev.start) }
-                    : { ...prev, date: nextDate, endDate: prev.endDate && nextDate && prev.endDate < nextDate ? '' : prev.endDate })
-                }} />
-              </div>
               <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                 <span style={{ fontSize:14, color: colors.text.primary }}>All Day</span>
                 <Toggle val={ev.allDay} onChange={v => set('allDay', v)} accent={colors.primary} />
               </div>
-              {ev.allDay && !ev.recurrenceId && ev.recurrence === 'none' && (
-                <div><Label>End Date</Label>
-                  <input type="date" style={inputStyle} value={ev.endDate || ev.date} min={ev.date}
-                    onChange={e => set('endDate', e.target.value === ev.date ? '' : e.target.value)} />
-                </div>
-              )}
-              {!ev.allDay && (
-                <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
-                  <div><Label>Start</Label>
+              {/* Starts and Ends rows, each a date and a time (TODO #201). A
+                  timed event may end on a later day (TODO #198); repeating ones
+                  keep a one-day form, where an end before the start means it
+                  ends the next morning, so they get no end date. */}
+              <div><Label>Starts</Label>
+                <div style={{ display:'grid', gridTemplateColumns: ev.allDay ? '1fr' : '3fr 2fr', gap:10 }}>
+                  <input type="date" style={inputStyle} value={ev.date} onChange={e => {
+                    const nextDate = e.target.value
+                    setEv(prev => (!prev.allDay && prev.start && nextDate && !timedRepeats)
+                      ? { ...prev, date: nextDate, ...moveStartKeepLength(prev, nextDate, prev.start) }
+                      : { ...prev, date: nextDate, endDate: prev.endDate && nextDate && prev.endDate < nextDate ? '' : prev.endDate })
+                  }} />
+                  {!ev.allDay && (
                     <input type="time" style={inputStyle} value={ev.start} onChange={e => {
-                      const newStart = e.target.value
-                      if (!/^\d{2}:\d{2}$/.test(newStart)) { set('start', newStart); return }
-                      // Keep the event's length, so the end (and its date) moves too.
-                      setEv(prev => {
-                        const next = moveStartKeepLength({ ...prev, endDate: timedEndDate(prev) }, prev.date, newStart)
-                        return { ...prev, start: newStart, end: next.end, ...(timedRepeats ? {} : { endDate: next.endDate }) }
-                      })
-                    }} />
-                  </div>
-                  <div><Label>End</Label>
-                    <input type="time" style={inputStyle} value={ev.end} onChange={e => set('end', e.target.value)} />
-                  </div>
+                        const newStart = e.target.value
+                        if (!/^\d{2}:\d{2}$/.test(newStart)) { set('start', newStart); return }
+                        // Keep the event's length, so the end (and its date) moves too.
+                        setEv(prev => {
+                          const next = moveStartKeepLength({ ...prev, endDate: timedEndDate(prev) }, prev.date, newStart)
+                          return { ...prev, start: newStart, end: next.end, ...(timedRepeats ? {} : { endDate: next.endDate }) }
+                        })
+                      }} />
+                  )}
                 </div>
-              )}
-              {/* Timed events may end on a later day (TODO #198). Repeating
-                  ones keep the old one-day form, where an end before the
-                  start means it ends the next morning. */}
-              {!ev.allDay && !timedRepeats && (
-                <div><Label>End Date</Label>
-                  <input type="date" style={inputStyle} value={ev.endDate || ev.date} min={ev.date}
-                    onChange={e => set('endDate', e.target.value === ev.date ? '' : e.target.value)} />
+              </div>
+              {(!ev.allDay || (!ev.recurrenceId && ev.recurrence === 'none')) && (
+                <div><Label>Ends</Label>
+                  <div style={{ display:'grid', gridTemplateColumns: ev.allDay || timedRepeats ? '1fr' : '3fr 2fr', gap:10 }}>
+                    {!timedRepeats && (
+                      <input type="date" style={inputStyle} value={ev.endDate || ev.date} min={ev.date}
+                        onChange={e => set('endDate', e.target.value === ev.date ? '' : e.target.value)} />
+                    )}
+                    {!ev.allDay && (
+                      <input type="time" style={inputStyle} value={ev.end} onChange={e => set('end', e.target.value)} />
+                    )}
+                  </div>
                   {timeErr && <div style={{ fontSize:12, color:'#D45F7A', marginTop:4 }}>{timeErr}</div>}
                 </div>
               )}
