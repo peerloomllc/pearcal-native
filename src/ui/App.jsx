@@ -3439,9 +3439,31 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
 
       {/* Calendar grid */}
       <div style={{ display:'grid', gridTemplateColumns:'repeat(7,1fr)', gap:2 }}>
-        {calDays.map((cell, i) => {
+        {(() => {
+        // Events that span days draw as a bar across the cells instead of a
+        // dot in each. Each gets a lane (row) for the whole visible month so
+        // the bar lines up from cell to cell; up to two lanes, then dots.
+        const SPAN_LANES = 2
+        const spans = new Map()
+        for (const cell of calDays) {
+          for (const e of eventsOnDate(dateStr(cell.y, cell.m, cell.d))) {
+            if (e.endDate && e.endDate > e.date) spans.set(e.id, e)
+          }
+        }
+        const laneEnds = []
+        const laneOf = new Map()
+        for (const e of [...spans.values()].sort((a, b) => a.date.localeCompare(b.date) || b.endDate.localeCompare(a.endDate))) {
+          const lane = laneEnds.findIndex(end => end < e.date)
+          const l = lane === -1 ? laneEnds.length : lane
+          if (l >= SPAN_LANES) continue
+          laneEnds[l] = e.endDate
+          laneOf.set(e.id, l)
+        }
+        const lanesUsed = laneEnds.length
+        return calDays.map((cell, i) => {
           const ds  = dateStr(cell.y, cell.m, cell.d)
           const evs = eventsOnDate(ds)
+          const bars = Array.from({ length: lanesUsed }, (_, l) => evs.find(e => laneOf.get(e.id) === l) ?? null)
           const isToday = ds === todayStr
           const isSel   = ds === selectedDate
           const isPast  = ds < todayStr
@@ -3455,13 +3477,27 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
               <span style={{ fontSize:14, fontWeight:isToday||isSel ? 400 : isCur ? 300 : 200,
                 color:isSel ? '#fff' : isToday ? colors.primary : colors.text.primary }}>{cell.d}</span>
               <div style={{ display:'flex', gap:2, minHeight:6 }}>
-                {evs.slice(0,3).map(e => (
+                {evs.filter(e => !laneOf.has(e.id)).slice(0,3).map(e => (
                   <div key={e.id} style={{ width:6, height:6, borderRadius:'50%', background: dotBackground(derivedEventColors(e, groups)) ?? e.color }} />
                 ))}
               </div>
+              {bars.map((e, l) => {
+                if (!e) return <div key={l} style={{ height:4 }} />
+                // Reach 3px past the cell (its 2px padding plus half the
+                // 2px grid gap) so neighbouring pieces join into one bar.
+                const first = ds === e.date
+                const last  = ds === e.endDate
+                return (
+                  <div key={l} style={{ alignSelf:'stretch', height:4,
+                    marginLeft: first ? 4 : -3, marginRight: last ? 4 : -3,
+                    borderRadius: `${first ? 2 : 0}px ${last ? 2 : 0}px ${last ? 2 : 0}px ${first ? 2 : 0}px`,
+                    background: dotBackground(derivedEventColors(e, groups)) ?? e.color }} />
+                )
+              })}
             </button>
           )
-        })}
+        })
+        })()}
       </div>
       </div>
       </div>
