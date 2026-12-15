@@ -97,6 +97,7 @@ input, textarea, select, button { font-family: var(--font-sans); }
 input, textarea { font-size: 16px; font-weight: 400; }  /* 16px is the iOS "don't zoom on focus" floor */
 button { transition: transform var(--duration-fast) var(--easing); }
 button:active { transform: scale(0.97); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
 input:focus, textarea:focus { border-color: var(--color-primary) !important; }
 @keyframes pearFadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes pearFadeIn { from { opacity: 0; } to { opacity: 1; } }
