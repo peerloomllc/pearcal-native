@@ -3787,8 +3787,8 @@ function DonationReminderModal ({ sync, onDonate, onDismiss }) {
   useBackHandler(true, onDismiss)
   return (
     <div style={{ position:'fixed', inset:0, zIndex:490, background:'rgba(0,0,0,0.75)',
-      display:'flex', alignItems:'center', justifyContent:'center', padding:'0 28px' }}>
-      <div style={{ background: colors.surface.base, borderRadius:20, padding:'32px 24px', width:'100%', maxWidth:360,
+      display:'flex', alignItems:'center', justifyContent:'center', padding:'0 28px', animation:'pearFadeIn 180ms ease' }}>
+      <div style={{ background: colors.surface.base, borderRadius:20, padding:'32px 24px', width:'100%', maxWidth:360, animation:'pearPopIn 200ms var(--easing)',
         display:'flex', flexDirection:'column', alignItems:'center', gap:16, textAlign:'center' }}>
         <div style={{ fontSize:52 }}>⚡</div>
         <div style={{ fontSize:20, fontWeight:500, color: colors.text.primary }}>Enjoying PearCal?</div>
@@ -3821,8 +3821,8 @@ function EncryptionNoticeModal ({ onDismiss }) {
   useBackHandler(true, onDismiss)
   return (
     <div style={{ position:'fixed', inset:0, zIndex:490, background:'rgba(0,0,0,0.75)',
-      display:'flex', alignItems:'center', justifyContent:'center', padding:'0 28px' }}>
-      <div style={{ background: colors.surface.base, borderRadius:20, padding:'32px 24px', width:'100%', maxWidth:360,
+      display:'flex', alignItems:'center', justifyContent:'center', padding:'0 28px', animation:'pearFadeIn 180ms ease' }}>
+      <div style={{ background: colors.surface.base, borderRadius:20, padding:'32px 24px', width:'100%', maxWidth:360, animation:'pearPopIn 200ms var(--easing)',
         display:'flex', flexDirection:'column', alignItems:'center', gap:16, textAlign:'center' }}>
         <Lock size={48} weight="regular" color="var(--color-accent)" />
         <div style={{ fontSize:20, fontWeight:500, color: colors.text.primary }}>Groups are now encrypted</div>
@@ -6046,8 +6046,9 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
       )}
 
       <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
-        {groups.map(g => (
-          <div key={g.id} style={{ background: colors.surface.card, borderRadius:14, padding:'16px', borderLeft:`4px solid ${g.color}` }}>
+        {groups.map((g, i) => (
+          <div key={g.id} style={{ background: colors.surface.card, borderRadius:14, padding:'16px', borderLeft:`4px solid ${g.color}`,
+            animation: `pearFadeUp 150ms var(--easing) ${Math.min(i, 8) * 30}ms both` }}>
             <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:10 }}>
               <GroupIcon group={g} />
               <div style={{ flex:1 }}>
@@ -6260,8 +6261,8 @@ function SeederModal ({ title, text, busy = false, confirmLabel, danger = false,
   useBackHandler(!busy && !!onClose, onClose)
   return (
     <div data-testid="seeder-modal" style={{ position:'fixed', inset:0, zIndex:1000, display:'flex',
-      alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.55)', padding:24, fontFamily:FONT }}>
-      <div style={{ background: colors.surface.elevated, borderRadius:14, padding:20, maxWidth:400, width:'100%',
+      alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.55)', padding:24, fontFamily:FONT, animation:'pearFadeIn 180ms ease' }}>
+      <div style={{ background: colors.surface.elevated, borderRadius:14, padding:20, maxWidth:400, width:'100%', animation:'pearPopIn 200ms var(--easing)',
         border:`1px solid ${colors.border}`, textAlign:'center' }}>
         {busy && (
           <ArrowsClockwise size={30} weight="regular" color="var(--color-accent)"
@@ -9449,9 +9450,9 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       {reportOpen && reclaimResult && (
         <div onClick={() => setReportOpen(null)}
           style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.5)', zIndex:1000,
-            display:'flex', alignItems:'center', justifyContent:'center', padding:'24px' }}>
+            display:'flex', alignItems:'center', justifyContent:'center', padding:'24px', animation:'pearFadeIn 180ms ease' }}>
           <div onClick={e => e.stopPropagation()}
-            style={{ background: colors.surface.card, borderRadius:14, padding:'20px', maxWidth:460, width:'100%',
+            style={{ background: colors.surface.card, borderRadius:14, padding:'20px', animation:'pearPopIn 200ms var(--easing)', maxWidth:460, width:'100%',
               maxHeight:'80vh', overflowY:'auto', border:`1px solid ${colors.border}` }}>
             <div style={{ fontSize:16, fontWeight:500, marginBottom:14, textAlign:'center', color: colors.text.primary }}>
               {reportOpen === 'breakdown' ? 'Storage Breakdown' : 'Reclaimable Storage'}
@@ -9556,9 +9557,9 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       {rebuildConfirm && (
         <div onClick={() => !reclaimBusy && setRebuildConfirm(false)}
           style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.5)', zIndex:1000,
-            display:'flex', alignItems:'center', justifyContent:'center', padding:'24px' }}>
+            display:'flex', alignItems:'center', justifyContent:'center', padding:'24px', animation:'pearFadeIn 180ms ease' }}>
           <div onClick={e => e.stopPropagation()}
-            style={{ background: colors.surface.card, borderRadius:14, padding:'20px', maxWidth:420, width:'100%', border:`1px solid ${colors.border}` }}>
+            style={{ background: colors.surface.card, borderRadius:14, padding:'20px', animation:'pearPopIn 200ms var(--easing)', maxWidth:420, width:'100%', border:`1px solid ${colors.border}` }}>
             <div style={{ fontSize:16, fontWeight:500, marginBottom:10, textAlign:'center', color: colors.text.primary }}>
               Reclaim Storage?
             </div>
@@ -9598,9 +9599,9 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       {sweepReport && (
         <div onClick={() => !sweepBusy && (sweepResult ? (setSweepReport(null), setSweepResult(null)) : setSweepReport(null))}
           style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.5)', zIndex:1000,
-            display:'flex', alignItems:'center', justifyContent:'center', padding:'24px' }}>
+            display:'flex', alignItems:'center', justifyContent:'center', padding:'24px', animation:'pearFadeIn 180ms ease' }}>
           <div onClick={e => e.stopPropagation()}
-            style={{ background: colors.surface.card, borderRadius:14, padding:'20px', maxWidth:460, width:'100%',
+            style={{ background: colors.surface.card, borderRadius:14, padding:'20px', animation:'pearPopIn 200ms var(--easing)', maxWidth:460, width:'100%',
               maxHeight:'80vh', overflowY:'auto', border:`1px solid ${colors.border}` }}>
             <div style={{ fontSize:16, fontWeight:500, marginBottom:10, textAlign:'center', color: colors.text.primary }}>
               {sweepResult ? 'Sweep Complete' : 'Sweep Orphaned Group Data?'}

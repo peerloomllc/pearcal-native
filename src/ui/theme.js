@@ -101,6 +101,7 @@ button:active { transform: scale(0.97); }
 input:focus, textarea:focus { border-color: var(--color-primary) !important; }
 @keyframes pearFadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes pearFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pearPopIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
 @keyframes pearFadeOut { from { opacity: 1; } to { opacity: 0; } }
 @keyframes pearPulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 0.7; } }
 @keyframes pearShake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
