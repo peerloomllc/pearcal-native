@@ -280,7 +280,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
         </div>
 
         <div style={{ marginBottom: 18 }}>
-          <div style={label}>Display</div>
+          <div style={label}>General</div>
           <div style={row}>
             <div style={{ flex: 1, fontSize: 13 }}>Theme</div>
             <div style={{ display: 'flex', gap: 4 }}>
@@ -303,7 +303,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
             <ToggleSwitch tokens={tokens} value={use24h} onChange={handleUse24hChange} />
           </div>
           <div style={row}>
-            <div style={{ flex: 1, fontSize: 13 }}>Week starts on</div>
+            <div style={{ flex: 1, fontSize: 13 }}>Start week on</div>
             <div style={{ display: 'flex', gap: 4 }}>
               {WEEK_STARTS.map(w => (
                 <button key={w.value}
@@ -320,7 +320,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
             </div>
           </div>
           <div style={row}>
-            <div style={{ flex: 1, fontSize: 13 }}>Default startup view</div>
+            <div style={{ flex: 1, fontSize: 13 }}>Opens in</div>
             <div style={{ display: 'flex', gap: 4 }}>
               {STARTUP_VIEWS.map(v => (
                 <button key={v.value}
@@ -336,10 +336,17 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
               ))}
             </div>
           </div>
+          <div style={row}>
+            <div style={{ flex: 1, fontSize: 13 }}>Launch at startup</div>
+            <ToggleSwitch tokens={tokens} value={launchAtLogin} onChange={handleLaunchAtLoginChange} />
+          </div>
+          <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 2 }}>
+            Opens PearCal to the tray when you log in, so reminders still fire after a restart.
+          </div>
         </div>
 
         <div style={{ marginBottom: 18 }}>
-          <div style={label}>Reminders</div>
+          <div style={label}>Events</div>
           <div style={row}>
             <div style={{ flex: 1, fontSize: 13 }}>Default reminder</div>
             <select
@@ -372,44 +379,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
               New events you create on this device start in this group.
             </div>
           </>)}
-          <div style={row}>
-            <div style={{ flex: 1, fontSize: 13 }}>Launch at startup</div>
-            <ToggleSwitch tokens={tokens} value={launchAtLogin} onChange={handleLaunchAtLoginChange} />
-          </div>
-          <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 2 }}>
-            Opens PearCal to the tray when you log in, so reminders still fire after a restart.
-          </div>
         </div>
-
-        {/* Connection — the off-LAN relay backstop (TODO #130 engine, #134 control).
-            Wording deliberately mirrors mobile's: same feature, same promise. */}
-        {relayStatus?.configured && (
-          <div style={{ marginBottom: 18 }}>
-            <div style={label}>Connection</div>
-            <div style={row}>
-              <div style={{ flex: 1, fontSize: 13 }}>Use a relay when direct fails</div>
-              <ToggleSwitch tokens={tokens} value={relayStatus.useRelay !== false}
-                onChange={handleUseRelayChange} />
-            </div>
-            <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 2 }}>
-              Some networks block devices from connecting straight to each other. When
-              that happens, PearCal routes through a relay run by PeerLoom. It only ever
-              carries scrambled data it can’t read, and it’s only used after a direct
-              connection has already failed.
-            </div>
-            {relayStatus.useRelay !== false && relayUsageLine(relayStatus) && (
-              <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
-                {relayUsageLine(relayStatus)}
-              </div>
-            )}
-            {relayStatus.useRelay === false && (
-              <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
-                Off — connections stay strictly device to device. On a network that
-                blocks them, syncing may not work at all.
-              </div>
-            )}
-          </div>
-        )}
 
         <div style={{ marginBottom: 18 }}>
           <div style={label}>Holidays{activeCountries.size > 0 ? ` (${activeCountries.size} on)` : ''}</div>
@@ -461,6 +431,36 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
             </div>
           )}
         </div>
+
+        {onSaveEvent && (
+          <BirthdaysSection tokens={tokens} events={events} label={label} btnBase={btnBase}
+            onSaveEvent={onSaveEvent} onDeleteEvent={onDeleteEvent} />
+        )}
+
+        {onOpenLinkedDevices && (
+          <div style={{ marginBottom: 18 }}>
+            <div style={label}>Linked devices</div>
+            <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, padding: '4px 0 8px' }}>
+              Pair another phone or computer so the same calendar identity follows you across devices.
+            </div>
+            <button onClick={onOpenLinkedDevices} style={{ ...btnBase, width: '100%' }}>
+              Manage linked devices
+            </button>
+          </div>
+        )}
+
+        <div style={{ marginBottom: 18 }}>
+          <div style={label}>Recovery phrase</div>
+          <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, padding: '4px 0 8px' }}>
+            12 words that bring back who you are on a new device, and your calendars if you use a seeder.
+          </div>
+          <button onClick={() => setPhraseOpen(true)} style={{ ...btnBase, width: '100%' }}>
+            Show my recovery phrase
+          </button>
+          {phraseOpen && <RecoveryPhraseModal tokens={tokens} onClose={() => setPhraseOpen(false)} />}
+        </div>
+
+        <SeederSection tokens={tokens} db={db} sync={sync} label={label} btnBase={btnBase} />
 
         {/* Import & Export (TODO #170, #197) - the picked file is handed up to
             App.jsx, which owns the destination prompt and the saveEvent path. */}
@@ -546,6 +546,36 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
             label={label} row={row} btnBase={btnBase} />
         )}
 
+        {/* Connection — the off-LAN relay backstop (TODO #130 engine, #134 control).
+            Wording deliberately mirrors mobile's: same feature, same promise. */}
+        {relayStatus?.configured && (
+          <div style={{ marginBottom: 18 }}>
+            <div style={label}>Connection</div>
+            <div style={row}>
+              <div style={{ flex: 1, fontSize: 13 }}>Use a relay when direct fails</div>
+              <ToggleSwitch tokens={tokens} value={relayStatus.useRelay !== false}
+                onChange={handleUseRelayChange} />
+            </div>
+            <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 2 }}>
+              Some networks block devices from connecting straight to each other. When
+              that happens, PearCal routes through a relay run by PeerLoom. It only ever
+              carries scrambled data it can’t read, and it’s only used after a direct
+              connection has already failed.
+            </div>
+            {relayStatus.useRelay !== false && relayUsageLine(relayStatus) && (
+              <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
+                {relayUsageLine(relayStatus)}
+              </div>
+            )}
+            {relayStatus.useRelay === false && (
+              <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
+                Off — connections stay strictly device to device. On a network that
+                blocks them, syncing may not work at all.
+              </div>
+            )}
+          </div>
+        )}
+
         {sync?.storageBreakdown && (
           <div style={{ marginBottom: 18 }}>
             <div style={label}>Storage</div>
@@ -563,36 +593,6 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
               See where this computer's disk space went, and how much of it is old history.
               Both reports only look; neither changes or deletes anything.
             </div>
-          </div>
-        )}
-
-        {onSaveEvent && (
-          <BirthdaysSection tokens={tokens} events={events} label={label} btnBase={btnBase}
-            onSaveEvent={onSaveEvent} onDeleteEvent={onDeleteEvent} />
-        )}
-
-        <SeederSection tokens={tokens} db={db} sync={sync} label={label} btnBase={btnBase} />
-
-        <div style={{ marginBottom: 18 }}>
-          <div style={label}>Recovery phrase</div>
-          <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, padding: '4px 0 8px' }}>
-            12 words that bring back who you are on a new device, and your calendars if you use a seeder.
-          </div>
-          <button onClick={() => setPhraseOpen(true)} style={{ ...btnBase, width: '100%' }}>
-            Show my recovery phrase
-          </button>
-          {phraseOpen && <RecoveryPhraseModal tokens={tokens} onClose={() => setPhraseOpen(false)} />}
-        </div>
-
-        {onOpenLinkedDevices && (
-          <div style={{ marginBottom: 18 }}>
-            <div style={label}>Linked devices</div>
-            <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, padding: '4px 0 8px' }}>
-              Pair another phone or computer so the same calendar identity follows you across devices.
-            </div>
-            <button onClick={onOpenLinkedDevices} style={{ ...btnBase, width: '100%' }}>
-              Manage linked devices
-            </button>
           </div>
         )}
 
