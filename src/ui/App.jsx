@@ -11,7 +11,7 @@
  * A lightweight event emitter wires P2P sync updates back into React state.
  */
 
-import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { handleInviteLink } from '../invite.js'
 import { SEEDER_PAIR_SCAN_TIMEOUT_MS, secondsRemaining, formatCountdown } from '../lib/seederPairTiming.js'
@@ -400,7 +400,7 @@ const MOBILE_TOUR_STEPS = [
     title: 'Groups & invites',
     body: 'Share a calendar with others. Tap Groups to create a new one, or scan/paste an invite link to join. Each group surfaces a QR + paste link to invite more people.' },
   { anchor: 'nav-profile', placement: 'top',
-    title: 'Profile & settings',
+    title: 'Settings',
     body: 'Edit your name and photo, change theme, notifications, and time format. Linked devices and recovery phrase live here too — pair another phone or computer under the same identity. About & help, at the bottom, explains how P2P works and can replay this tour.' },
 ]
 
@@ -1973,7 +1973,7 @@ export default function App ({ db, notifs, sync }) {
           {[
             { key: 'calendar', Icon: CalendarBlank, label: 'Calendar' },
             { key: 'groups',   Icon: Users,         label: 'Groups'   },
-            { key: 'profile',  Icon: User,          label: 'Profile'  },
+            { key: 'profile',  Icon: GearSix,       label: 'Settings' },
           ].map(t => {
             const isActive = tab === t.key || (t.key === 'profile' && tab === 'about')
             return (
@@ -3874,9 +3874,6 @@ function BirthdaysSection ({ events, saveEvent, deleteEventSeries }) {
 
   return (
     <>
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        BIRTHDAYS
-      </div>
       <div style={{ padding:'0 16px 14px', display:'flex', flexDirection:'column', gap:8 }}>
         {list.length === 0 && !adding && (
           <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.5 }}>
@@ -5136,7 +5133,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
           ) : null}
           {rsvpResponse}
           {isHolidayEv && (
-            <div style={{ fontSize:12, color:colors.text.muted }}>Public holiday. Turn holidays off in Profile to remove them all.</div>
+            <div style={{ fontSize:12, color:colors.text.muted }}>Public holiday. Turn holidays off in Settings to remove them all.</div>
           )}
         </div>
       </BottomSheet>
@@ -5771,7 +5768,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
             if (isHoliday) return (
               <div style={{ fontSize:12, color:colors.text.muted, textAlign:'center',
                 padding:'8px 0', border:'1px solid ' + colors.border, borderRadius:10 }}>
-                🗓 Public holiday — toggle off in Profile to remove all
+                🗓 Public holiday. Toggle off in Settings to remove all
               </div>
             )
             if (isReadOnly) return (
@@ -7277,7 +7274,7 @@ function RecoveryPhraseSheet ({ intro = false, onDismiss, closeRef }) {
           <div style={{ fontSize:14, color:'var(--color-muted)', lineHeight:1.5 }}>
             These 12 words are the key to your PearCal. If you lose this device, they bring
             back who you are and, with a seeder, your calendars. Write them down and keep them
-            somewhere safe.{intro ? ' You can see them again any time in Profile.' : ''}
+            somewhere safe.{intro ? ' You can see them again any time in Settings.' : ''}
           </div>
           <div style={{ fontSize:13, color: colors.text.primary, lineHeight:1.5, padding:'10px 12px', borderRadius:10, border:`1px solid ${colors.border}` }}>
             Anyone with these words can read every calendar your seeders keep. PearCal never uploads them.
@@ -7839,7 +7836,7 @@ function AboutTab ({ sync, closeSheetRef, onReplayTour, onBack }) {
       {onBack && (
         <button onClick={onBack} style={{ ...iconBtn, padding:'4px 0', display:'flex', alignItems:'center', gap:4,
           fontSize:15, color:colors.primary, marginBottom:4 }}>
-          <CaretLeft size={18} weight="regular" /> Profile
+          <CaretLeft size={18} weight="regular" /> Settings
         </button>
       )}
       {/* App info */}
@@ -8019,7 +8016,45 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   const [holidayWorking,    setHolidayWorking]    = useState(false)
   const [holidayQuery,      setHolidayQuery]      = useState('')
   const [holidaysOpen,      setHolidaysOpen]      = useState((profile?.holidayCountries ?? []).length > 0)
-  const [advancedOpen,      setAdvancedOpen]      = useState(false)
+  // Settings layout (review 2026-12-15): a list of grouped rows; bigger
+  // sections open as their own page, single choices open as a sheet.
+  const [page,   setPage]   = useState(null)
+  const [choice, setChoice] = useState(null) // { title, note?, value, options:[{label,value}], onPick }
+  useBackHandler(!!page, () => setPage(null))
+  // The tab scrolls as a whole: open each page at its top, and put the list
+  // back where it was on the way out.
+  const settingsRootRef = useRef(null)
+  const listScrollRef = useRef(0)
+  const scroller = () => { let el = settingsRootRef.current?.parentElement; while (el && getComputedStyle(el).overflowY !== 'auto') el = el.parentElement; return el }
+  useLayoutEffect(() => {
+    const el = scroller(); if (!el) return
+    el.scrollTop = page ? 0 : listScrollRef.current
+  }, [page])
+  const openPage = p => { listScrollRef.current = scroller()?.scrollTop ?? 0; setPage(p) }
+  const PAGE_TITLES = { account:'Name and photo', holidays:'Holidays', birthdays:'Birthdays', devices:'Linked devices',
+    importexport:'Import & export', connection:'Connection', seeders:'Seeders', storage:'Storage' }
+  const settingsRow = ({ label, sub, value, onClick, right, danger }) => (
+    <div key={label} onClick={onClick ? () => { window.__pearSync?.haptic('light'); onClick() } : undefined}
+      style={{ display:'flex', alignItems:'center', gap:12, padding:'13px 16px', minHeight:24, cursor: onClick ? 'pointer' : 'default' }}>
+      <div style={{ flex:1, minWidth:0 }}>
+        <div style={{ fontSize:15, color: danger ? 'var(--color-destructive)' : colors.text.primary }}>{label}</div>
+        {sub && <div style={{ fontSize:12, color:colors.text.muted, marginTop:2, lineHeight:1.4 }}>{sub}</div>}
+      </div>
+      {value && <div style={{ fontSize:14, color:colors.text.muted, flexShrink:0 }}>{value}</div>}
+      {right}
+      {onClick && !right && <CaretRight size={16} weight="regular" color="var(--color-muted)" style={{ flexShrink:0 }} />}
+    </div>
+  )
+  const settingsGroup = (title, rows) => (
+    <div style={{ marginBottom:24 }}>
+      {title && <div style={{ fontSize:13, fontWeight:500, color:colors.text.muted, margin:'0 4px 8px' }}>{title}</div>}
+      <div style={{ background:colors.surface.card, borderRadius:12, overflow:'hidden' }}>
+        {rows.filter(Boolean).map((r, i) => (
+          <div key={i} style={{ borderTop: i ? `1px solid ${colors.divider}` : 'none' }}>{r}</div>
+        ))}
+      </div>
+    </div>
+  )
   const [appearanceOpen,    setAppearanceOpen]    = useState(false)
   const [timeFormatOpen,    setTimeFormatOpen]    = useState(false)
   const [weekStartOpen,     setWeekStartOpen]     = useState(false)
@@ -8492,7 +8527,15 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   }
 
   return (
-    <div style={{ padding:'24px 20px' }}>
+    <div ref={settingsRootRef} style={{ padding:'24px 20px' }}>
+      {page ? (<>
+        {/* Sub-page (TODO: settings review). Back returns to the list. */}
+        <button onClick={() => setPage(null)} style={{ ...iconBtn, padding:'0 0 8px', display:'flex', alignItems:'center', gap:4,
+          fontSize:15, color:colors.primary }}>
+          <CaretLeft size={18} weight="regular" /> Settings
+        </button>
+        <div style={{ fontSize:22, fontWeight:600, color:colors.text.primary, marginBottom:16 }}>{PAGE_TITLES[page]}</div>
+        {page === 'account' && (<>
       <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:12, marginBottom:28 }}>
 
         {/* Avatar — tap to change */}
@@ -8555,202 +8598,8 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         </button>
       </div>
 
-      <div style={{ fontSize:12, color:colors.text.muted, letterSpacing:'0.06em',
-        marginBottom:12, marginTop:4, textAlign:'center' }}>
-        SETTINGS
-      </div>
-
-      <div>
-
-      {/* Appearance (TODO #196) */}
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        APPEARANCE
-      </div>
-      <div style={{ marginBottom:12 }}>
-        <div style={{ padding:'14px 16px', display:'flex', gap:8 }}>
-          {THEME_MODES.map(({ value, label }) => {
-            const active = themeMode === value
-            return (
-              <button key={value} onClick={() => { window.__pearSync?.haptic('light'); onChangeThemeMode(value) }}
-                style={{ flex:1, padding:'8px 0', borderRadius:10, fontSize:13,
-                  cursor:'pointer', fontFamily:FONT,
-                  border:'1.5px solid ' + (active ? colors.primary : colors.border),
-                  background: active ? colors.primary : 'transparent',
-                  color: active ? '#fff' : colors.text.muted }}>
-                {label}
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
-      {/* First Day of Week */}
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        FIRST DAY OF WEEK
-      </div>
-      <div style={{ marginBottom:12 }}>
-        <div style={{ padding:'14px 16px', display:'flex', gap:8 }}>
-          {[['Sunday', 0], ['Monday', 1]].map(([label, val]) => (
-            <button key={val} onClick={() => { onUpdateProfile({ weekStart: val }) }}
-              style={{ flex:1, padding:'8px 0', borderRadius:10, fontSize:13, 
-                cursor:'pointer', fontFamily:FONT,
-                border:'1.5px solid ' + (weekStart === val ? colors.primary : colors.border),
-                background: weekStart === val ? colors.primary : 'transparent',
-                color: weekStart === val ? '#fff' : colors.text.muted }}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Default Startup View (TODO #194) */}
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        DEFAULT STARTUP VIEW
-      </div>
-      <div style={{ marginBottom:12 }}>
-        <div style={{ padding:'14px 16px', display:'flex', gap:8 }}>
-          {STARTUP_VIEWS.map(({ value, label }) => {
-            const active = defaultStartupView(profile, 'month') === value
-            return (
-              <button key={value} onClick={() => { window.__pearSync?.haptic('light'); onUpdateProfile({ defaultView: value }) }}
-                style={{ flex:1, padding:'8px 0', borderRadius:10, fontSize:13,
-                  cursor:'pointer', fontFamily:FONT,
-                  border:'1.5px solid ' + (active ? colors.primary : colors.border),
-                  background: active ? colors.primary : 'transparent',
-                  color: active ? '#fff' : colors.text.muted }}>
-                {label}
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
-      {/* Default Reminder */}
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        DEFAULT REMINDER
-      </div>
-      <div style={{ marginBottom:12 }}>
-        <div style={{ padding:'14px 16px' }}>
-          <select value={profile?.defaultReminder ?? 15}
-            onChange={e => { window.__pearSync?.haptic('light'); onUpdateProfile({ defaultReminder: Number(e.target.value) }) }}
-            style={{ width:'100%', padding:'10px 12px', borderRadius:10, fontSize:13, 
-              border:`1px solid ${colors.border}`, background:colors.surface.input, color:colors.text.primary,
-              fontFamily:FONT, appearance:'none' }}>
-            <option value={0}>None</option>
-            {REMINDER_OPTIONS.map(r => (
-              <option key={r.value} value={r.value}>{r.label}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Default Group (GitHub #412) */}
-      {groups.length > 0 && (<>
-        <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-          DEFAULT GROUP
-        </div>
-        <div style={{ marginBottom:12 }}>
-          <div style={{ padding:'14px 16px' }}>
-            <select value={defaultGroupsFor(profile, groups)[0] ?? ''}
-              onChange={e => { window.__pearSync?.haptic('light'); onUpdateProfile({ defaultGroupId: e.target.value }) }}
-              style={{ width:'100%', padding:'10px 12px', borderRadius:10, fontSize:13,
-                border:`1px solid ${colors.border}`, background:colors.surface.input, color:colors.text.primary,
-                fontFamily:FONT, appearance:'none' }}>
-              <option value="">None (personal)</option>
-              {groups.map(g => (
-                <option key={g.id} value={g.id}>{g.name}</option>
-              ))}
-            </select>
-            <div style={{ fontSize:12, color:colors.text.muted, textAlign:'center', marginTop:8, lineHeight:1.5 }}>
-              New events you create on this device start in this group.
-            </div>
-          </div>
-        </div>
-      </>)}
-
-      {/* Daily Digest */}
-      {(() => {
-        const digestEnabled = profile?.digestEnabled !== false
-        const digestHour    = Number.isFinite(Number(profile?.digestHour))   ? Number(profile.digestHour)   : 9
-        const digestMinute  = Number.isFinite(Number(profile?.digestMinute)) ? Number(profile.digestMinute) : 0
-        const hhmm = String(digestHour).padStart(2, '0') + ':' + String(digestMinute).padStart(2, '0')
-        return (
-          <>
-            <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-              DAILY DIGEST
-            </div>
-            <div style={{ marginBottom:12 }}>
-              <div style={{ padding:'14px 16px', display:'flex', alignItems:'center',
-                justifyContent:'space-between' }}>
-                <div style={{ flex:1, paddingRight:12 }}>
-                  <div style={{ fontSize:13, color: colors.text.primary }}>Morning summary</div>
-                  <div style={{ fontSize:11, color:colors.text.muted, marginTop:2 }}>
-                    Notifies you of today's events so the app foregrounds and peers sync
-                  </div>
-                </div>
-                <Toggle val={digestEnabled}
-                  onChange={v => { onUpdateProfile({ digestEnabled: v }) }}
-                  accent={colors.primary} />
-              </div>
-              {digestEnabled && (
-                <div style={{ padding:'0 16px 14px', display:'flex', alignItems:'center',
-                  justifyContent:'space-between' }}>
-                  <div style={{ fontSize:13, color: colors.text.primary }}>Time</div>
-                  <input type="time" value={hhmm}
-                    onChange={e => {
-                      const [hStr, mStr] = e.target.value.split(':')
-                      const h = Number(hStr), m = Number(mStr)
-                      if (!isNaN(h) && !isNaN(m)) {
-                        window.__pearSync?.haptic('light')
-                        onUpdateProfile({ digestHour: h, digestMinute: m })
-                      }
-                    }}
-                    style={{ padding:'8px 12px', borderRadius:10, fontSize:13, 
-                      border:`1px solid ${colors.border}`, background:colors.surface.input, color:colors.text.primary,
-                      fontFamily:FONT, appearance:'none' }} />
-                </div>
-              )}
-            </div>
-          </>
-        )
-      })()}
-
-      {/* Time Format */}
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        TIME FORMAT
-      </div>
-      <div style={{ marginBottom:12 }}>
-        <div style={{ padding:'14px 16px', display:'flex', alignItems:'center',
-          justifyContent:'space-between' }}>
-          <div>
-            <div style={{ fontSize:13, color: colors.text.primary }}>24-hour time</div>
-            <div style={{ fontSize:11, color:colors.text.muted, marginTop:2 }}>
-              {use24h ? 'e.g. 14:30' : 'e.g. 2:30pm'}
-            </div>
-          </div>
-          <Toggle val={use24h} onChange={v => onUpdateProfile({ use24h: v })} accent={colors.primary} />
-        </div>
-      </div>
-
-      {/* Widget */}
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        WIDGET
-      </div>
-      <div style={{ marginBottom:12 }}>
-        <div style={{ padding:'14px 16px', display:'flex', alignItems:'center',
-          justifyContent:'space-between' }}>
-          <div style={{ flex:1, paddingRight:12 }}>
-            <div style={{ fontSize:13, color: colors.text.primary }}>Show upcoming events</div>
-            <div style={{ fontSize:11, color:colors.text.muted, marginTop:2 }}>
-              On empty days, list the next few events instead of just tomorrow
-            </div>
-          </div>
-          <Toggle val={profile?.widgetShowUpcoming === true}
-            onChange={v => { onUpdateProfile({ widgetShowUpcoming: v }) }}
-            accent={colors.primary} />
-        </div>
-      </div>
-
+        </>)}
+        {page === 'holidays' && (<>
       {/* Holidays */}
       {(() => {
         const thisYear = new Date().getFullYear()
@@ -8826,9 +8675,6 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         const filteredCountries = filterHolidayCountries(holidayQuery, allCountries)
         return (
           <>
-            <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-              HOLIDAYS{anyEnabled ? ` (${activeCountries.size} ON)` : ''}
-            </div>
             <div style={{ marginBottom:12,
               opacity: holidayWorking ? 0.6 : 1, transition:'opacity 0.2s' }}>
               <div style={{ padding:'14px 16px' }}>
@@ -8841,7 +8687,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                     borderRadius:10, fontSize:13, border:`1px solid ${colors.border}`,
                     background:colors.surface.input, color:colors.text.primary, fontFamily:FONT, outline:'none' }}
                 />
-                <div style={{ maxHeight:280, overflowY:'auto', WebkitOverflowScrolling:'touch' }}>
+                <div>
                   {filteredCountries.length === 0 ? (
                     <div style={{ fontSize:12, color:colors.text.muted, textAlign:'center', padding:'12px 0' }}>
                       No matching countries.
@@ -8872,30 +8718,12 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         )
       })()}
 
+        </>)}
+        {page === 'birthdays' && (<>
       <BirthdaysSection events={events} saveEvent={saveEvent} deleteEventSeries={deleteEventSeries} />
-
-      </div>
-
-      {/* Advanced */}
-      <div style={{ background: colors.surface.card, borderRadius:12, marginBottom:16, overflow:'hidden' }}>
-        <div onClick={() => { window.__pearSync?.haptic('light'); setAdvancedOpen(o => !o) }}
-          style={{ display:'flex', alignItems:'center', justifyContent:'space-between',
-            padding:'14px 16px', cursor:'pointer' }}>
-          <div style={{ fontSize:15, color:colors.text.primary }}>
-            Advanced settings
-          </div>
-          <CaretRight size={16} weight="regular" color="var(--color-muted)"
-            style={{ transition: 'transform 0.3s', transform: advancedOpen ? 'rotate(90deg)' : 'rotate(0deg)', display: 'inline-block' }} />
-        </div>
-      </div>
-
-      <div style={{ maxHeight: advancedOpen ? '3000px' : '0px', overflow:'hidden',
-        transition:'max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1)' }}>
-
+        </>)}
+        {page === 'devices' && (<>
       {/* Devices (TODO #11 Phase 4) */}
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        DEVICES
-      </div>
       <div style={{ marginBottom:12 }}>
         <div style={{ padding:'0 16px 14px' }}>
           <button onClick={() => { startDevicePairing() }}
@@ -9030,10 +8858,9 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         </div>
       </div>
 
+        </>)}
+        {page === 'importexport' && (<>
       {/* Import & Export */}
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        IMPORT & EXPORT
-      </div>
       <div style={{ marginBottom:12 }}>
         <div style={{ padding:'14px 16px', display:'flex', flexDirection:'column', gap:10 }}>
             <input ref={icsFileRef} type="file" accept=".ics,.ical,.enc,text/calendar,application/octet-stream"
@@ -9170,11 +8997,10 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         </div>
       </div>
 
+        </>)}
+        {page === 'connection' && (<>
       {/* Connection — the off-LAN relay backstop (TODO #130) */}
       {relayStatus?.configured && (<>
-        <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-          CONNECTION
-        </div>
         <div style={{ marginBottom:12 }}>
           <div style={{ padding:'0 16px 14px' }}>
             <div style={{ padding:'12px 14px', borderRadius:10, border:`1px solid ${colors.border}`,
@@ -9214,23 +9040,10 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         </div>
       </>)}
 
-      {/* Recovery phrase (proposals/2026-10-22-phrase-recovers-calendars.md). */}
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        RECOVERY PHRASE
-      </div>
-      <div style={{ padding:'0 16px 14px', display:'flex', flexDirection:'column', gap:10, fontFamily:FONT }}>
-        <div style={{ fontSize:13, color: colors.text.muted, lineHeight:1.5 }}>
-          12 words that bring back who you are on a new device, and your calendars if you use a seeder.
-        </div>
-        <Button variant="secondary" onClick={() => setShowPhrase(true)}>Show my recovery phrase</Button>
-      </div>
-      {showPhrase && <RecoveryPhraseSheet onDismiss={() => setShowPhrase(false)} />}
-
+        </>)}
+        {page === 'seeders' && (<>
       {/* Seeders: PeerLoom Seeder and the older PearCal seeder (blind peer) in
           one section, one scan for both (pearcircle #248 is the template). */}
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        SEEDERS
-      </div>
       <div style={{ marginBottom:12 }}>
         <div style={{ padding:'0 16px 14px', display:'flex', flexDirection:'column', gap:10, fontFamily:FONT }}>
           <div style={{ fontSize:13, color: colors.text.muted, lineHeight:1.5 }}>
@@ -9453,6 +9266,8 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         </div>
       </div>
 
+        </>)}
+        {page === 'storage' && (<>
       {/* Storage */}
       {reportOpen && reclaimResult && (
         <div onClick={() => setReportOpen(null)}
@@ -9711,9 +9526,6 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
           </div>
         </div>
       )}
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        STORAGE
-      </div>
       <div style={{ marginBottom:12 }}>
         <div style={{ padding:'14px 16px', display:'flex', flexDirection:'column', gap:8 }}>
         <button onClick={async () => {
@@ -9838,28 +9650,109 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         </div>
       </div>
 
-      <div style={{ fontSize:11, color:colors.text.muted, letterSpacing:'0.08em', textAlign:'center', marginTop:16, marginBottom:8 }}>
-        RESET
-      </div>
-      <div style={{ marginBottom:12 }}>
-        <div style={{ padding:'14px 16px' }}>
-          <button onClick={() => {
-            setResetMode(null); setResetTyped(''); setResetError(null)
-            setResetSheet(true)
-          }}
-            style={{ display:'flex', alignItems:'center', gap:10, width:'100%',
-              padding:'12px 14px', borderRadius:10, cursor:'pointer',
-              border:`1px solid ${colors.border}`, background:'transparent', fontFamily:FONT }}>
-            <div style={{ flex:1, textAlign:'left' }}>
-              <div style={{ fontSize:14, color:'#d04' }}>Reset app data</div>
-              <div style={{ fontSize:11, color:colors.text.muted }}>
-                Clear this device's calendar and groups, and optionally start over as a new user
-              </div>
-            </div>
-          </button>
+        </>)}
+      </>) : (<>
+      {/* Account row */}
+      <div onClick={() => openPage('account')} style={{ display:'flex', alignItems:'center', gap:14, cursor:'pointer',
+        background:colors.surface.card, borderRadius:12, padding:'12px 16px', marginBottom:24 }}>
+        <div style={{ width:52, height:52, borderRadius:'50%', background:profile?.color ?? '#6C9BF5', flexShrink:0,
+          display:'flex', alignItems:'center', justifyContent:'center', fontSize:22, color:'#fff', overflow:'hidden' }}>
+          {hasPhoto
+            ? <img src={profile.avatar} alt="avatar" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
+            : (profile?.name ?? '?').slice(0,1).toUpperCase()}
         </div>
+        <div style={{ flex:1, minWidth:0 }}>
+          <div style={{ fontSize:18, fontWeight:500, color:colors.text.primary }}>{profile?.name ?? 'My Name'}</div>
+          <div style={{ fontSize:13, color:colors.text.muted }}>Name and photo</div>
+        </div>
+        <CaretRight size={16} weight="regular" color="var(--color-muted)" />
       </div>
 
+      {settingsGroup('General', [
+        settingsRow({ label:'Appearance', value: THEME_MODES.find(m => m.value === themeMode)?.label,
+          onClick: () => setChoice({ title:'Appearance', value: themeMode, options: THEME_MODES, onPick: v => onChangeThemeMode(v) }) }),
+        settingsRow({ label:'Start week on', value: weekStart === 1 ? 'Monday' : 'Sunday',
+          onClick: () => setChoice({ title:'Start week on', value: weekStart, options: [{ label:'Sunday', value:0 }, { label:'Monday', value:1 }], onPick: v => onUpdateProfile({ weekStart: v }) }) }),
+        settingsRow({ label:'Opens in', value: STARTUP_VIEWS.find(v => v.value === defaultStartupView(profile, 'month'))?.label,
+          onClick: () => setChoice({ title:'Opens in', value: defaultStartupView(profile, 'month'), options: STARTUP_VIEWS, onPick: v => onUpdateProfile({ defaultView: v }) }) }),
+        settingsRow({ label:'24-hour time', sub: use24h ? 'e.g. 14:30' : 'e.g. 2:30pm',
+          right: <Toggle val={use24h} onChange={v => onUpdateProfile({ use24h: v })} accent={colors.primary} /> }),
+      ])}
+
+      {(() => {
+        const reminderOpts = [{ label:'None', value:0 }, ...REMINDER_OPTIONS]
+        const remVal = profile?.defaultReminder ?? 15
+        const groupVal = defaultGroupsFor(profile, groups)[0] ?? ''
+        const groupOpts = [{ label:'None (personal)', value:'' }, ...groups.map(g => ({ label:g.name, value:g.id }))]
+        const nHol = (profile?.holidayCountries ?? []).length
+        const nBday = listBirthdays(events).length
+        return settingsGroup('Events', [
+          settingsRow({ label:'Default reminder', value: reminderOpts.find(r => r.value === remVal)?.label,
+            onClick: () => setChoice({ title:'Default reminder', value: remVal, options: reminderOpts, onPick: v => onUpdateProfile({ defaultReminder: Number(v) }) }) }),
+          groups.length > 0 && settingsRow({ label:'Default group', value: groupOpts.find(o => o.value === groupVal)?.label,
+            onClick: () => setChoice({ title:'Default group', note:'New events you create on this device start in this group.', value: groupVal, options: groupOpts, onPick: v => onUpdateProfile({ defaultGroupId: v }) }) }),
+          settingsRow({ label:'Holidays', value: nHol === 0 ? 'Off' : nHol === 1 ? '1 country' : nHol + ' countries', onClick: () => openPage('holidays') }),
+          settingsRow({ label:'Birthdays', value: nBday > 0 ? String(nBday) : undefined, onClick: () => openPage('birthdays') }),
+        ])
+      })()}
+
+      {(() => {
+        const digestEnabled = profile?.digestEnabled !== false
+        const digestHour    = Number.isFinite(Number(profile?.digestHour))   ? Number(profile.digestHour)   : 9
+        const digestMinute  = Number.isFinite(Number(profile?.digestMinute)) ? Number(profile.digestMinute) : 0
+        const hhmm = String(digestHour).padStart(2, '0') + ':' + String(digestMinute).padStart(2, '0')
+        return settingsGroup('Notifications', [
+          settingsRow({ label:'Morning summary', sub:"A notification each morning with the day's events. It also lets the app sync while you're not using it.",
+            right: <Toggle val={digestEnabled} onChange={v => { onUpdateProfile({ digestEnabled: v }) }} accent={colors.primary} /> }),
+          digestEnabled && settingsRow({ label:'Summary time',
+            right: <input type="time" value={hhmm}
+              onChange={e => {
+                const [hStr, mStr] = e.target.value.split(':')
+                const h = Number(hStr), m = Number(mStr)
+                if (!isNaN(h) && !isNaN(m)) { window.__pearSync?.haptic('light'); onUpdateProfile({ digestHour: h, digestMinute: m }) }
+              }}
+              style={{ padding:'6px 10px', borderRadius:8, fontSize:14, border:`1px solid ${colors.border}`,
+                background:colors.surface.input, color:colors.text.primary, fontFamily:FONT, appearance:'none' }} /> }),
+          settingsRow({ label:'Widget shows upcoming events', sub:'On empty days, list the next few events instead of just tomorrow.',
+            right: <Toggle val={profile?.widgetShowUpcoming === true} onChange={v => { onUpdateProfile({ widgetShowUpcoming: v }) }} accent={colors.primary} /> }),
+        ])
+      })()}
+
+      {settingsGroup('Devices & backup', [
+        settingsRow({ label:'Linked devices', onClick: () => openPage('devices') }),
+        settingsRow({ label:'Recovery phrase', onClick: () => setShowPhrase(true) }),
+        settingsRow({ label:'Seeders', onClick: () => openPage('seeders') }),
+        settingsRow({ label:'Import & export', onClick: () => openPage('importexport') }),
+      ])}
+
+      {settingsGroup('Advanced', [
+        relayStatus?.configured && settingsRow({ label:'Connection', value: relayStatus.useRelay === false ? 'Direct only' : 'Relay on', onClick: () => openPage('connection') }),
+        settingsRow({ label:'Storage', onClick: () => openPage('storage') }),
+        settingsRow({ label:'Reset app data', danger:true, onClick: () => { setResetMode(null); setResetTyped(''); setResetError(null); setResetSheet(true) } }),
+      ])}
+
+      {settingsGroup(null, [
+        settingsRow({ label:'About & help', onClick: () => { window.__pearSync?.haptic('light'); onOpenAbout?.() } }),
+      ])}
+      </>)}
+
+      {showPhrase && <RecoveryPhraseSheet onDismiss={() => setShowPhrase(false)} />}
+      {choice && (
+        <BottomSheet onClose={() => setChoice(null)}>
+          <div style={{ padding:'0 20px 20px' }}>
+            <div style={{ fontSize:17, fontWeight:600, color:colors.text.primary, marginBottom:4 }}>{choice.title}</div>
+            {choice.note && <div style={{ fontSize:13, color:colors.text.muted, marginBottom:8 }}>{choice.note}</div>}
+            {choice.options.map(o => (
+              <div key={String(o.value)} onClick={() => { window.__pearSync?.haptic('light'); choice.onPick(o.value); setChoice(null) }}
+                style={{ display:'flex', alignItems:'center', padding:'14px 4px', cursor:'pointer',
+                  borderBottom:`1px solid ${colors.divider}`, fontSize:15, color:colors.text.primary }}>
+                <span style={{ flex:1 }}>{o.label}</span>
+                {o.value === choice.value && <Check size={18} weight="bold" color="var(--color-accent)" />}
+              </div>
+            ))}
+          </div>
+        </BottomSheet>
+      )}
       {resetSheet && (
         <BottomSheet closeRef={closeResetSheetRef}
           onClose={() => { if (!resetBusy) { setResetSheet(false); setResetMode(null) } }}>
@@ -9981,18 +9874,6 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
           </div>
         </BottomSheet>
       )}
-
-
-      </div>
-
-      {/* About used to be its own tab (TODO #205). */}
-      <div onClick={() => { window.__pearSync?.haptic('light'); onOpenAbout?.() }}
-        style={{ background: colors.surface.card, borderRadius:12, marginBottom:16, padding:'14px 16px',
-          display:'flex', alignItems:'center', gap:10, cursor:'pointer' }}>
-        <Info size={18} weight="regular" color="var(--color-text)" />
-        <div style={{ flex:1, fontSize:15, color:colors.text.primary }}>About & help</div>
-        <CaretRight size={16} weight="regular" color="var(--color-muted)" />
-      </div>
 
       {pairHost && (
         <PairingHostModal data={pairHost} error={pairHostError}
