@@ -1368,10 +1368,17 @@ export default function App ({ db, notifs, sync }) {
         await notifs?.cancelForEvent(id)
       }
     }
+    // Close the sheet first so the event can be seen fading out of the
+    // calendar instead of vanishing.
+    setModal(null)
+    const gone = [...document.querySelectorAll('[data-event-id]')].filter(el => el.dataset.eventId === id)
+    if (gone.length && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      await Promise.all(gone.map(el => el.animate?.([{ opacity:1 }, { opacity:0, transform:'scale(0.97)' }],
+        { duration:220, easing:'ease-in', fill:'forwards' })?.finished)).catch(() => {})
+    }
     setEvents(prev => prev.filter(e =>
       e.id !== id &&
       !(e.isShadow && e.sourceEventId === id && e.creatorId === myId)))
-    setModal(null)
     notifs?.reconcile?.()
   }, [db, notifs, sync, events, profile])
 
@@ -2771,9 +2778,9 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
                     {placed.map(({ e, top, height, c }) => {
                       const cs = derivedEventColors(e, groups)
                       return (
-                        <div key={e.id} onClick={ev => { ev.stopPropagation(); window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...e } }) }}
+                        <div key={e.id} data-event-id={e.id} onClick={ev => { ev.stopPropagation(); window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...e } }) }}
                           style={{ position:'absolute', top, height, left: `calc(${c} * 100% / ${n} + 1px)`, width: `calc(100% / ${n} - 2px)`,
-                            borderRadius:4, overflow:'hidden', cursor:'pointer',
+                            borderRadius:4, overflow:'hidden', cursor:'pointer', animation:'pearFadeIn 200ms ease',
                             background: (cs[0] ?? e.color) + '55', ...leftStripeStyle(cs, 2),
                             padding:'1px 2px 1px 4px', fontSize:10, fontWeight:500, lineHeight:1.2,
                             color:colors.text.primary, wordBreak:'break-word' }}>
@@ -2944,7 +2951,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
             const creatorName = isShadow ? shadowCreatorName(ev, groups) : null
             const cs = derivedEventColors(ev, groups)
             return (
-            <div key={ev.id} onClick={() => { if (isShadow && !shadowEditable) return; window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...ev } }) }}
+            <div key={ev.id} data-event-id={ev.id} onClick={() => { if (isShadow && !shadowEditable) return; window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...ev } }) }}
               style={{ padding:'4px 10px 4px 14px', borderRadius:8, marginBottom:4,
                 cursor: (isShadow && !shadowEditable) ? 'default' : 'pointer',
                 opacity: isShadow ? 0.6 : 1, fontStyle: isShadow ? 'italic' : 'normal',
@@ -2986,9 +2993,9 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
             const creatorName = isShadow ? shadowCreatorName(ev, groups) : null
             const cs = derivedEventColors(ev, groups)
             return (
-              <div key={ev.id}
+              <div key={ev.id} data-event-id={ev.id}
                 onClick={(e) => { e.stopPropagation(); if (isShadow && !shadowEditable) return; window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...ev } }) }}
-                style={{ position:'absolute', top, height: Math.max(height, 30),
+                style={{ position:'absolute', top, height: Math.max(height, 30), animation:'pearFadeIn 200ms ease',
                   left: colLeft, width: `calc(${colWidth} - 4px)`,
                   borderRadius:8, cursor: (isShadow && !shadowEditable) ? 'default' : 'pointer', overflow:'hidden',
                   opacity: isShadow ? 0.6 : 1, fontStyle: isShadow ? 'italic' : 'normal',
@@ -4579,7 +4586,7 @@ function EventCard ({ ev, onClick, compact, isPast, use24h, myRsvpStatus, myProf
   // GitHub #400: who added a shared event, when it was someone else.
   const addedBy = compact ? null : eventAddedByName(ev, groups, myProfileId)
   return (
-    <div onClick={() => { if (isShadow && !shadowEditable) return; window.__pearSync?.haptic('light'); onClick?.() }}
+    <div data-event-id={ev.id} onClick={() => { if (isShadow && !shadowEditable) return; window.__pearSync?.haptic('light'); onClick?.() }}
       style={{ display:'flex', gap:12, alignItems:'flex-start',
         padding:compact ? '10px 12px 10px 18px' : '12px 14px 12px 20px',
         borderRadius:12, cursor: (isShadow && !shadowEditable) ? 'default' : 'pointer', background: colors.surface.card,
