@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatTime, derivedEventColors, leftStripeStyle, eventAddedByName } from '../../ui-shared/index.js'
 import { linksInText, pearLinkLabel, eventLink, openPearLink } from '../../ui-shared/lib/pearLinks.js'
+import { isTimedMultiDay, timedEndDate } from '../../ui-shared/lib/timedSpan.js'
 
 const POPOVER_WIDTH = 260
 
@@ -81,7 +82,9 @@ export function EventInspector ({ tokens, ev, anchor, groupsById, myId, use24h, 
       <div style={{ fontSize: 12, color: tokens.muted, marginBottom: 6, fontVariantNumeric: 'tabular-nums' }}>
         {ev.allDay
           ? 'All day · ' + ev.date
-          : ev.date + ' · ' + formatTime(ev.start, use24h) + (ev.end ? '–' + formatTime(ev.end, use24h) : '')}
+          : isTimedMultiDay(ev)
+            ? ev.date + ' · ' + formatTime(ev.start, use24h) + ' – ' + timedEndDate(ev) + ' · ' + formatTime(ev.end, use24h)
+            : ev.date + ' · ' + formatTime(ev.start, use24h) + (ev.end ? '–' + formatTime(ev.end, use24h) : '')}
       </div>
       {groupNames.length > 0 && (
         <div style={{ fontSize: 11, color: tokens.muted, marginBottom: 5 }}>

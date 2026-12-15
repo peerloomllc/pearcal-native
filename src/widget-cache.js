@@ -103,7 +103,9 @@ async function readDayEvents (db, date, { profileId, isInvitedToEvent, ownedGrou
       // on it would drop the event for its whole day. It stays live until the
       // day is over — never prune it here. (Yesterday's copy of it is picked up
       // separately by readCarriedEvents.)
-      const cutoff = wrapsPastMidnight(value) ? null : (value.end || value.start)
+      // Same for a timed event that ends on a later day (TODO #198).
+      const endsLater = value.endDate && value.endDate > value.date
+      const cutoff = (wrapsPastMidnight(value) || endsLater) ? null : (value.end || value.start)
       if (cutoff && cutoff < nowHHMM) continue
     }
     const prev = byId.get(value.id)
@@ -140,8 +142,18 @@ async function readSpans (db, toDate, { profileId, isInvitedToEvent, ownedGroupI
 // The spans covering `date`, excluding any that start on it: those already come
 // from readDayEvents and would otherwise be listed twice. `endDate` is
 // inclusive, so a span ending on `date` still runs that day.
-function spansOn (spans, date) {
-  return spans.filter(v => v.date < date && v.endDate >= date).map(normalize)
+//
+// A timed span (TODO #198) shows as an all-day row on its middle days and as a
+// carried "Until 2:00 AM" row on its last day, dropped once it has ended today.
+function spansOn (spans, date, nowHHMM) {
+  const out = []
+  for (const v of spans) {
+    if (!(v.date < date && v.endDate >= date)) continue
+    if (v.allDay) out.push(normalize(v))
+    else if (v.endDate > date) out.push({ ...normalize(v), allDay: true, start: null, end: null })
+    else if (!nowHHMM || !v.end || v.end > nowHHMM) out.push({ ...normalize(v), carried: true })
+  }
+  return out
 }
 
 // Yesterday's events that run past midnight and are *still* running right now.
@@ -155,6 +167,7 @@ async function readCarriedEvents (db, date, { profileId, isInvitedToEvent, owned
   for await (const { value } of db.createReadStream({ gt, lt })) {
     if (value.isShadow) continue
     if (value.allDay || !wrapsPastMidnight(value)) continue
+    if (value.endDate && value.endDate > value.date) continue  // a span: readSpans has it (TODO #198)
     if (!nowHHMM || value.end <= nowHHMM) continue  // already ended earlier today
     if (profileId && isInvitedToEvent && !isInvitedToEvent(value, profileId, ownedGroupIds)) continue
     if (visibility && !widgetEventVisible(value, visibility)) continue
@@ -236,7 +249,11 @@ async function computeDay (db, date, prevDate, spans, opts) {
     // empty, so a future day needs a real floor rather than no time at all.
     nowHHMM: opts.nowHHMM || '00:00',
   })
-  const events = mergeCarried([...own, ...spansOn(spans, date)].sort(byDayOrder), carried)
+  const spanRows = spansOn(spans, date, opts.nowHHMM)
+  const events = mergeCarried(
+    [...own, ...spanRows.filter(e => !e.carried)].sort(byDayOrder),
+    [...spanRows.filter(e => e.carried), ...carried],
+  )
   return { date, events, slots: buildSlots(events) }
 }
 
