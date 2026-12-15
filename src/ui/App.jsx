@@ -4749,6 +4749,9 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
       ? { ...e, endDate: timedEndDate(e) } : e
   })
   const timedRepeats = !!ev.recurrenceId || (ev.recurrence ?? 'none') !== 'none'
+  // Opening an existing event shows a read-only details card first; Edit
+  // switches to the form (TODO #200).
+  const [viewing, setViewing] = useState(modal.mode === 'edit')
   const [timeErr, setTimeErr] = useState('')
   const origDate = modal.mode === 'edit' ? modal.event.date : null
   const set = (k, v) => setEv(e => ({ ...e, [k]:v }))
@@ -4970,6 +4973,92 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
     ev.creatorId === 'system' ||
     (ev.editPermission === 'creator' && !(ev.creatorId && profile?.id && ev.creatorId === profile.id))
   )
+
+  const rsvpResponse = (modal.mode === 'edit' && ev.rsvpEnabled && !isEventCreator) ? (
+            <div>
+              <Label>Your Response</Label>
+              <div style={{ display:'flex', gap:8 }}>
+                {[['going','Going'],['declined','Decline']].map(([val, label]) => (
+                  <button key={val} onClick={() => respondRsvp(val)}
+                    style={{ flex:1, padding:'10px 0', borderRadius:10, fontSize:14, 
+                      cursor:'pointer',
+                      border:'1.5px solid ' + (myRsvp === val ? (val === 'going' ? '#5DBF8A' : '#D45F7A') : colors.border),
+                      background: myRsvp === val ? (val === 'going' ? '#5DBF8A' : '#D45F7A') : 'transparent',
+                      color: myRsvp === val ? '#fff' : colors.text.muted }}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+  ) : null
+
+  if (viewing) {
+    const isHolidayEv = ev.creatorId === 'system'
+    const day = d => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric', year:'numeric' })
+    const when = ev.allDay
+      ? (ev.endDate && ev.endDate > ev.date ? `${day(ev.date)} – ${day(ev.endDate)}` : day(ev.date)) + ' · All day'
+      : isTimedMultiDay(ev)
+        ? timedRangeLabel(ev, profile?.use24h)
+        : `${day(ev.date)} · ${formatTime(ev.start, profile?.use24h)}${ev.end ? ' – ' + formatTime(ev.end, profile?.use24h) : ''}`
+    const groupNames = (ev.groups ?? []).map(id => groups.find(g => g.id === id)?.name).filter(Boolean)
+    const addedBy = eventAddedByName(modal.event, groups, profile?.id)
+    const cs = derivedEventColors(ev, groups)
+    const row = { display:'flex', gap:10, alignItems:'flex-start', fontSize:14, color:colors.text.primary }
+    return (
+      <BottomSheet onClose={() => setModal(null)} zIndex={100} closeRef={bsCloseRef}>
+        <div style={{ position:'sticky', top:0, zIndex:10, background:'var(--color-bg)',
+          padding:'12px 20px', display:'flex', justifyContent:'flex-end', alignItems:'center', gap:10 }}>
+          {!isHolidayEv && (
+            <button onClick={() => setViewing(false)}
+              style={{ ...pillBtn, padding:'7px 16px', fontSize:13, display:'flex', alignItems:'center', gap:6 }}>
+              <PencilSimple size={14} weight="regular" /> {formLocked ? 'More' : 'Edit'}
+            </button>
+          )}
+          <button onClick={() => bsCloseRef.current?.()} style={{ ...iconBtn, fontSize:20 }}>✕</button>
+        </div>
+        <div style={{ padding:'0 20px 24px', display:'flex', flexDirection:'column', gap:14,
+          animation: 'pearFadeUp 150ms var(--easing) both' }}>
+          <div style={{ paddingLeft:12, ...leftStripeStyle(cs, 4) }}>
+            <div style={{ fontSize:22, fontWeight:600, color:colors.text.primary, lineHeight:1.25 }}>{ev.title}</div>
+            <div style={{ fontSize:14, color:colors.text.secondary, marginTop:4 }}>{when}</div>
+            {timedRepeats && <div style={{ fontSize:13, color:colors.text.muted, marginTop:2 }}>Repeats</div>}
+            {addedBy && <div style={{ fontSize:12, color:colors.text.muted, marginTop:2 }}>Added by {addedBy}</div>}
+          </div>
+          {ev.location ? (
+            <div style={row}><MapPin size={18} weight="regular" color="var(--color-muted)" style={{ flexShrink:0, marginTop:1 }} />
+              <span style={{ minWidth:0, overflowWrap:'anywhere' }}>{ev.location}</span></div>
+          ) : null}
+          {ev.meetingLink ? (
+            <div style={{ ...row, cursor:'pointer' }} onClick={() => window.__pearSync?.openURL(ev.meetingLink.trim())}>
+              <ArrowSquareOut size={18} weight="regular" color="var(--color-accent)" style={{ flexShrink:0, marginTop:1 }} />
+              <span style={{ color:colors.primary, textDecoration:'underline', minWidth:0, overflowWrap:'anywhere' }}>
+                {ev.meetingLink.trim().replace(/^https?:\/\//, '')}</span></div>
+          ) : null}
+          {groupNames.length > 0 ? (
+            <div style={row}><Users size={18} weight="regular" color="var(--color-muted)" style={{ flexShrink:0, marginTop:1 }} />
+              <span>{groupNames.join(', ')}</span></div>
+          ) : null}
+          {ev.desc ? (
+            <div>
+              <div style={{ fontSize:14, color:colors.text.primary, whiteSpace:'pre-wrap', overflowWrap:'anywhere',
+                userSelect:'text', WebkitUserSelect:'text' }}>{ev.desc}</div>
+              <PearLinkRows text={ev.desc} />
+            </div>
+          ) : null}
+          {ev.privateNote ? (
+            <div>
+              <Label>Private Notes</Label>
+              <div style={{ fontSize:14, color:colors.text.secondary, whiteSpace:'pre-wrap', overflowWrap:'anywhere' }}>{ev.privateNote}</div>
+            </div>
+          ) : null}
+          {rsvpResponse}
+          {isHolidayEv && (
+            <div style={{ fontSize:12, color:colors.text.muted }}>Public holiday. Turn holidays off in Profile to remove them all.</div>
+          )}
+        </div>
+      </BottomSheet>
+    )
+  }
 
   return (
     <BottomSheet onClose={() => setModal(null)} zIndex={100} closeRef={bsCloseRef}>
@@ -5593,23 +5682,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
 
           </div>
 
-          {modal.mode === 'edit' && ev.rsvpEnabled && !isEventCreator && (
-            <div>
-              <Label>Your Response</Label>
-              <div style={{ display:'flex', gap:8 }}>
-                {[['going','Going'],['declined','Decline']].map(([val, label]) => (
-                  <button key={val} onClick={() => respondRsvp(val)}
-                    style={{ flex:1, padding:'10px 0', borderRadius:10, fontSize:14, 
-                      cursor:'pointer',
-                      border:'1.5px solid ' + (myRsvp === val ? (val === 'going' ? '#5DBF8A' : '#D45F7A') : colors.border),
-                      background: myRsvp === val ? (val === 'going' ? '#5DBF8A' : '#D45F7A') : 'transparent',
-                      color: myRsvp === val ? '#fff' : colors.text.muted }}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          {rsvpResponse}
 
           {(() => {
             const isCreator = ev.creatorId && profile?.id && ev.creatorId === profile.id
