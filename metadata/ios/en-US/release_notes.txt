@@ -1,21 +1,15 @@
-New Features
+## What's Changed
 
-  - Events can now span several days with start and end times, like a trip from Dec 31 at 11 PM to Jan 2 at 2 AM. Pick a start date and time and an end date and time separately.
-  - Multi-day events show as a bar across the days in the month view.
-  - The week view is now a time grid: seven days side by side with hours down the side. Tap an empty slot to add an event at that time.
-  - Tapping an event now shows a clean details card first. Tap Edit to change it.
+New Features
+  - Move events by dragging: on your phone, press and hold an event in Day or Week view, then drag it to a new time, or to another day in Week view.
+  - Change how long an event lasts by dragging its top or bottom edge, on phones and on desktop.
+  - A short one-time tip shows you how the new dragging works.
+  - Settings > Send log lets you share the app's recent activity log with us when reporting a problem.
 
 Improvements
-
-  - Settings has been redesigned: short grouped lists showing your current choices, with Holidays, Birthdays, Linked devices, Seeders, Import & export and Storage each on their own page.
-  - The Profile tab is now called Settings, and About & help lives inside it. The bottom bar has three tabs.
-  - A simpler calendar header and one floating + button for adding events in every view.
-  - The event form now reads simply: All day, Starts, Ends.
-  - Text and icons are easier to read, and events in the day view are bolder.
-  - Smoother motion: swiping between months, weeks and days slides, views fade in, and deleted events fade away. Turn on your phone's reduce motion setting to switch these off.
-  - The desktop settings window now uses the same order and names as the phone.
+  - The desktop app now keeps its own activity log, so problems are easier to track down.
+  - Linked devices now warns you if this device can't send its changes yet.
 
 Bug Fixes
-
-  - Fixed the Groups page showing up blank in version 1.0.62.
-  - On desktop, clicking a PearCal invite link now opens the join window.
+  - Fixed members sometimes disappearing from a shared group after a device that had been offline for a while caught up. Members who went missing will reappear the next time they open the app.
+  - Fixed linked devices that only synced one way: if linking was interrupted, the device now finishes linking by itself the next time both apps are open.
