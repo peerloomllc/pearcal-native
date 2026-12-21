@@ -9728,6 +9728,12 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       {settingsGroup('Advanced', [
         relayStatus?.configured && settingsRow({ label:'Connection', value: relayStatus.useRelay === false ? 'Direct only' : 'Relay on', onClick: () => openPage('connection') }),
         settingsRow({ label:'Storage', onClick: () => openPage('storage') }),
+        // TODO #152: the app's recent log, for sending with a problem report.
+        settingsRow({ label:'Send log', onClick: async () => {
+          window.__pearSync?.haptic('light')
+          const text = await db?.getLogTail?.().catch(() => '') || 'No log yet.'
+          sync?.nativeShare('PearCal log', text)
+        } }),
         settingsRow({ label:'Reset app data', danger:true, onClick: () => { setResetMode(null); setResetTyped(''); setResetError(null); setResetSheet(true) } }),
       ])}
 

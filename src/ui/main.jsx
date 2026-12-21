@@ -97,6 +97,7 @@ const db = {
   removeBrokenGroup: (id)    => window.__pearDB.call('removeBrokenGroup', id),
   setMemberNickname: (groupId, nick) => window.__pearDB.call('setMemberNickname', groupId, nick),
   getReminders:  (id)     => window.__pearDB.call('getReminders', id),
+  getLogTail:    ()       => window.__pearDB.call('getLogTail'),
   putReminders:  (id, r)  => window.__pearDB.call('putReminders', id, r),
   getRsvp:       (eid, mid)       => window.__pearDB.call('getRsvp', eid, mid),
   listRsvps:     (eid)            => window.__pearDB.call('listRsvps', eid),
