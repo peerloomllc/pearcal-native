@@ -1871,6 +1871,17 @@ export default function App ({ db, notifs, sync }) {
     return () => clearTimeout(t)
   }, [ready, profile?.onboardingComplete, profile?.recoveryPhraseIntroSeen, profile?.tourPending, showEncryptionNotice, showDonationReminder])
 
+  // One-time tip for dragging events (PR #447): after the tour and the other
+  // one-time screens, so two never stack.
+  const [showDragTip, setShowDragTip] = useState(false)
+  useEffect(() => {
+    if (!ready || !profile || !profile.onboardingComplete) return
+    if (profile.dragTipSeen || profile.tourPending || !profile.recoveryPhraseIntroSeen) return
+    if (showEncryptionNotice || showDonationReminder || showPhraseIntro) return
+    const t = setTimeout(() => setShowDragTip(true), 1500)
+    return () => clearTimeout(t)
+  }, [ready, profile?.onboardingComplete, profile?.dragTipSeen, profile?.tourPending, profile?.recoveryPhraseIntroSeen, showEncryptionNotice, showDonationReminder, showPhraseIntro])
+
   // Plain dark screen while the WebView data loads. Matches the RN loading
   // screen background (#111) so the handoff is seamless, with no second icon
   // flashing between the native loading screen and the calendar.
@@ -2233,6 +2244,13 @@ export default function App ({ db, notifs, sync }) {
           <EncryptionNoticeModal onDismiss={() => {
             updateProfile({ encryptionNoticeSeen: true })
             setShowEncryptionNotice(false)
+          }} />
+        )}
+        {showDragTip && !showOnboarding && (
+          <DragTipModal onDismiss={() => {
+            window.__pearSync?.haptic('light')
+            updateProfile({ dragTipSeen: true })
+            setShowDragTip(false)
           }} />
         )}
         {qrGroup && <QRModal link={qrGroup.link} onClose={() => setQrGroup(null)} />}
@@ -3979,6 +3997,77 @@ function EncryptionNoticeModal ({ onDismiss }) {
         </div>
         <div style={{ fontSize:14, color:colors.text.muted, lineHeight:'1.7' }}>
           If an existing group stops syncing, recreate it with everyone on the latest version.
+        </div>
+        <button onClick={onDismiss}
+          style={{ ...pillBtn, width:'100%', padding:'13px', fontSize:15,
+            display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
+          Got it
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// One-time tip for dragging events on phones (PR #447). A looping mini day
+// column: an event is pressed and held, dragged an hour later, then its
+// bottom edge is stretched. Pure CSS, no interaction.
+const DRAG_TIP_CSS = `
+@keyframes pcDragBlock {
+  0%   { top:6px;  height:34px; transform:scale(1);    opacity:0 }
+  4%   { opacity:1 }
+  12%  { top:6px;  transform:scale(1.04); box-shadow:0 6px 16px rgba(0,0,0,0.35) }
+  40%  { top:46px; transform:scale(1.04) }
+  48%  { top:46px; height:34px; transform:scale(1); box-shadow:none }
+  58%  { height:34px }
+  82%  { height:54px }
+  92%  { top:46px; height:54px; opacity:1 }
+  100% { top:46px; height:54px; opacity:0 }
+}
+@keyframes pcDragFinger {
+  0%, 3%   { top:13px; opacity:0; transform:scale(1.3) }
+  8%       { top:13px; opacity:0.9; transform:scale(1) }
+  12%      { top:13px; opacity:0.9 }
+  40%      { top:53px; opacity:0.9 }
+  46%      { top:53px; opacity:0 }
+  52%      { top:72px; opacity:0 }
+  58%      { top:72px; opacity:0.9 }
+  82%      { top:92px; opacity:0.9 }
+  88%, 100% { top:92px; opacity:0 }
+}`
+
+function DragTipModal ({ onDismiss }) {
+  useBackHandler(true, onDismiss)
+  const hours = ['9 AM', '10 AM', '11 AM', '12 PM']
+  return (
+    <div style={{ position:'fixed', inset:0, zIndex:490, background:'rgba(0,0,0,0.75)',
+      display:'flex', alignItems:'center', justifyContent:'center', padding:'0 28px', animation:'pearFadeIn 180ms ease' }}>
+      <style>{DRAG_TIP_CSS}</style>
+      <div style={{ background: colors.surface.base, borderRadius:20, padding:'28px 24px', width:'100%', maxWidth:360, animation:'pearPopIn 200ms var(--easing)',
+        display:'flex', flexDirection:'column', alignItems:'center', gap:16, textAlign:'center' }}>
+        <div aria-hidden="true" style={{ position:'relative', width:200, height:160, borderRadius:12,
+          background: colors.surface.input, border:`1px solid ${colors.border}`, overflow:'hidden' }}>
+          {hours.map((h, i) => (
+            <div key={h} style={{ position:'absolute', left:0, right:0, top: i * 40, height:40,
+              borderTop: i ? `1px solid ${colors.border}` : 'none' }}>
+              <span style={{ position:'absolute', left:6, top:3, fontSize:10, color:colors.text.muted }}>{h}</span>
+            </div>
+          ))}
+          <div style={{ position:'absolute', left:46, right:10, borderRadius:6, background:'var(--color-accent)',
+            color:'#fff', fontSize:12, fontWeight:500, textAlign:'left', padding:'4px 8px', boxSizing:'border-box',
+            animation:'pcDragBlock 5s ease-in-out infinite' }}>
+            Coffee
+            <div style={{ position:'absolute', left:'50%', bottom:3, width:16, height:2, marginLeft:-8, borderRadius:1, background:'rgba(255,255,255,0.7)' }} />
+          </div>
+          <div style={{ position:'absolute', left:110, width:16, height:16, borderRadius:8,
+            background:'rgba(255,255,255,0.85)', boxShadow:'0 0 0 4px rgba(255,255,255,0.25)',
+            animation:'pcDragFinger 5s ease-in-out infinite' }} />
+        </div>
+        <div style={{ fontSize:20, fontWeight:500, color: colors.text.primary }}>Organizing your calendar just got easier!</div>
+        <div style={{ fontSize:14, color:colors.text.muted, lineHeight:'1.7' }}>
+          In Day or Week view, press and hold an event, then drag it to a new time or day.
+        </div>
+        <div style={{ fontSize:14, color:colors.text.muted, lineHeight:'1.7' }}>
+          Drag its top or bottom edge to change when it starts or ends.
         </div>
         <button onClick={onDismiss}
           style={{ ...pillBtn, width:'100%', padding:'13px', fontSize:15,
