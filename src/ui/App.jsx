@@ -28,6 +28,7 @@ import { eventAddedByName } from '../ui-shared/lib/addedBy.js'
 import { defaultGroupsFor } from '../ui-shared/lib/defaultGroup.js'
 import { timedEndDate, isTimedMultiDay, timedSliceOn, endsBeforeStart, moveStartKeepLength } from '../ui-shared/lib/timedSpan.js'
 import { defaultStartupView, STARTUP_VIEWS } from '../ui-shared/lib/defaultView.js'
+import { canDragEvent, dragModeAt, snapMinutes, dragResult } from '../ui-shared/lib/eventDrag.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
 import { FONT, colors, injectGlobalStyles, setTheme as applyTheme } from './theme.js'
 import { NoServersPicture } from './OnboardingPicture.jsx'
@@ -1278,6 +1279,15 @@ export default function App ({ db, notifs, sync }) {
     }
   }, [db, notifs, sync, profile, events, myRsvps])
 
+  // A drag on the Day or Week view (TODO #206). Saves only this event, the
+  // way the form's "this event" choice does, and keeps its reminders.
+  const moveEvent = useCallback(async (ev, { date, start, end }) => {
+    window.__pearSync?.haptic('success')
+    const reminders = (await db?.getReminders(ev.id).catch(() => null)) ?? []
+    saveEvent({ ...ev, date, start, end, endDate: '', ...(date !== ev.date ? { _prevDate: ev.date } : {}) },
+      'one', {}, reminders)
+  }, [db, saveEvent])
+
   // Forward an event as busy-time into other groups the forwarder belongs to.
   // Shadow id: shadow:{sourceId}:{forwarderId}:{targetGroupId}. Works for creator
   // and non-creator alike; shadow.creatorId is the forwarder. Accepts either a
@@ -1885,7 +1895,7 @@ export default function App ({ db, notifs, sync }) {
               eventsOnDate={eventsOnDate} todayStr={todayStr()} dateStr={dateStr}
               selectedEvents={eventsOnDate(selectedDate)} openCreate={openCreate}
               setModal={openModal} events={viewEvents} groups={groups} use24h={use24h} weekStart={weekStart} eventsReady={eventsReady}
-              saveEvent={saveEvent} profile={profile} sync={sync} myRsvps={myRsvps} myProfileId={profile?.id}
+              saveEvent={saveEvent} moveEvent={moveEvent} profile={profile} sync={sync} myRsvps={myRsvps} myProfileId={profile?.id}
               closeFullGridRef={closeFullGridRef}
               onOpenCalendars={() => setCalendarsOpen(true)} hiddenCalendarCount={cal.hidden.size} />
           )}
@@ -2606,10 +2616,101 @@ function compressAvatar (file) {
 
 // ─── Calendar Tab ─────────────────────────────────────────────────────────────
 
+// ─── Drag to move or resize an event (TODO #206, issue #446) ────────────────
+// Hold an event for a moment to pick it up, then drag. The top and bottom
+// edges change its length; the middle moves it (and, in Week view, to another
+// day). A quick swipe still scrolls, because the finger has to stay still
+// until the event is picked up.
+function useTouchEventDrag ({ hourH, myProfileId, onMoveEvent, allowDayShift }) {
+  const [drag, setDrag] = useState(null) // { id, mode, deltaMin, dayShift, colW }
+  const cur = useRef(null)
+  const endedAt = useRef(0)
+
+  // iOS decides when a finger first touches whether the page may stop it
+  // scrolling, and only if a listener that can do so already exists. One
+  // added after the touch began cannot, so the grid scrolls and iOS cancels
+  // the drag. This one is always there and only acts while an event is held.
+  useEffect(() => {
+    const hold = e => { if (cur.current?.active) e.preventDefault() }
+    document.addEventListener('touchmove', hold, { passive: false })
+    return () => document.removeEventListener('touchmove', hold)
+  }, [])
+
+  function start (e, ev, range) {
+    if (!onMoveEvent || !canDragEvent(ev, myProfileId) || e.touches.length !== 1) return
+    const t = e.touches[0]
+    const r = e.currentTarget.getBoundingClientRect()
+    const colW = e.currentTarget.parentElement.getBoundingClientRect().width
+    const st = { x0: t.clientX, y0: t.clientY, mode: dragModeAt(t.clientY - r.top, r.height),
+      active: false, deltaMin: 0, dayShift: 0 }
+    cur.current = st
+    const finish = commit => {
+      clearTimeout(st.timer)
+      document.removeEventListener('touchmove', move, { passive: true })
+      document.removeEventListener('touchend', onEnd, true)
+      document.removeEventListener('touchcancel', onCancel, true)
+      if (cur.current === st) cur.current = null
+      if (!st.active) return
+      endedAt.current = performance.now()
+      setDrag(null)
+      const res = commit ? dragResult(ev, st.mode, st.deltaMin, st.dayShift) : null
+      if (res) onMoveEvent(ev, res)
+    }
+    const move = me => {
+      const p = me.touches[0]
+      const dx = p.clientX - st.x0
+      const dy = p.clientY - st.y0
+      if (!st.active) { if (Math.hypot(dx, dy) > 8) finish(false); return }
+      const deltaMin = snapMinutes(dy, hourH)
+      const dayShift = allowDayShift && st.mode === 'move' && range
+        ? Math.max(range[0], Math.min(range[1], Math.round(dx / colW))) : 0
+      if (deltaMin === st.deltaMin && dayShift === st.dayShift) return
+      st.deltaMin = deltaMin
+      st.dayShift = dayShift
+      window.__pearSync?.haptic('light')
+      setDrag(d => d && { ...d, deltaMin, dayShift })
+    }
+    const onEnd = () => finish(true)
+    const onCancel = () => finish(false)
+    document.addEventListener('touchmove', move, { passive: true })
+    // Capture phase: the block's own onTouchEnd stops the event from
+    // bubbling, so a bubbling listener here would never hear the finger lift.
+    document.addEventListener('touchend', onEnd, true)
+    document.addEventListener('touchcancel', onCancel, true)
+    st.timer = setTimeout(() => {
+      st.active = true
+      window.__pearSync?.haptic('medium')
+      setDrag({ id: ev.id, mode: st.mode, deltaMin: 0, dayShift: 0, colW })
+    }, 350)
+  }
+
+  // Props for an event block. A drag must not also open the event or swipe
+  // the calendar to the next day or week.
+  // `range` is how many days back and forward the event may go.
+  function bind (ev, range) {
+    return {
+      onTouchStart: e => start(e, ev, range),
+      onTouchEnd: e => { if (justDragged()) e.stopPropagation() },
+      onContextMenu: e => e.preventDefault(),
+    }
+  }
+  const justDragged = () => endedAt.current > 0 && performance.now() - endedAt.current < 500
+
+  // Where the picked-up event would land, for drawing it there.
+  function preview (ev) {
+    if (!drag || drag.id !== ev.id) return null
+    return dragResult(ev, drag.mode, drag.deltaMin, drag.dayShift) ?? { date: ev.date, start: ev.start, end: ev.end || '' }
+  }
+
+  return { drag, bind, justDragged, preview }
+}
+
 // ─── Week View ───────────────────────────────────────────────────────────────
 function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, todayStr, dateStr,
   openCreate, setModal, use24h, events, groups, filterGroupIds, setFilterGroupIds,
-  onTouchStart, onTouchEnd, slideDir, isSliding, myRsvps = {}, myProfileId }) {
+  onTouchStart, onTouchEnd, slideDir, isSliding, myRsvps = {}, myProfileId, onMoveEvent }) {
+
+  const dnd = useTouchEventDrag({ hourH: 44, myProfileId, onMoveEvent, allowDayShift: true })
 
   const weekDays = useMemo(() => {
     const d = new Date(selectedDate + 'T12:00:00')
@@ -2723,6 +2824,8 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
         const colW = `(100% - ${GUTTER}px) / 7`
         const now = new Date()
         const nowMin = now.getHours() * 60 + now.getMinutes()
+        const dragEv = dnd.drag ? weekDays.flatMap(filtered).find(e => e.id === dnd.drag.id) : null
+        const ghost = dragEv ? dnd.preview(dragEv) : null
         return (<>
             {bars.length > 0 && (
               <div style={{ position:'relative', flexShrink:0, height: laneEnds.length * 22 + 4, margin:`0 8px 0 ${8 + GUTTER}px`,
@@ -2778,8 +2881,10 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
                     {placed.map(({ e, top, height, c }) => {
                       const cs = derivedEventColors(e, groups)
                       return (
-                        <div key={e.id} data-event-id={e.id} onClick={ev => { ev.stopPropagation(); window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...e } }) }}
+                        <div key={e.id} data-event-id={e.id} {...dnd.bind(e, [-col, 6 - col])}
+                          onClick={ev => { ev.stopPropagation(); if (dnd.justDragged()) return; window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...e } }) }}
                           style={{ position:'absolute', top, height, left: `calc(${c} * 100% / ${n} + 1px)`, width: `calc(100% / ${n} - 2px)`,
+                            opacity: dnd.drag?.id === e.id ? 0.35 : 1, WebkitTouchCallout:'none',
                             borderRadius:4, overflow:'hidden', cursor:'pointer', animation:'pearFadeIn 200ms ease',
                             background: (cs[0] ?? e.color) + '55', ...leftStripeStyle(cs, 2),
                             padding:'1px 2px 1px 4px', fontSize:10, fontWeight:500, lineHeight:1.2,
@@ -2788,6 +2893,22 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
                         </div>
                       )
                     })}
+                    {ghost && ghost.date === ds && (() => {
+                      const gs = ghost.start.split(':').map(Number)
+                      const ge = (ghost.end || ghost.start).split(':').map(Number)
+                      const gTop = (gs[0] * 60 + gs[1]) / 60 * HOUR_H
+                      const gH = Math.max(((ge[0] * 60 + ge[1]) - (gs[0] * 60 + gs[1])) / 60 * HOUR_H, 18)
+                      const cs = derivedEventColors(dragEv, groups)
+                      return (
+                        <div style={{ position:'absolute', top: gTop, height: gH, left:1, right:1, zIndex:30,
+                          borderRadius:4, overflow:'hidden', pointerEvents:'none',
+                          background: cs[0] ?? dragEv.color, boxShadow:'0 4px 12px rgba(0,0,0,0.35)',
+                          padding:'1px 2px 1px 4px', fontSize:10, fontWeight:600, lineHeight:1.2, color:'#fff' }}>
+                          {formatTime(ghost.start, use24h)}
+                          <div style={{ fontWeight:500, wordBreak:'break-word' }}>{dragEv.title}</div>
+                        </div>
+                      )
+                    })()}
                     {ds === todayStr && (
                       <div style={{ position:'absolute', left:0, right:0, top: nowMin / 60 * HOUR_H, height:2,
                         background:colors.error, pointerEvents:'none' }} />
@@ -2807,10 +2928,11 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
 // ─── Day View ────────────────────────────────────────────────────────────────
 function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, todayStr, dateStr,
   openCreate, setModal, use24h, groups, filterGroupIds, setFilterGroupIds,
-  onTouchStart, onTouchEnd, slideDir, isSliding, myRsvps = {}, myProfileId }) {
+  onTouchStart, onTouchEnd, slideDir, isSliding, myRsvps = {}, myProfileId, onMoveEvent }) {
 
   const HOUR_H = 60
   const hourGridRef = useRef(null)
+  const dnd = useTouchEventDrag({ hourH: HOUR_H, myProfileId, onMoveEvent, allowDayShift: false })
 
   const adjacentDays = useMemo(() => {
     const d = new Date(selectedDate + 'T12:00:00')
@@ -2993,12 +3115,13 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
             const creatorName = isShadow ? shadowCreatorName(ev, groups) : null
             const cs = derivedEventColors(ev, groups)
             return (
-              <div key={ev.id} data-event-id={ev.id}
-                onClick={(e) => { e.stopPropagation(); if (isShadow && !shadowEditable) return; window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...ev } }) }}
+              <div key={ev.id} data-event-id={ev.id} {...dnd.bind(ev)}
+                onClick={(e) => { e.stopPropagation(); if (dnd.justDragged()) return; if (isShadow && !shadowEditable) return; window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...ev } }) }}
                 style={{ position:'absolute', top, height: Math.max(height, 30), animation:'pearFadeIn 200ms ease',
+                  WebkitTouchCallout:'none',
                   left: colLeft, width: `calc(${colWidth} - 4px)`,
                   borderRadius:8, cursor: (isShadow && !shadowEditable) ? 'default' : 'pointer', overflow:'hidden',
-                  opacity: isShadow ? 0.6 : 1, fontStyle: isShadow ? 'italic' : 'normal',
+                  opacity: dnd.drag?.id === ev.id ? 0.35 : isShadow ? 0.6 : 1, fontStyle: isShadow ? 'italic' : 'normal',
                   backgroundColor: (cs[0] ?? ev.color) + '55',
                   ...leftStripeStyle(cs, 3),
                   zIndex:10, display:'flex', gap:0 }}>
@@ -3033,6 +3156,24 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
               </div>
             )
           })}
+
+          {/* The picked-up event where it would land (TODO #206) */}
+          {(() => {
+            const dragEv = dnd.drag && timedEvents.find(e => e.id === dnd.drag.id)
+            const ghost = dragEv && dnd.preview(dragEv)
+            if (!ghost) return null
+            const top = timeToY(ghost.start)
+            const height = Math.max(timeToY(ghost.end || ghost.start) - top, 30)
+            const cs = derivedEventColors(dragEv, groups)
+            return (
+              <div style={{ position:'absolute', top, height, left:56, right:4, zIndex:30, pointerEvents:'none',
+                borderRadius:8, overflow:'hidden', background: cs[0] ?? dragEv.color,
+                boxShadow:'0 4px 12px rgba(0,0,0,0.35)', padding:'4px 8px 4px 12px', color:'#fff' }}>
+                <div style={{ fontSize:12, fontWeight:600, lineHeight:'1.3' }}>{dragEv.title}</div>
+                <div style={{ fontSize:11 }}>{formatTime(ghost.start, use24h)}{ghost.end ? ` – ${formatTime(ghost.end, use24h)}` : ''}</div>
+              </div>
+            )
+          })()}
 
           {/* Current time indicator */}
           {selectedDate === todayStr && (() => {
@@ -3286,7 +3427,7 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
 
 function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelectedDate,
   eventsOnDate, todayStr, dateStr, selectedEvents, openCreate, setModal, events, groups, use24h, weekStart, eventsReady,
-  saveEvent, profile, sync, myRsvps = {}, myProfileId, closeFullGridRef, onOpenCalendars, hiddenCalendarCount = 0 }) {
+  saveEvent, moveEvent, profile, sync, myRsvps = {}, myProfileId, closeFullGridRef, onOpenCalendars, hiddenCalendarCount = 0 }) {
   const { y, m } = viewDate
   const [showMonthPicker, setShowMonthPicker] = useState(false)
   const [showYearPicker,  setShowYearPicker]  = useState(false)
@@ -3765,7 +3906,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
           openCreate={openCreate} setModal={setModal} use24h={use24h} events={events}
           groups={groups} filterGroupIds={filterGroupIds} setFilterGroupIds={setFilterGroupIds}
           onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
-          slideDir={slideDir} isSliding={isSliding} myRsvps={myRsvps} myProfileId={profile?.id} />
+          slideDir={slideDir} isSliding={isSliding} myRsvps={myRsvps} myProfileId={profile?.id} onMoveEvent={moveEvent} />
       )}
 
       {calView === 'day' && (
@@ -3774,7 +3915,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
           openCreate={openCreate} setModal={setModal} use24h={use24h}
           groups={groups} filterGroupIds={filterGroupIds} setFilterGroupIds={setFilterGroupIds}
           onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
-          slideDir={slideDir} isSliding={isSliding} myRsvps={myRsvps} myProfileId={profile?.id} />
+          slideDir={slideDir} isSliding={isSliding} myRsvps={myRsvps} myProfileId={profile?.id} onMoveEvent={moveEvent} />
       )}
 
       {/* One floating + for every view (TODO #203), like other calendar apps. */}

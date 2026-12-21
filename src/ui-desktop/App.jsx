@@ -480,6 +480,9 @@ export default function App ({ db, notifs, sync }) {
     if (mode === 'move') {
       newStart = Math.max(0, Math.min(24 * 60 - duration, startMin + deltaMin))
       newEnd   = newStart + duration
+    } else if (mode === 'top') {
+      newStart = Math.max(0, Math.min(endMin - 30, startMin + deltaMin))
+      newEnd   = endMin
     } else {
       newStart = startMin
       newEnd   = Math.max(startMin + 30, Math.min(24 * 60, endMin + deltaMin))

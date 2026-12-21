@@ -1,9 +1,10 @@
 import { useState } from 'react'
 
 // Drag an existing event — either move (whole block translates by a
-// preserved-duration delta) or resize (only the bottom edge moves).
+// preserved-duration delta) or resize (only one edge moves).
 // Mode is derived at mousedown time by where the click landed in the
-// event's bounding box: bottom 8px = resize handle, anywhere else = move.
+// event's bounding box: top 8px = 'top' (start moves), bottom 8px =
+// 'resize' (end moves), anywhere else = move.
 //
 // Click (movement < threshold) falls through to onClickThrough so the
 // inspector still opens for plain clicks. The hook owns dragState so
@@ -16,7 +17,7 @@ export function useDragEvent ({ snapMin = 30, threshold = 5, onCommit, onClickTh
     if (e.button !== 0) return
     const elRect = e.currentTarget.getBoundingClientRect()
     const yWithin = e.clientY - elRect.top
-    const mode = yWithin > elRect.height - 8 ? 'resize' : 'move'
+    const mode = yWithin > elRect.height - 8 ? 'resize' : (yWithin < 8 ? 'top' : 'move')
 
     const startY = e.clientY
     let dragged = false
