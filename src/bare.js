@@ -60,6 +60,7 @@ const { classifyCalendarHealth } = require('./lib/calendarHealth.js')
 const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
 const { memberMergeRecord, withViewMembers, needsSelfRepair } = require('./lib/groupMemberMerge.js')
 const { startLogRing, readLogTail } = require('./lib/logRing.js')
+const { buildPersonalWriterRequest, checkPersonalWriterRequest } = require('./lib/personalWriterRequest.js')
 const { decideIndexerChange } = require('./lib/indexerPolicy.js')
 const { buildLiveSeen, mergeLiveSeen, isRelayedLive, SHARE_INTERVAL_MS } = require('./lib/liveness.js')
 const { createKeyringSync } = require('./lib/keyringSync.js')
@@ -4816,6 +4817,16 @@ async function ensurePersonalBase () {
       base.once('writable', () => {
         if (personalBase !== base) return
         console.log('[personal] base became writable; running consolidation')
+        send({ type: 'event', event: 'linkedDevicesChanged', data: null })
+        // Write access came from a sibling answering personalWriterRequest
+        // (TODO #209), so the first device's `complete` may never arrive.
+        // Finish pairing here unless it does within 5 s.
+        setTimeout(() => {
+          if (_pairSession?.role === 'secondary' && _pairSession.granted && !_pairSession.completed) {
+            console.log('[pair] writable without complete; finishing pairing')
+            _handlePairComplete().catch(() => {})
+          }
+        }, 5000)
         runPersonalConsolidation(true).catch(e => console.warn('[consolidate] writable sweep:', e.message))
       })
     }
@@ -6192,6 +6203,8 @@ async function _seedGroupsFromPair (groups) {
 // admission grants addWriter per group.
 async function _handlePairComplete (replySend) {
   if (_pairSession?.role !== 'secondary') return
+  if (_pairSession.completed) return
+  _pairSession.completed = true
   const groups = _pairSession.groupsReceived ?? []
   const resolve = _pairSession.resolve
   try {
@@ -9383,6 +9396,9 @@ async function runRealtimeSyncTick () {
   // read-only until some authorized writer grants us. Self-heals a device that
   // missed its grant window (no writer online when it first announced).
   await reannounceUnwritableGroups().catch(() => {})
+  // Same for the personal base (TODO #209): a linked device whose pairing
+  // stopped before the grant keeps asking its siblings.
+  await sendPersonalWriterRequests().catch(() => {})
   // Seeder liveness (#116 facet #1): re-announce ALL groups to connected
   // auto-follow seeders so one that mounted a group after we connected (or
   // missed our enroll ack) still learns our writer core. Bounded to seeder
@@ -9407,6 +9423,50 @@ async function reannounceUnwritableGroups () {
       const announceBuf = await buildWriterAnnounce(groupId, writerKey, profile?.id)
       for (const ch of activeChannels) { try { ch.send(announceBuf) } catch (e) {} }
     } catch (e) { /* per-group best-effort */ }
+  }
+}
+
+// TODO #209 (proposals/2026-12-21-half-linked-device.md): while this device
+// holds the personal base but cannot write to it, ask every connected peer to
+// grant it. Only a sibling with the same identity accepts.
+async function sendPersonalWriterRequests () {
+  const base = personalBase
+  if (!base || base.writable || !base.local?.key || _pairChannels.size === 0) return
+  await ensureIdentity().catch(() => {})
+  if (!_identity?.identityKeyPair) return
+  const req = buildPersonalWriterRequest(sodium, _identity.identityKeyPair,
+    b4a.toString(base.key, 'hex'), b4a.toString(base.local.key, 'hex'))
+  const buf = b4a.from(JSON.stringify(req))
+  for (const m of _pairChannels) { try { m.send(buf) } catch (e) {} }
+}
+
+// A sibling's request for write access to the personal base (TODO #209).
+const _personalGrantsInFlight = new Set()
+async function _handlePersonalWriterRequest (parsed) {
+  const base = personalBase
+  if (!base?.writable || !base.system) return
+  const writerKey = String(parsed?.writerKey ?? '').toLowerCase()
+  if (_personalGrantsInFlight.has(writerKey)) return
+  _personalGrantsInFlight.add(writerKey)
+  try {
+    await ensureIdentity().catch(() => {})
+    const check = checkPersonalWriterRequest(sodium, parsed, {
+      bootstrap: b4a.toString(base.key, 'hex'),
+      identityPublicKey: _identity?.identityPublicKey ?? null,
+    })
+    if (!check.ok) return
+    if (await base.system.get(b4a.from(writerKey, 'hex')).catch(() => true)) return
+    if (await db.get('blockedWriter:personal:' + writerKey).catch(() => null)) return
+    if (await db.get('deviceMetaHidden:' + writerKey).catch(() => null)) return
+    if (await safeAppend(base, { addWriter: writerKey }, 'personal:writerRequest')) {
+      await db.put('pairedWriter:' + writerKey, { addedAt: Date.now() }).catch(() => {})
+      console.log('[pair] granted personal write to a linked device that asked again:', writerKey.slice(0, 16) + '…')
+      send({ type: 'event', event: 'linkedDevicesChanged', data: null })
+    }
+  } catch (e) {
+    console.warn('[pair] personalWriterRequest:', e.message)
+  } finally {
+    _personalGrantsInFlight.delete(writerKey)
   }
 }
 
@@ -10753,6 +10813,7 @@ async function _doInit (dir, attempt = 0) {
             // / consumePairLink, TODO #113); then cover the fresh-connection case.
             if (pairMsg) _pairChannels.add(pairMsg)
             broadcastPairHello()
+            sendPersonalWriterRequests().catch(() => {})
           } catch (e) { console.warn('[pair] onopen error:', e.message) }
         },
         onclose () { if (pairMsg) _pairChannels.delete(pairMsg) }
@@ -10769,6 +10830,7 @@ async function _doInit (dir, attempt = 0) {
             else if (parsed.type === 'complete')       await _handlePairComplete(replySend)
             else if (parsed.type === 'groupWriters')   await _handlePairGroupWriters(parsed, replySend)
             else if (parsed.type === 'groupWritersAck') _handlePairGroupWritersAck(parsed)
+            else if (parsed.type === 'personalWriterRequest') await _handlePersonalWriterRequest(parsed)
             else if (parsed.type === 'error') {
               console.warn('[pair] peer error:', parsed.reason, parsed.message)
               _emitPair('pairingFailed', { reason: parsed.reason ?? 'peer_error', message: parsed.message })
