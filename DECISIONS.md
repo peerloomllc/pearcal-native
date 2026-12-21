@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-21 - A half-linked device asks for personal write access again (#209)
+Tier: T3 (proposals/2026-12-21-half-linked-device.md, PR #452 approved).
+Context: If pairing stopped after the new device opened the personal base but before the first device appended its addWriter, the new device received everything but its own writes stayed local forever, with no retry and no warning. A user hit it linking a desktop to an iPhone.
+Choice: While the personal base is open and read-only, send `personalWriterRequest` (signed by the shared identity key over `pearcal-personal-writer:<bootstrap>:<writerKey>`) on every pair channel when it opens and every 15 s. A writable sibling with the same identity and personal base grants it with `addWriter`, skipping existing writers and blocked or hidden keys (`src/lib/personalWriterRequest.js`). Linked devices on phone and desktop warn while this device can't write. Added during the build: once write access arrives without the first device's `complete`, the new device finishes pairing itself after 5 s, otherwise its pairing screen stayed on "Connecting" until the link expired.
+Alternatives considered: Rolling back a half-finished pairing on the new device - rejected, it throws away the base the user already sees data in and still needs a second pairing.
+Consequences: Both devices need this release for the repair. Anyone holding the recovery phrase can get write access this way, which they already could by pairing.
+
 ## 2026-12-21 - Group writes that re-send a local copy only add members (#207)
 Tier: T3 (proposals/2026-12-21-group-member-loss.md, PR #448 approved).
 Context: apply() treats any group put whose members include the owner as the full member list. Granting a new writer re-sent the granting device's whole local copy 2 s later, so a device that was behind (Tim's desktop after a long break) removed a newer member for everyone. Reproduced with three real peers in test/harness/stale-resend-members.js.
