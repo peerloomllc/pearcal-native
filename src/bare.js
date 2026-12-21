@@ -58,6 +58,7 @@ const { resetPlan } = require('./lib/resetPlan.js')
 const { classifySyncHealth, shouldStampSync } = require('./lib/syncHealth.js')
 const { classifyCalendarHealth } = require('./lib/calendarHealth.js')
 const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
+const { memberMergeRecord, withViewMembers, needsSelfRepair } = require('./lib/groupMemberMerge.js')
 const { decideIndexerChange } = require('./lib/indexerPolicy.js')
 const { buildLiveSeen, mergeLiveSeen, isRelayedLive, SHARE_INTERVAL_MS } = require('./lib/liveness.js')
 const { createKeyringSync } = require('./lib/keyringSync.js')
@@ -4201,9 +4202,16 @@ async function _joinGroupImpl (group) {
     const doBroadcastSelf = async () => {
       try {
         const alreadyBroadcasted = await db.get('selfBroadcasted:' + groupId).catch(() => null)
-        if (alreadyBroadcasted) return
         const p = await getProfile()
         if (!p?.id) return
+        if (alreadyBroadcasted) {
+          // Self-repair (#207): a member dropped by a stale full-list write is
+          // in neither members nor removedMembers of the view. Announce again.
+          await base.update().catch(() => {})
+          const vNode = await base.view.get(NS.groups + groupId).catch(() => null)
+          if (!needsSelfRepair(vNode?.value, p.id)) return
+          console.log('[BROADCAST_SELF] missing from the group view, announcing again:', groupId)
+        }
         const g = await getGroup(groupId)
         if (!g) return
         // Restored-owner guard: after Autobase replay corrects ownerId back to
@@ -7119,7 +7127,10 @@ async function syncPutGroup (group) {
   const base = bases.get(group.id)
   console.log('[SYNC_PUT_GROUP] groupId:', group.id, 'members:', JSON.stringify((group.members??[]).map(m=>m.name)), 'updatedAt:', group.updatedAt)
   if (!base) throw new Error('Not in group: ' + group.id)
-  await appendGroupWithAvatarSplit(base, group)
+  // #207: a local copy behind this device's own view must not drop members
+  // the view already has.
+  const vNode = await base.view.get(NS.groups + group.id).catch(() => null)
+  await appendGroupWithAvatarSplit(base, withViewMembers(group, vNode?.value?.members))
 }
 
 async function syncDeleteGroup (groupId) {
@@ -10456,8 +10467,13 @@ async function _doInit (dir, attempt = 0) {
                     )
                     const updated = { ...g, members: updatedMembers, updatedAt: Date.now() }
                     await putGroup(updated).catch(() => {})
+                    // #207: send only the patched member, as a merge. A full
+                    // list from this device's copy could drop newer members.
+                    // The owner's own entry cannot go out as a merge, so it
+                    // stays local.
                     const b = bases.get(groupId)
-                    if (b) await appendGroupWithAvatarSplit(b, updated).catch(() => {})
+                    const rec = memberMergeRecord(updated, [updatedMembers[idx]])
+                    if (b && rec) await appendGroupWithAvatarSplit(b, rec).catch(() => {})
                     console.log('[identity] stamped identityPublicKey on member', parsed.memberId, 'in', groupId)
                   }
                 }
@@ -10689,11 +10705,14 @@ async function _doInit (dir, attempt = 0) {
                     // Wait briefly for joiner's broadcastSelf to arrive before rebroadcasting
                     // so we can merge their real name into the group record
                     await new Promise(r => setTimeout(r, 2000))
+                    // #207: re-send only the joiner's entry, as a merge. This
+                    // used to re-send the whole local copy, which counts as the
+                    // full member list, so a device that was behind removed
+                    // newer members for everyone.
                     try {
                       const g = await getGroup(groupId)
-                      if (g) {
-                        await appendGroupWithAvatarSplit(base, { ...g, updatedAt: Date.now() })
-                      }
+                      const rec = g && memberMergeRecord(g, (g.members ?? []).filter(m => m.writerKey === writerKey))
+                      if (rec) await appendGroupWithAvatarSplit(base, rec)
                     } catch(e) { console.error('[ADDWRITER] rebroadcast error:', e.message) }
                   })
                   .catch(e => console.error('[ADDWRITER] error:', e.message))

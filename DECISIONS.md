@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-21 - Group writes that re-send a local copy only add members (#207)
+Tier: T3 (proposals/2026-12-21-group-member-loss.md, PR #448 approved).
+Context: apply() treats any group put whose members include the owner as the full member list. Granting a new writer re-sent the granting device's whole local copy 2 s later, so a device that was behind (Tim's desktop after a long break) removed a newer member for everyone. Reproduced with three real peers in test/harness/stale-resend-members.js.
+Choice: The post-grant re-send and the identity patch send only the member they add or update, without the owner (`src/lib/groupMemberMerge.js` memberMergeRecord), which every version's apply() already merges add-only. UI group edits union in members from the device's own view that the outgoing record lacks and does not list as removed. A writable non-owner member missing from both members and removedMembers of the view announces itself again on group open.
+Alternatives considered: Changing apply()'s merge rule or adding per-member timestamps - rejected for now, because old and new peers would build different views from the same history without a version-gated rollout.
+Consequences: Kick, leave, rejoin approval, duplicate cleanup and the owner writerKey stamp still send full lists. The owner's own identity patch stays local, since the owner's entry cannot go out as a merge. A device whose view itself is behind can still drop members through a UI edit; only per-member timestamps would close that.
+
 ## 2026-12-12 - Repair broken shared calendars in place (#156)
 Tier: T2 (proposals/2026-12-12-repair-broken-calendar.md, PR #426 approved).
 Context: Shared calendars that stopped syncing had only a passive warning or a dead-end "Remove this group" button, leaving users to recreate groups and re-enter events by hand.
