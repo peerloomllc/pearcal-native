@@ -59,6 +59,7 @@ const { classifySyncHealth, shouldStampSync } = require('./lib/syncHealth.js')
 const { classifyCalendarHealth } = require('./lib/calendarHealth.js')
 const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
 const { memberMergeRecord, withViewMembers, needsSelfRepair } = require('./lib/groupMemberMerge.js')
+const { startLogRing, readLogTail } = require('./lib/logRing.js')
 const { decideIndexerChange } = require('./lib/indexerPolicy.js')
 const { buildLiveSeen, mergeLiveSeen, isRelayedLive, SHARE_INTERVAL_MS } = require('./lib/liveness.js')
 const { createKeyringSync } = require('./lib/keyringSync.js')
@@ -140,6 +141,7 @@ let personalBase = null
 // Platform string ('ios' | 'android' | …) supplied by the RN shell on init.
 // Used to seed deviceMeta:{writerKey}.platform for the linked-devices list.
 let _platform = null
+let _logRing = null   // phone log file (TODO #152), started once in _doInit
 let buf = ''
 // TODO #130 — the off-LAN blind-relay privacy toggle, held in memory because the
 // swarm's relayThrough fn is called on EVERY outbound connect and cannot await a
@@ -428,6 +430,7 @@ async function handle (method, args) {
     case 'restoreAll':       return null
     case 'setMemberNickname': return setMemberNickname(args[0], args[1])
     case 'getRelayStatus':   return getRelayStatus()
+    case 'getLogTail':       return dataDir ? readLogTail(typeof Bare !== 'undefined' ? require('bare-fs') : require('fs'), dataDir + '/logs') : ''
     case 'setUseRelay':      return setUseRelay(args[0])
     case 'getBlindPeerKey':  return getBlindPeerKey()
     case 'setBlindPeerKey':  return setBlindPeerKey(args[0])
@@ -9902,6 +9905,11 @@ async function _doInit (dir, attempt = 0) {
   try {
     dataDir = dir
     installFaultHandlers()
+    // Phones keep their own log file (TODO #152); the desktop app keeps one
+    // for the whole process already.
+    if (!_logRing && typeof Bare !== 'undefined' && _platform !== 'desktop') {
+      try { _logRing = startLogRing(require('bare-fs'), dataDir + '/logs') } catch (e) {}
+    }
     console.log('Init DB at', dataDir)
 
     // Main local DB
