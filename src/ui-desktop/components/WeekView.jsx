@@ -292,6 +292,8 @@ function PositionedEvent ({ ev, day, tokens, groupsById, myRsvps, use24h, intera
     if (dragState.mode === 'move') {
       vStart = startMin + dragState.deltaMin
       vEnd   = endMin   + dragState.deltaMin
+    } else if (dragState.mode === 'top') {
+      vStart = Math.min(endMin - 30, startMin + dragState.deltaMin)
     } else {
       vEnd   = Math.max(startMin + 30, endMin + dragState.deltaMin)
     }
@@ -317,7 +319,7 @@ function PositionedEvent ({ ev, day, tokens, groupsById, myRsvps, use24h, intera
       borderRadius: 4, padding: '2px 6px 2px 8px',
       fontSize: 11, overflow: 'hidden',
       opacity: declined ? 0.45 : (isDragged ? 0.7 : 1),
-      cursor: isDragged && dragState.mode === 'resize' ? 'ns-resize' : (isDragged ? 'grabbing' : 'pointer'),
+      cursor: isDragged && dragState.mode !== 'move' ? 'ns-resize' : (isDragged ? 'grabbing' : 'pointer'),
       zIndex: isDragged ? 10 : 1,
       ...leftStripeStyle(colors, 3),
     }}>
@@ -332,10 +334,18 @@ function PositionedEvent ({ ev, day, tokens, groupsById, myRsvps, use24h, intera
           {slice && !slice.first ? (slice.last ? 'until ' + formatTime(ev.end, use24h) : '') : formatTime(ev.start, use24h)}
         </div>
       )}
+<div style={{
+        position: 'absolute', left: 0, right: 0, top: 0, height: 8, cursor: 'ns-resize',
+        display: 'flex', justifyContent: 'center', alignItems: 'center',
+      }}>
+        {!spans && height >= 30 && <div style={{ width: 16, height: 2, borderRadius: 1, background: tokens.muted, opacity: 0.6 }} />}
+      </div>
       <div style={{
-        position: 'absolute', left: 0, right: 0, bottom: 0, height: 8,
-        cursor: 'ns-resize', pointerEvents: 'none',
-      }} />
+        position: 'absolute', left: 0, right: 0, bottom: 0, height: 8, cursor: 'ns-resize',
+        display: 'flex', justifyContent: 'center', alignItems: 'center',
+      }}>
+        {!spans && height >= 30 && <div style={{ width: 16, height: 2, borderRadius: 1, background: tokens.muted, opacity: 0.6 }} />}
+      </div>
     </div>
   )
 }

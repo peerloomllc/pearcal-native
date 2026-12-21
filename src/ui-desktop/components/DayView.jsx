@@ -190,6 +190,8 @@ function PositionedEvent ({ ev, day, tokens, groupsById, myRsvps, use24h, intera
     if (dragState.mode === 'move') {
       vStart = startMin + dragState.deltaMin
       vEnd   = endMin   + dragState.deltaMin
+    } else if (dragState.mode === 'top') {
+      vStart = Math.min(endMin - 30, startMin + dragState.deltaMin)
     } else {
       vEnd   = Math.max(startMin + 30, endMin + dragState.deltaMin)
     }
@@ -224,7 +226,7 @@ function PositionedEvent ({ ev, day, tokens, groupsById, myRsvps, use24h, intera
         padding: '4px 8px 4px 12px',
         fontSize: 12, overflow: 'hidden',
         opacity: declined ? 0.45 : (isDragged ? 0.7 : 1),
-        cursor: isDragged && dragState.mode === 'resize' ? 'ns-resize' : (isDragged ? 'grabbing' : 'pointer'),
+        cursor: isDragged && dragState.mode !== 'move' ? 'ns-resize' : (isDragged ? 'grabbing' : 'pointer'),
         zIndex: isDragged ? 10 : 1,
         // Re-enable pointer events that were turned off on the parent
         // events-container so empty-space hover falls through to hour
@@ -241,12 +243,21 @@ function PositionedEvent ({ ev, day, tokens, groupsById, myRsvps, use24h, intera
       <div style={{ color: tokens.muted, fontSize: 11, fontVariantNumeric: 'tabular-nums', pointerEvents: 'none' }}>
         {spans ? timedRangeLabel(ev, use24h) : <>{formatTime(ev.start, use24h)}{ev.end ? '–' + formatTime(ev.end, use24h) : ''}</>}
       </div>
-      {/* Bottom 8px is the resize handle; mousedown there starts a resize
-          drag, mousedown elsewhere on the card starts a move drag. */}
+      {/* The top and bottom 8px are resize handles, with a small grip so
+          they can be found; mousedown there changes the start or end, and
+          mousedown elsewhere on the card starts a move drag. */}
       <div style={{
-        position: 'absolute', left: 0, right: 0, bottom: 0, height: 8,
-        cursor: 'ns-resize', pointerEvents: 'none',
-      }} />
+        position: 'absolute', left: 0, right: 0, top: 0, height: 8, cursor: 'ns-resize',
+        display: 'flex', justifyContent: 'center', alignItems: 'center',
+      }}>
+        {!spans && height >= 30 && <div style={{ width: 16, height: 2, borderRadius: 1, background: tokens.muted, opacity: 0.6 }} />}
+      </div>
+      <div style={{
+        position: 'absolute', left: 0, right: 0, bottom: 0, height: 8, cursor: 'ns-resize',
+        display: 'flex', justifyContent: 'center', alignItems: 'center',
+      }}>
+        {!spans && height >= 30 && <div style={{ width: 16, height: 2, borderRadius: 1, background: tokens.muted, opacity: 0.6 }} />}
+      </div>
     </div>
   )
 }
