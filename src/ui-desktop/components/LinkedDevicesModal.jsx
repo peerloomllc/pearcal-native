@@ -25,6 +25,7 @@ function formatDate (ts) {
 
 export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
   const [devices,    setDevices]    = useState([])
+  const [readOnly,   setReadOnly]   = useState(false)   // TODO #209
   const [loading,    setLoading]    = useState(true)
   const [myNickname, setMyNickname] = useState('')
   const [nickSaved,  setNickSaved]  = useState(false)
@@ -70,6 +71,8 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
     try {
       const list = await db.listLinkedDevices()
       setDevices(list ?? [])
+      const st = await db.getPersonalSyncStatus().catch(() => null)
+      setReadOnly(!!st?.enabled && !st.writable)
       if (initial) {
         const me = (list ?? []).find(d => d.isThisDevice)
         setMyNickname(me?.nickname ?? '')
@@ -338,6 +341,12 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
             </div>
           )}
         </div>
+
+        {readOnly && (
+          <div style={{ fontSize: 12, color: '#C0504A', lineHeight: 1.5, marginBottom: 10 }}>
+            This device can't send changes yet. Open PearCal on another linked device to finish linking.
+          </div>
+        )}
 
         {/* Pairing surface — host or guest. Both branches share the
             "stop pairing" + error handling state machine. */}

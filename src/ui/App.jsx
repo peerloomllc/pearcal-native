@@ -8325,6 +8325,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   const [pairHostBusy,     setPairHostBusy]     = useState(false)
   const [pairHostError,    setPairHostError]    = useState(null)
   const [linkedDevices,    setLinkedDevices]    = useState([])
+  const [personalReadOnly, setPersonalReadOnly] = useState(false)   // TODO #209
   const [renamingKey,      setRenamingKey]      = useState(null)
   const [renameDraft,      setRenameDraft]      = useState('')
   const [renameSaving,     setRenameSaving]     = useState(false)
@@ -8421,6 +8422,8 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       try {
         const list = await db.listLinkedDevices()
         if (!cancelled) setLinkedDevices(Array.isArray(list) ? list : [])
+        const st = await db.getPersonalSyncStatus().catch(() => null)
+        if (!cancelled) setPersonalReadOnly(!!st?.enabled && !st.writable)
       } catch (e) {
         if (!cancelled) setLinkedDevices([])
       }
@@ -8725,6 +8728,12 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         {page === 'devices' && (<>
       {/* Devices (TODO #11 Phase 4) */}
       <div style={{ marginBottom:12 }}>
+        {personalReadOnly && (
+          <div style={{ margin:'0 16px 12px', padding:'10px 12px', borderRadius:10, textAlign:'center',
+            fontSize:13, lineHeight:1.4, color:colors.error, border:`1px solid ${colors.error}` }}>
+            This device can't send changes yet. Open PearCal on another linked device to finish linking.
+          </div>
+        )}
         <div style={{ padding:'0 16px 14px' }}>
           <button onClick={() => { startDevicePairing() }}
             disabled={pairHostBusy || !!pairHost}
