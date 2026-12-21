@@ -29,6 +29,12 @@ const { reconcileSchedule } = require('./shell-handlers')
 const { wakeGapFrom, WAKE_POLL_INTERVAL_MS } = require('../../vendor/src/lib/wakeGap.js')
 const updateChecker = require('./update-checker')
 const autoUpdater = require('./auto-updater')
+const { startLogFile } = require('./log-file')
+
+// Keep a copy of everything this process (and the worklet inside it) prints,
+// so a field report has evidence even after a self-update (TODO #208).
+startLogFile(path.join(app.getPath('userData'), 'logs'))
+console.log('[main] PearCal ' + app.getVersion() + ' started')
 
 // Targets that can update themselves in place: NSIS (Windows) and AppImage
 // (Linux, identified by the $APPIMAGE env the runtime sets). Everything else —
