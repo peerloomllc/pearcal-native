@@ -76,8 +76,9 @@ const _bgSyncWake = createBgSyncWake({
   resume: () => { try { _worklet?.resume() } catch (e) {} },
   suspend: () => { try { _worklet?.suspend() } catch (e) {} },
   sync: () => workletCall('sync').then(() => true, () => false).then((ok) => {
-    PearCalBGSync?.completeBGSync?.(ok)
+    // Sleep first: that asks iOS for the time to close the connections.
     _bgSyncWake.finish()
+    PearCalBGSync?.completeBGSync?.(ok)
   })
 })
 if (Platform.OS === 'ios' && PearCalBGSync) new NativeEventEmitter(PearCalBGSync).addListener('bgSyncTask', _bgSyncWake.onTask)
