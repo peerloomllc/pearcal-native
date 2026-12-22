@@ -15,15 +15,20 @@ class BareBackgroundSync: RCTEventEmitter {
     BareBackgroundSync.shared = self
   }
 
-  @objc override func supportedEvents() -> [String] { return ["bgSyncTask"] }
+  @objc override func supportedEvents() -> [String] { return ["bgSyncTask", "bgSyncLimit"] }
   override func startObserving() { hasListeners = true }
   override func stopObserving() { hasListeners = false }
 
+  // iOS gives a sync about 30 s. The app stays connected for 10 s after the
+  // limit (src/iosSleep.js), so the limit leaves room for that.
   private static func tellShell() {
-    DispatchQueue.main.async {
-      guard let shell = shared, shell.hasListeners else { return }
-      shell.sendEvent(withName: "bgSyncTask", body: nil)
-    }
+    DispatchQueue.main.async { send("bgSyncTask") }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 12) { send("bgSyncLimit") }
+  }
+
+  private static func send(_ name: String) {
+    guard let shell = shared, shell.hasListeners else { return }
+    shell.sendEvent(withName: name, body: nil)
   }
 
   static let refreshIdentifier = "com.pearcal.bgsync"

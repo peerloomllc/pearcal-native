@@ -75,13 +75,14 @@ const _bgSyncWake = createBgSyncWake({
   isActive: () => AppState.currentState === 'active',
   resume: () => { try { _worklet?.resume() } catch (e) {} },
   suspend: () => { try { _worklet?.suspend() } catch (e) {} },
-  sync: () => workletCall('sync').then(() => true, () => false).then((ok) => {
-    // Sleep first: that asks iOS for the time to close the connections.
-    _bgSyncWake.finish()
-    PearCalBGSync?.completeBGSync?.(ok)
-  })
+  sync: () => workletCall('sync').then(() => _bgSyncWake.finish(true), () => _bgSyncWake.finish(false)),
+  complete: (ok: boolean) => PearCalBGSync.completeBGSync(ok)
 })
-if (Platform.OS === 'ios' && PearCalBGSync) new NativeEventEmitter(PearCalBGSync).addListener('bgSyncTask', _bgSyncWake.onTask)
+if (Platform.OS === 'ios' && PearCalBGSync) {
+  const bgSyncEvents = new NativeEventEmitter(PearCalBGSync)
+  bgSyncEvents.addListener('bgSyncTask', _bgSyncWake.onTask)
+  bgSyncEvents.addListener('bgSyncLimit', _bgSyncWake.onLimit)
+}
 
 function onEvent (event: string, fn: (data: any) => void) {
   _events.on(event, fn)
