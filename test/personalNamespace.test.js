@@ -25,14 +25,21 @@ test('pairing again to the same base keeps the namespace', () => {
   assert.equal(again.switching, false)
   assert.equal(again.meta.ns, first.ns)
   assert.equal(joinedMeta({ ...first, retiredWriter: A }, B).meta.retiredWriter, A)
+  assert.equal(joinedMeta({ key: B, adoptedFromPair: true, grantedAt: 7 }, B).meta.grantedAt, 7)
   assert.equal(joinedMeta({ key: B, adoptedFromPair: true }, B).meta.ns, undefined)
 })
 
 test('only a joined device on the core of its own base counts as stuck', () => {
   const joined = { key: B, adoptedFromPair: true }
-  assert.equal(reusedOwnCore(joined, { heads: [] }), true)
-  assert.equal(reusedOwnCore(joined, { heads: [{ length: 4 }] }), false)
-  assert.equal(reusedOwnCore(joined, null), false)
-  assert.equal(reusedOwnCore({ key: A }, { heads: [] }), false)
-  assert.equal(reusedOwnCore({ ...joined, ns: 'personal:' + B }, { heads: [] }), false)
+  assert.equal(reusedOwnCore(joined, A, { heads: [] }), true)
+  assert.equal(reusedOwnCore(joined, A, { heads: [{ length: 4 }] }), false)
+  assert.equal(reusedOwnCore(joined, A, null), false)
+  assert.equal(reusedOwnCore({ key: A }, A, { heads: [] }), false)
+  assert.equal(reusedOwnCore({ ...joined, ns: 'personal:' + B }, A, { heads: [] }), false)
+})
+
+test('the device that created the base is never stuck, even after pairing again', () => {
+  const again = joinedMeta({ key: B, createdAt: 1 }, B).meta
+  assert.equal(again.adoptedFromPair, true)
+  assert.equal(reusedOwnCore(again, B, { heads: [] }), false)
 })

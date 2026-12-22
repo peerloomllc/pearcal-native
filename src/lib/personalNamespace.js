@@ -25,14 +25,17 @@ function joinedMeta (prev, baseKeyHex, now = Date.now()) {
   const retiredWriter = switching ? null : prev?.retiredWriter
   return {
     switching,
-    meta: { key: baseKeyHex, createdAt: now, adoptedFromPair: true, ...(ns ? { ns } : {}), ...(retiredWriter ? { retiredWriter } : {}) }
+    meta: { key: baseKeyHex, createdAt: now, adoptedFromPair: true, ...(ns ? { ns } : {}), ...(retiredWriter ? { retiredWriter } : {}), ...(!switching && prev?.grantedAt ? { grantedAt: prev.grantedAt } : {}) }
   }
 }
 
 // `firstNode` is block 0 of the local core, null when it is empty. A core that
 // started its own base has no heads there; one that joined points at the base.
-function reusedOwnCore (meta, firstNode) {
-  return !!meta?.adoptedFromPair && !meta.ns && Array.isArray(firstNode?.heads) && firstNode.heads.length === 0
+// The device that created the joined base also has no heads, and pairing again
+// marks it adoptedFromPair, so its core is recognised by its key.
+function reusedOwnCore (meta, localKeyHex, firstNode) {
+  if (!meta?.adoptedFromPair || meta.ns || localKeyHex === meta.key) return false
+  return Array.isArray(firstNode?.heads) && firstNode.heads.length === 0
 }
 
 module.exports = { personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore }
