@@ -1,7 +1,36 @@
 import BackgroundTasks
+import React
 
 @objc(PearCalBGSync)
-class BareBackgroundSync: NSObject {
+class BareBackgroundSync: RCTEventEmitter {
+  // The running shell, if there is one. iOS used to end the app soon after it
+  // was left, so a task always came with a cold start, which asks
+  // checkPendingBGSync. Now the app sleeps (src/iosSleep.js) and a task wakes
+  // it, so the shell has to be told.
+  private static weak var shared: BareBackgroundSync?
+  private var hasListeners = false
+
+  override init() {
+    super.init()
+    BareBackgroundSync.shared = self
+  }
+
+  @objc override func supportedEvents() -> [String] { return ["bgSyncTask", "bgSyncLimit"] }
+  override func startObserving() { hasListeners = true }
+  override func stopObserving() { hasListeners = false }
+
+  // iOS gives a sync about 30 s. The app stays connected for 10 s after the
+  // limit (src/iosSleep.js), so the limit leaves room for that.
+  private static func tellShell() {
+    DispatchQueue.main.async { send("bgSyncTask") }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 12) { send("bgSyncLimit") }
+  }
+
+  private static func send(_ name: String) {
+    guard let shell = shared, shell.hasListeners else { return }
+    shell.sendEvent(withName: name, body: nil)
+  }
+
   static let refreshIdentifier = "com.pearcal.bgsync"
   static let processingIdentifier = "com.pearcal.bgprocessing"
   // Lock guards all access to pendingTask and expirationTimer (accessed from BGTask callback + JS thread)
@@ -36,6 +65,7 @@ class BareBackgroundSync: NSObject {
       lock.unlock()
     }
     scheduleNextRefresh()
+    tellShell()
   }
 
   // --- BGProcessingTask (long sync, runs when charging + WiFi) ---
@@ -65,6 +95,7 @@ class BareBackgroundSync: NSObject {
       lock.unlock()
     }
     scheduleNextProcessing()
+    tellShell()
   }
 
   static func scheduleNextRefresh() {
@@ -100,5 +131,5 @@ class BareBackgroundSync: NSObject {
     BareBackgroundSync.lock.unlock()
   }
 
-  @objc static func requiresMainQueueSetup() -> Bool { return false }
+  @objc override static func requiresMainQueueSetup() -> Bool { return false }
 }
