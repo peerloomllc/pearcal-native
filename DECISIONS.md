@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-21 - Connect Autobase's wakeup protocol to our swarm connections (#211)
+Tier: T3 (proposals/2026-12-21-late-group-events.md, PR #457 approved).
+Context: Autobase closes a writer it has caught up with and waits for a peer to announce new blocks over `protomux-wakeup`. We replicate with `store.replicate(conn)`, which never connected that protocol, so a group event from a device that had just reopened could sit until the next reconnect.
+Choice: One shared `Wakeup` instance passed to every Autobase, including re-keyed groups, and added to every swarm connection.
+Alternatives considered: Re-checking every known writer on the 15 s realtime tick - works with older senders, but still had 1 late event in 56 and opens every writer of every group on each tick.
+Consequences: One more protomux channel per base and connection. Both devices need the release to benefit; older ones behave as before. Seeder connections (`plsPullAll`) are unchanged.
+
 ## 2026-12-21 - A device that joins another leaves its own personal base behind (#210)
 Tier: T3 (proposals/2026-12-21-joined-device-own-log.md, PR #455 approved; the repair differs from it, see Choice).
 Context: Tapping Add a device creates a personal base even if cancelled. A device that then joined another kept its old base open, and after a restart opened the new base on the old local core, whose boot pointer belongs to the old base. It could send but never receive, and pairing again changed nothing. Confirmed by replaying a user's own steps.

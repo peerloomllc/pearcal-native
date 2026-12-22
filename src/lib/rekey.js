@@ -67,7 +67,7 @@ function rewriteEventGroups (value, oldGroupId, newGroupId) {
   return { ...value, groups: rewritten }
 }
 
-async function rekeyGroup ({ oldBase, oldGroupId, newGroupId, store, encryptionKey = null, fallbackSnapshot = null, fallbackGroupRecord = null }) {
+async function rekeyGroup ({ oldBase, oldGroupId, newGroupId, store, encryptionKey = null, fallbackSnapshot = null, fallbackGroupRecord = null, wakeup = null }) {
   if (!oldBase && !fallbackSnapshot) throw new Error('rekeyGroup: oldBase or fallbackSnapshot required')
   if (!oldGroupId) throw new Error('rekeyGroup: oldGroupId required')
   if (!newGroupId) throw new Error('rekeyGroup: newGroupId required')
@@ -104,6 +104,7 @@ async function rekeyGroup ({ oldBase, oldGroupId, newGroupId, store, encryptionK
     ackInterval: 1000,
   }
   if (encryptionKey) baseOpts.encryptionKey = b4a.from(encryptionKey, 'hex')
+  if (wakeup) baseOpts.wakeup = wakeup
   const newBase = new Autobase(newStore, null, baseOpts)
   await newBase.ready()
 
