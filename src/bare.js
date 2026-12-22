@@ -20,6 +20,7 @@ const { planEventWrite, personalAppendValue } = require('./lib/eventMove.js')
 const calendarsLib = require('./lib/calendars.js')
 const webCalLib = require('./lib/webCalendars.js')
 const { mergeSyncDelta } = require('./lib/syncDelta.js')
+const { shouldCopyEvent, wasDeletedWhileAway } = require('./lib/viewCatchUp.js')
 const { SEEDER_PAIR_SCAN_TIMEOUT_MS } = require('./lib/seederPairTiming.js')
 const {
   resolveGroupEncryptionKey, resolveGroupEncryptedFlag, classifyKeylessGroup, resolvedPeerCount,
@@ -3777,6 +3778,7 @@ async function deleteGroup (id) {
   await db.del(NS.groupMembers + id).catch(() => {})
   await db.del('joinedAt:' + id).catch(() => {})
   await db.del('lastSync:' + id).catch(() => {})
+  await db.del('viewCopied:' + id).catch(() => {})
   await db.del('plsHeld:' + id).catch(() => {})
   _lastSyncStamp.delete(id)
   // Clean up member records
@@ -4106,6 +4108,7 @@ async function _joinGroupImpl (group) {
   // killing the bare runtime. The listener turns those into recoverable
   // events so the runtime stays alive and other groups keep working.
   base.on('error', e => console.error('[group] base error (joinGroup):', group.id, e?.message))
+  watchFastForward(group.id, base)
 
   // Join the group's swarm topic BEFORE awaiting base.ready(). Autobase.ready()
   // must read the bootstrap core's blocks; when a device lost them (wiped or
@@ -9085,6 +9088,69 @@ async function mirrorToLocal (type, key, value, groupId) {
     }
   } catch(e) {
     console.error('mirrorToLocal error:', e.message)
+  }
+}
+
+// Autobase fast-forwards a device that is far behind straight to the finished
+// view, without running apply(), so mirrorToLocal never sees the skipped entries
+// and their events never reach the calendar (TODO #216). Copy them from the view
+// afterwards. 'viewCopied:{groupId}' is `ok: false` from the fast-forward until
+// the copy finishes, so a restart in between picks it up again. No record at all
+// means an install from before this existed, which gets one pass that only adds.
+function watchFastForward (groupId, base) {
+  const flag = 'viewCopied:' + groupId
+  let running = false
+  let again = false
+  const run = async () => {
+    if (running) { again = true; return }
+    running = true
+    try {
+      do {
+        again = false
+        const state = (await db.get(flag))?.value
+        if (state?.ok) break
+        await copyViewToLocal(groupId, base, !!state)
+        if (!again) await db.put(flag, { ok: true })
+      } while (again)
+    } catch (e) {
+      if (!base.closing) console.warn('[catchup]', groupId, e?.message)
+    } finally { running = false }
+  }
+  base.on('fast-forward', () => {
+    console.log('[catchup] fast-forwarded, copying the view:', groupId)
+    again = true
+    db.put(flag, { ok: false }).then(run).catch(() => {})
+  })
+  base.ready().then(run).catch(() => {})
+}
+
+async function copyViewToLocal (groupId, base, fastForwarded) {
+  // No record: the calendar was left or deleted here. Do not bring it back.
+  if (!(await db.get(NS.groups + groupId))?.value) return
+  const inView = new Set()
+  for await (const { key, value } of base.view.createReadStream()) {
+    if (!value) continue
+    if (key.startsWith(NS.events)) {
+      inView.add(key)
+      const local = (await db.get(key))?.value
+      if (shouldCopyEvent(local, value, groupId)) await mirrorToLocal('event', key, value, groupId)
+    } else if (key.startsWith(NS.rsvp)) await mirrorToLocal('rsvp', key, value, groupId)
+    else if (key.startsWith(NS.avatars)) await mirrorToLocal('avatar', key, value, groupId)
+    else if (!fastForwarded) continue
+    else if (parseSeederRecordKey(key)) await mirrorToLocal('seeder', key, value, groupId)
+    else if (key.startsWith(NS.groupMembers)) await mirrorToLocal('groupMembers', key, value, groupId)
+    else if (key === NS.groups + groupId && !value.deleted && await db.get(key)) await mirrorToLocal('group', key, value, groupId)
+  }
+  if (!fastForwarded) return
+  const profile = await getProfile()
+  for await (const { key, value } of db.createReadStream({ gt: NS.events, lt: NS.events + '\xff' })) {
+    if (inView.has(key) || !wasDeletedWhileAway(value, groupId, profile?.id)) continue
+    // Added while the view was being read.
+    if (await base.view.get(key)) continue
+    await unshareEventFromGroup(key, groupId)
+    const left = (await db.get(key))?.value
+    emitSync(groupId, left ? { changedEvents: [left] } : { removedIds: [eventIdFromKey(key)] })
+    if (!left) send({ type: 'event', event: 'cancelNotification', data: eventIdFromKey(key) })
   }
 }
 
