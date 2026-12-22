@@ -7479,6 +7479,12 @@ async function listPendingApprovals () {
 
 let _swarmBouncing = null
 
+// iPhones: go to sleep with the app, so iOS does not end it (iosSleep.js). Null
+// elsewhere.
+const _sleeper = typeof Bare !== 'undefined' && Bare.platform === 'ios'
+  ? require('./iosSleep').sleepWithApp(Bare, () => swarm, { log: (m) => console.log('[sleep] ' + m) })
+  : null
+
 // Force Hyperswarm to rebuild every connection from scratch.
 //
 // `swarm.flush()` alone does NOT do this and is why an iPhone took 2-4 minutes to
@@ -7524,8 +7530,11 @@ async function bounceSwarm (reason) {
 async function bgSync () {
   if (swarm) {
     // This only ever runs after iOS has had the app suspended, so the connections
-    // are dead by definition. Rebuild rather than flush.
-    await bounceSwarm('bgSync')
+    // are dead by definition. Rebuild rather than flush, unless the app was
+    // asleep and has just opened them again itself.
+    const reopened = _sleeper && _sleeper.settled()
+    if (reopened) await reopened
+    else await bounceSwarm('bgSync')
     // Give peers a few seconds to connect and replicate cores
     await new Promise(r => setTimeout(r, 5000))
   }
@@ -7547,7 +7556,10 @@ async function bgSync () {
 // the desktop shell, which doesn't send them) keep the old flush-only behaviour.
 async function foregroundSync (opts = {}) {
   const bgMs = Number(opts?.bgMs) || 0
-  const bounce = swarm && shouldBounceSwarm({
+  // An iPhone that slept opens them again itself.
+  const reopened = _sleeper && _sleeper.settled()
+  if (reopened) await reopened
+  const bounce = swarm && !reopened && shouldBounceSwarm({
     bgMs,
     platform: opts?.platform,
     connections: swarm.connections?.size ?? 0

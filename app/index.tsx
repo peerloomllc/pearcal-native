@@ -6,7 +6,7 @@ const originalHandler = (global as any).ErrorUtils?.getGlobalHandler?.()
   if (!isFatal && error?.message?.includes('keep awake')) return
   originalHandler?.(error, isFatal)
 })
-import { View, Text, StyleSheet, NativeModules, Platform, BackHandler, AppState, Appearance, Animated, Easing, DeviceEventEmitter } from 'react-native'
+import { View, Text, StyleSheet, NativeModules, Platform, BackHandler, AppState, Appearance, Animated, Easing, DeviceEventEmitter, NativeEventEmitter } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { Worklet } from 'react-native-bare-kit'
 import b4a from 'b4a'
@@ -48,12 +48,14 @@ const LINK_REDELIVER_MS = 5_000
 const { makeStartLock } = require('../src/lib/backendBootstrap')
 const { buildInviteInjection } = require('../src/lib/inviteDelivery')
 const { createEventRegistry } = require('../src/lib/eventRegistry')
+const { createBgSyncWake } = require('../src/lib/bgSyncWake')
 const {
   createSyncNotifyState, decideSyncNotify, contentId, contentKey,
   SUMMARY_ID: SYNC_SUMMARY_ID,
 } = require('../src/lib/syncNotifyPolicy')
 
 let _worklet: any = null
+let _workletReady = false // 'ready' has arrived from the current worklet
 let _workletStarted = false
 let _ensureWorkletStarted: null | (() => Promise<any>) = null
 let _terminateTimer: any = null                 // pending delayed terminate from a prior Activity teardown
@@ -66,6 +68,21 @@ const _pending = new Map<number, (msg: any) => void>()
 // Module-level, so it outlives any single mount. See src/lib/eventRegistry.js
 // for why that lifetime mismatch mattered (TODO #126).
 const _events = createEventRegistry()
+
+// iOS woke the sleeping app to sync (src/lib/bgSyncWake.js).
+const _bgSyncWake = createBgSyncWake({
+  isReady: () => _workletReady,
+  isActive: () => AppState.currentState === 'active',
+  resume: () => { try { _worklet?.resume() } catch (e) {} },
+  suspend: () => { try { _worklet?.suspend() } catch (e) {} },
+  sync: () => workletCall('sync').then(() => _bgSyncWake.finish(true), () => _bgSyncWake.finish(false)),
+  complete: (ok: boolean) => PearCalBGSync.completeBGSync(ok)
+})
+if (Platform.OS === 'ios' && PearCalBGSync) {
+  const bgSyncEvents = new NativeEventEmitter(PearCalBGSync)
+  bgSyncEvents.addListener('bgSyncTask', _bgSyncWake.onTask)
+  bgSyncEvents.addListener('bgSyncLimit', _bgSyncWake.onLimit)
+}
 
 function onEvent (event: string, fn: (data: any) => void) {
   _events.on(event, fn)
@@ -1036,6 +1053,7 @@ export default function Root () {
       _events.reset()
       const nextWorklet = new Worklet()
       _worklet = nextWorklet
+      _workletReady = false
 
       nextWorklet.IPC.on('data', (chunk: Uint8Array) => {
         buf += b4a.toString(chunk)
@@ -1091,6 +1109,7 @@ export default function Root () {
         if (_notifyReady) _notifyReady()
         else { setDbReady(true); dbReadyRef.current = true }
         _autoExportDbReady = true
+        _workletReady = true
         scheduleAutoExport()
         if (Platform.OS === 'ios') {
           PearCalBGSync?.checkPendingBGSync?.().then((pending: boolean) => {
@@ -1113,8 +1132,9 @@ export default function Root () {
       onEvent('sync', (payload: any) => {
         _injectEvent?.('sync', payload)
         scheduleAutoExport()
-        // No-op if no BGTask is pending; harmless for foreground syncs
-        if (Platform.OS === 'ios') PearCalBGSync?.completeBGSync?.(true)
+        // No-op if no BGTask is pending; harmless for foreground syncs. One that
+        // woke the sleeping app ends with its own answer (_bgSyncWake).
+        if (Platform.OS === 'ios' && !_bgSyncWake.running()) PearCalBGSync?.completeBGSync?.(true)
       })
       onEvent('syncing', (data: any) => { _injectEvent?.('syncing', data) })
       onEvent('synced', (data: any) => { _injectEvent?.('synced', data) })
