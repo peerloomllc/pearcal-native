@@ -207,6 +207,12 @@ function startStoreFlushCadence () {
 // appends to it, returning false. A normal rejection returns false too. Returns
 // true iff the row appended. Callers that ignored append's (void) return are
 // unaffected on the happy path and simply no longer hang on a corrupt base.
+// Autobase closes a writer it has caught up with and relies on peers announcing
+// when that writer has something new. Every base shares this instance and every
+// swarm connection is added to it, or an event from a device that had been
+// quiet waits for the next reconnect (TODO #211).
+const _wakeup = new Wakeup()
+
 async function safeAppend (base, op, label) {
   if (!base) return false
   if (_degradedBases.has(base)) return false
@@ -3976,6 +3982,7 @@ async function createGroup (name, metadata) {
     open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
     apply: makeApply(groupId),
     ackInterval: 1000,
+    wakeup: _wakeup,
     encryptionKey: b4a.from(encryptionKey, 'hex'),
   })
   // Without an 'error' listener Autobase calls crashSoon() on internal
@@ -4089,6 +4096,7 @@ async function _joinGroupImpl (group) {
     open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
     apply: makeApply(group.id),
     ackInterval: 1000,
+    wakeup: _wakeup,
   }
   if (group.encryptionKey) baseOpts.encryptionKey = b4a.from(group.encryptionKey, 'hex')
 
@@ -4861,6 +4869,7 @@ async function ensurePersonalBase () {
       open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
       apply: makePersonalApply(),
       ackInterval: 1000,
+      wakeup: _wakeup,
     })
     // Without an 'error' listener Autobase calls crashSoon() on internal
     // failures (e.g., Hypercore "Truncation breaks prologue" during drain),
@@ -4966,6 +4975,7 @@ async function enablePersonalSync () {
     open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
     apply: makePersonalApply(),
     ackInterval: 1000,
+    wakeup: _wakeup,
   })
   base.on('error', e => console.error('[personal] base error:', e?.message))
   await base.ready()
@@ -6418,6 +6428,7 @@ async function rekeyGroup (oldGroupId, opts = {}) {
   }
 
   const { newBase, descriptor } = await _rekeyGroupLib({
+    wakeup: _wakeup,
     oldBase,
     oldGroupId,
     newGroupId,
@@ -10111,6 +10122,7 @@ async function _doInit (dir, attempt = 0) {
       // Let Corestore set up replication first — this creates the protocol
       // stream and installs a Protomux muxer at stream.noiseStream.userData
       const stream = store.replicate(conn)
+      _wakeup.addStream(stream)
 
       // Handle stream/conn errors silently — Hyperswarm will reconnect
       stream.on('error', e => console.warn('[REPL] stream error:', e.message))
