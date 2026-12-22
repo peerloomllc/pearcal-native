@@ -1,0 +1,45 @@
+// TODO #210: a device with its own personal base joins another device's.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { personalNamespace, joinedMeta, reusedOwnCore } = require('../src/lib/personalNamespace.js')
+
+const A = 'aa'.repeat(32)
+const B = 'bb'.repeat(32)
+
+test('a fresh device joins in the default namespace', () => {
+  const { switching, meta } = joinedMeta(null, B, 5)
+  assert.equal(switching, false)
+  assert.deepEqual(meta, { key: B, createdAt: 5, adoptedFromPair: true })
+  assert.equal(personalNamespace(meta), 'personal')
+})
+
+test('a device leaving its own base gets a namespace for the new one', () => {
+  const { switching, meta } = joinedMeta({ key: A, createdAt: 1 }, B, 5)
+  assert.equal(switching, true)
+  assert.equal(personalNamespace(meta), 'personal:' + B)
+})
+
+test('pairing again to the same base keeps the namespace', () => {
+  const first = joinedMeta({ key: A }, B).meta
+  const again = joinedMeta(first, B)
+  assert.equal(again.switching, false)
+  assert.equal(again.meta.ns, first.ns)
+  assert.equal(joinedMeta({ ...first, retiredWriter: A }, B).meta.retiredWriter, A)
+  assert.equal(joinedMeta({ key: B, adoptedFromPair: true, grantedAt: 7 }, B).meta.grantedAt, 7)
+  assert.equal(joinedMeta({ key: B, adoptedFromPair: true }, B).meta.ns, undefined)
+})
+
+test('only a joined device on the core of its own base counts as stuck', () => {
+  const joined = { key: B, adoptedFromPair: true }
+  assert.equal(reusedOwnCore(joined, A, { heads: [] }), true)
+  assert.equal(reusedOwnCore(joined, A, { heads: [{ length: 4 }] }), false)
+  assert.equal(reusedOwnCore(joined, A, null), false)
+  assert.equal(reusedOwnCore({ key: A }, A, { heads: [] }), false)
+  assert.equal(reusedOwnCore({ ...joined, ns: 'personal:' + B }, A, { heads: [] }), false)
+})
+
+test('the device that created the base is never stuck, even after pairing again', () => {
+  const again = joinedMeta({ key: B, createdAt: 1 }, B).meta
+  assert.equal(again.adoptedFromPair, true)
+  assert.equal(reusedOwnCore(again, B, { heads: [] }), false)
+})

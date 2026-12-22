@@ -322,7 +322,7 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
             {!pairWaiting ? (
               <>
                 <div style={{ fontSize: 13, color: tokens.text, lineHeight: 1.5, marginBottom: 12 }}>
-                  On your other device, open Settings → Manage linked devices → Pair another device.
+                  On your phone, open Settings → Linked devices → Add a device. On another computer, open Settings → Manage linked devices → Pair another device.
                   Copy the generated link and paste it below.
                 </div>
                 <div style={{ marginBottom: 10 }}>

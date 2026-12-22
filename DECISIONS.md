@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-21 - A device that joins another leaves its own personal base behind (#210)
+Tier: T3 (proposals/2026-12-21-joined-device-own-log.md, PR #455 approved; the repair differs from it, see Choice).
+Context: Tapping Add a device creates a personal base even if cancelled. A device that then joined another kept its old base open, and after a restart opened the new base on the old local core, whose boot pointer belongs to the old base. It could send but never receive, and pairing again changed nothing. Confirmed by replaying a user's own steps.
+Choice: When joining a different base, close the old one, clear the consolidation markers and open the new one in namespace `personal:<baseKey>` with an explicit writer key pair, stored as `ns` in `personalMeta:bootstrap`. A device already stuck keeps its old core open, grants its new writer from there (`grantedAt`), and moves only once a connected sibling holds that grant. It carries its name over and removes its old device row (`retiredWriter`, retried on later opens). The core audit lists both namespaces.
+Alternatives considered: Moving first and asking for access with `personalWriterRequest`, as proposed - rejected after the replay left both devices read-only: pairing again marks the device that created the base `adoptedFromPair`, so both moved and nobody could grant. The creator is now recognised by its key, and the self-grant works with siblings on any version. A new namespace without the key pair - does not work, Autobase remembers the local key on the bootstrap core.
+Consequences: Normally joined devices and the creator stay in `personal`. Only the stuck device needs this release. Downgrading returns it to the one-way state.
+
 ## 2026-12-21 - A half-linked device asks for personal write access again (#209)
 Tier: T3 (proposals/2026-12-21-half-linked-device.md, PR #452 approved).
 Context: If pairing stopped after the new device opened the personal base but before the first device appended its addWriter, the new device received everything but its own writes stayed local forever, with no retry and no warning. A user hit it linking a desktop to an iPhone.

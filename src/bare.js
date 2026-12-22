@@ -60,6 +60,7 @@ const { classifyCalendarHealth } = require('./lib/calendarHealth.js')
 const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
 const { memberMergeRecord, withViewMembers, needsSelfRepair } = require('./lib/groupMemberMerge.js')
 const { startLogRing, readLogTail } = require('./lib/logRing.js')
+const { personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore } = require('./lib/personalNamespace.js')
 const { buildPersonalWriterRequest, checkPersonalWriterRequest } = require('./lib/personalWriterRequest.js')
 const { decideIndexerChange } = require('./lib/indexerPolicy.js')
 const { buildLiveSeen, mergeLiveSeen, isRelayedLive, SHARE_INTERVAL_MS } = require('./lib/liveness.js')
@@ -4785,6 +4786,63 @@ function makePersonalApply () {
   }
 }
 
+// Already-published markers belong to one base. Clear them when this device
+// moves to another, so consolidation publishes what the new one lacks.
+async function clearConsolidationMarkers () {
+  for (const prefix of ['consolidated:', 'cons:']) {
+    for await (const { key } of db.createReadStream({ gt: prefix, lt: prefix + '\xff' })) await db.del(key)
+  }
+}
+
+// TODO #210: a device that joined with the local core of its own earlier base
+// can send but never receive, and has to move to a core of its own. Called on
+// open and on each realtime tick. The old core still sends, so it grants the
+// new writer first; the device moves once a sibling holds that grant, so it is
+// never left without write access whatever version the sibling runs.
+let _repairingPersonalCore = false
+async function repairReusedPersonalCore () {
+  const base = personalBase
+  if (_repairingPersonalCore || !base?.writable || !base.local) return
+  _repairingPersonalCore = true
+  try {
+    const meta = (await db.get('personalMeta:bootstrap').catch(() => null))?.value
+    if (!meta?.adoptedFromPair || meta.ns) return
+    const oldKey = b4a.toString(base.local.key, 'hex')
+    const first = await base.local.get(0, { wait: false })
+    if (!reusedOwnCore(meta, oldKey, first?.node ?? first)) return
+
+    const ns = joinedNamespace(meta.key)
+    if (!meta.grantedAt) {
+      const newCore = store.get({ keyPair: await store.namespace(ns).createKeyPair('local') })
+      await newCore.ready()
+      const newKey = b4a.toString(newCore.key, 'hex')
+      await newCore.close()
+      if (!await safeAppend(base, { addWriter: newKey }, 'personal:replaceWriter')) return
+      await db.put('personalMeta:bootstrap', { ...meta, grantedAt: base.local.length })
+      console.log('[personal] stuck on the core of an earlier base; granted a new one')
+      return
+    }
+    if (!base.local.peers.some(p => p.remoteContiguousLength >= meta.grantedAt)) return
+
+    const { grantedAt, ...rest } = meta
+    await db.put('personalMeta:bootstrap', { ...rest, ns, retiredWriter: oldKey })
+    await leavePersonalBase()
+    await ensurePersonalBase()
+    console.log('[personal] moved to the new core')
+  } finally { _repairingPersonalCore = false }
+}
+
+// Close the open personal base before switching to the one now stored.
+async function leavePersonalBase () {
+  const old = personalBase
+  personalBase = null
+  if (old) {
+    await swarm.leave(old.key)
+    await old.close()
+  }
+  await clearConsolidationMarkers()
+}
+
 async function ensurePersonalBase () {
   if (personalBase) return personalBase
   if (!store || !db) return null
@@ -4792,8 +4850,13 @@ async function ensurePersonalBase () {
   if (!meta?.value?.key) return null
   const bootstrapHex = meta.value.key
   try {
-    const personalStore = store.namespace('personal')
+    const ns = personalNamespace(meta.value)
+    const personalStore = store.namespace(ns)
+    // Autobase remembers the local key on the bootstrap core itself, so a new
+    // namespace alone would reopen the old core. Name the writer explicitly.
+    const keyPair = ns === 'personal' ? null : await personalStore.createKeyPair('local')
     const base = new Autobase(personalStore, b4a.from(bootstrapHex, 'hex'), {
+      ...(keyPair ? { keyPair } : {}),
       valueEncoding: 'json',
       open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
       apply: makePersonalApply(),
@@ -4828,6 +4891,9 @@ async function ensurePersonalBase () {
           }
         }, 5000)
         runPersonalConsolidation(true).catch(e => console.warn('[consolidate] writable sweep:', e.message))
+        setTimeout(() => {
+          if (personalBase === base) replaceRetiredDeviceRow().catch(e => console.warn('[personal] retired device row:', e.message))
+        }, 2500)
       })
     }
     // Backfill identity-scoped profile record for installs that enabled
@@ -4841,6 +4907,8 @@ async function ensurePersonalBase () {
     // on next boot. Pair-completion paths also call this directly as
     // belt-and-suspenders for fresh secondaries.
     setTimeout(() => {
+      if (personalBase === base) replaceRetiredDeviceRow().catch(e => console.warn('[personal] retired device row:', e.message))
+      repairReusedPersonalCore().catch(e => console.warn('[personal] core repair:', e.message))
       seedDeviceMetaIfNeeded().catch(e => console.warn('[personal] deviceMeta seed:', e.message))
     }, 2500)
     // Phase A: converge group-writer redundancy soon after the base opens so a
@@ -5479,6 +5547,19 @@ async function seedDeviceMetaIfNeeded () {
   await db.put(flagKey, { ts: Date.now() }).catch(() => {})
 }
 
+// After repairReusedPersonalCore this device has a new writer key. Carry its
+// name over and drop the old row so it is not listed twice (TODO #210).
+async function replaceRetiredDeviceRow () {
+  const meta = (await db.get('personalMeta:bootstrap').catch(() => null))?.value
+  if (!meta?.retiredWriter || !personalBase?.writable) return
+  const old = (await db.get('deviceMeta:' + meta.retiredWriter).catch(() => null))?.value
+  await personalBaseAppendDeviceMeta({ nickname: old?.nickname, pairedAt: old?.pairedAt })
+  const removed = await removeDeviceFromList(meta.retiredWriter)
+  if (!removed.ok) return
+  const { retiredWriter, ...rest } = meta
+  await db.put('personalMeta:bootstrap', rest)
+}
+
 // Per-device row in the linked-devices list (TODO #95). Self-write only:
 // caller is always writing for the local writer key. Apply gate enforces this
 // even if a misbehaving peer tries to write someone else's row.
@@ -6008,11 +6089,12 @@ async function _handlePairGranted (parsed, replySend) {
 
     // Seed personal-base bootstrap to the primary's key, mark migration done
     // (no data to migrate — secondary is fresh), open the base, join the swarm.
-    await db.put('personalMeta:bootstrap', {
-      key: parsed.personalBaseKey,
-      createdAt: Date.now(),
-      adoptedFromPair: true,
-    })
+    // A device that already has another personal base has to leave it first:
+    // ensurePersonalBase returns whatever is open (TODO #210).
+    const prevMeta = (await db.get('personalMeta:bootstrap').catch(() => null))?.value ?? null
+    const joined = joinedMeta(prevMeta, parsed.personalBaseKey)
+    await db.put('personalMeta:bootstrap', joined.meta)
+    if (joined.switching) await leavePersonalBase()
     await db.put('personalMeta:migrated', { ts: Date.now(), counts: { events: 0, reminders: 0, notes: 0, groups: 0 }, skipped: 'secondary_pair' })
     await ensurePersonalBase()
     if (!personalBase) {
@@ -6021,7 +6103,8 @@ async function _handlePairGranted (parsed, replySend) {
       // primary never granted addWriter — every user write would silently
       // no-op via the personalBase*Append* writable guards). User can cleanly
       // retry pair after the rollback.
-      await db.del('personalMeta:bootstrap').catch(() => {})
+      if (joined.switching) await db.put('personalMeta:bootstrap', prevMeta).catch(() => {})
+      else await db.del('personalMeta:bootstrap').catch(() => {})
       await db.del('personalMeta:migrated').catch(() => {})
       throw new Error('personal base did not open')
     }
@@ -6880,8 +6963,10 @@ async function auditStorage (opts = {}) {
       addDk(personalBase.view?.core?.discoveryKey, tag)
     } catch (e) { console.warn('[AUDIT] personal base dks:', e.message) }
     try {
-      const nsBuf = store.namespace('personal').ns
-      for await (const dk of store.list(nsBuf)) addDk(dk, tag)
+      const meta = (await db.get('personalMeta:bootstrap').catch(() => null))?.value
+      for (const ns of new Set(['personal', personalNamespace(meta)])) {
+        for await (const dk of store.list(store.namespace(ns).ns)) addDk(dk, tag)
+      }
     } catch (e) { console.warn('[AUDIT] personal namespace list:', e.message) }
   }
 
@@ -9396,6 +9481,7 @@ async function runRealtimeSyncTick () {
   // read-only until some authorized writer grants us. Self-heals a device that
   // missed its grant window (no writer online when it first announced).
   await reannounceUnwritableGroups().catch(() => {})
+  await repairReusedPersonalCore().catch(e => console.warn('[personal] core repair:', e.message))
   // Same for the personal base (TODO #209): a linked device whose pairing
   // stopped before the grant keeps asking its siblings.
   await sendPersonalWriterRequests().catch(() => {})
