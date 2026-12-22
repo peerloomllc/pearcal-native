@@ -64,12 +64,12 @@
           ]
         }
       ],
-      "versionCode": 1000064,
+      "versionCode": 1000065,
       "privacyPolicy": "https://peerloomllc.github.io/pearcal-native/privacy.html"
     },
     "ios": {
       "bundleIdentifier": "com.pearcal",
-      "buildNumber": "68",
+      "buildNumber": "69",
       "infoPlist": {
         "NSCameraUsageDescription": "Used to set your profile photo",
         "NSPhotoLibraryUsageDescription": "Used to set your profile photo",
@@ -113,6 +113,6 @@
     "assets": [
       "./assets/bare-universal.bundle"
     ],
-    "version": "1.0.64"
+    "version": "1.0.65"
   }
 }
