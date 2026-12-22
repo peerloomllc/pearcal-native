@@ -20,7 +20,7 @@ const { planEventWrite, personalAppendValue } = require('./lib/eventMove.js')
 const calendarsLib = require('./lib/calendars.js')
 const webCalLib = require('./lib/webCalendars.js')
 const { mergeSyncDelta } = require('./lib/syncDelta.js')
-const { shouldCopyEvent, wasDeletedWhileAway } = require('./lib/viewCatchUp.js')
+const { shouldCopyEvent, wasDeletedWhileAway, personalRowType, publishedKey, shouldCopyPersonal, wasDeletedOnSibling } = require('./lib/viewCatchUp.js')
 const { SEEDER_PAIR_SCAN_TIMEOUT_MS } = require('./lib/seederPairTiming.js')
 const {
   resolveGroupEncryptionKey, resolveGroupEncryptedFlag, classifyKeylessGroup, resolvedPeerCount,
@@ -4119,7 +4119,7 @@ async function _joinGroupImpl (group) {
   // killing the bare runtime. The listener turns those into recoverable
   // events so the runtime stays alive and other groups keep working.
   base.on('error', e => console.error('[group] base error (joinGroup):', group.id, e?.message))
-  watchFastForward(group.id, base)
+  watchFastForward('viewCopied:' + group.id, base, fastForwarded => copyViewToLocal(group.id, base, fastForwarded))
 
   // Join the group's swarm topic BEFORE awaiting base.ready(). Autobase.ready()
   // must read the bootstrap core's blocks; when a device lost them (wiped or
@@ -4474,6 +4474,17 @@ async function leaveGroup (groupId) {
 // so mnemonic-alone restore can open the same base without a live peer (Fork A,
 // full form). Locking that in needs the pairing UX and isn't forced by PR #A.
 
+// Note that the personal base has this row, so that a delete missed while away can
+// be told from a row still to be sent (TODO #220). Consolidation writes the same
+// marker up to a minute later. Not on the first device: there, a missing marker
+// makes it back the row up into its own core.
+async function markPublished (type, key, value) {
+  const base = personalBase
+  if (!base?.local || b4a.equals(base.local.key, base.key)) return
+  const marker = type === 'reminders' ? { token: JSON.stringify(value) } : { updatedAt: value?.updatedAt ?? 0 }
+  await db.put(publishedKey(type, key), marker).catch(() => {})
+}
+
 function makePersonalApply () {
   return async function apply (nodes, view, host) {
     for (const node of nodes) {
@@ -4511,6 +4522,7 @@ function makePersonalApply () {
       if (val.op === 'put' && val.type === 'event' && val.key && val.value) {
         await view.put(val.key, val.value)
         await mirrorToLocal('event', val.key, val.value, null)
+        await markPublished('event', val.key, val.value)
         continue
       }
       if (val.op === 'del' && val.type === 'event' && val.key) {
@@ -4549,6 +4561,7 @@ function makePersonalApply () {
       if (val.op === 'put' && val.type === 'reminders' && val.key) {
         await view.put(val.key, val.value)
         await db.put(val.key, val.value).catch(() => {})
+        await markPublished('reminders', val.key, val.value)
         continue
       }
       if (val.op === 'del' && val.type === 'reminders' && val.key) {
@@ -4560,6 +4573,7 @@ function makePersonalApply () {
       if (val.op === 'put' && val.type === 'note' && val.key) {
         await view.put(val.key, val.value)
         await db.put(val.key, val.value).catch(() => {})
+        await markPublished('note', val.key, val.value)
         continue
       }
 
@@ -4891,6 +4905,7 @@ async function ensurePersonalBase () {
     // events: the base closes itself, the runtime stays alive, the user
     // keeps their app session.
     base.on('error', e => console.error('[personal] base error:', e?.message))
+    watchFastForward('personalViewCopied:' + bootstrapHex, base, fastForwarded => copyPersonalViewToLocal(base, fastForwarded))
     await base.ready()
     attachConflictListeners(base)
     personalBase = base
@@ -4996,6 +5011,7 @@ async function enablePersonalSync () {
   attachConflictListeners(base)
   const bootstrapHex = b4a.toString(base.key, 'hex')
   await db.put('personalMeta:bootstrap', { key: bootstrapHex, createdAt: Date.now() })
+  watchFastForward('personalViewCopied:' + bootstrapHex, base, fastForwarded => copyPersonalViewToLocal(base, fastForwarded))
   personalBase = base
   await joinPersonalSwarm()
   await migratePersonalData().catch(e => console.warn('[personal] migration error:', e.message))
@@ -9117,12 +9133,11 @@ async function mirrorToLocal (type, key, value, groupId) {
 // Autobase fast-forwards a device that is far behind straight to the finished
 // view, without running apply(), so mirrorToLocal never sees the skipped entries
 // and their events never reach the calendar (TODO #216). Copy them from the view
-// afterwards. 'viewCopied:{groupId}' is `ok: false` from just before the
+// afterwards. The local `flag` record is `ok: false` from just before the
 // fast-forward until the copy finishes, so a restart in between picks it up
 // again. Autobase has no event before one, hence the wrapper. No record at all
 // means an install from before this existed, which gets one pass that only adds.
-function watchFastForward (groupId, base) {
-  const flag = 'viewCopied:' + groupId
+function watchFastForward (flag, base, copy) {
   let running = false
   let again = false
   let forwarding = false
@@ -9142,15 +9157,15 @@ function watchFastForward (groupId, base) {
         again = false
         const state = (await db.get(flag))?.value
         if (state?.ok) break
-        await copyViewToLocal(groupId, base, !!state)
+        await copy(!!state)
         if (!again && !forwarding) await db.put(flag, { ok: true })
       } while (again)
     } catch (e) {
-      if (!base.closing) console.warn('[catchup]', groupId, e?.message)
+      if (!base.closing) console.warn('[catchup]', flag, e?.message)
     } finally { running = false }
   }
   base.on('fast-forward', () => {
-    console.log('[catchup] fast-forwarded, copying the view:', groupId)
+    console.log('[catchup] fast-forwarded, copying the view:', flag)
     again = true
     run()
   })
@@ -9187,6 +9202,39 @@ async function copyViewToLocal (groupId, base, fastForwarded) {
     const left = (await db.get(key))?.value
     emitSync(groupId, left ? { changedEvents: [left] } : { removedIds: [eventIdFromKey(key)] })
     if (!left) send({ type: 'event', event: 'cancelNotification', data: eventIdFromKey(key) })
+  }
+}
+
+// The same for the personal base (TODO #220). Each row the view has goes through
+// the personal apply() again with a view that stores nothing, so only its local
+// half runs. deviceMeta and deviceGroupWriter are never in the view.
+async function copyPersonalViewToLocal (base, fastForwarded) {
+  const noView = { get: async () => null, put: async () => {}, del: async () => {} }
+  const apply = makePersonalApply()
+  const replay = op => apply([{ value: op }], noView, null)
+  const local = async key => (await db.get(key))?.value
+  const inView = new Set()
+  for await (const { key, value } of base.view.createReadStream()) {
+    if (!value) continue
+    inView.add(key)
+    const type = personalRowType(key)
+    if (!type) continue
+    if (type === 'groupMembership') {
+      // Known here before: it is open already, or was left on this device.
+      if (bases.has(value.groupId) || await local('personalSeenGroup:' + value.groupId)) continue
+    } else if (type === 'identityProfile') {
+      if (!fastForwarded) continue
+    } else if (!shouldCopyPersonal(type, await local(key), value, await local(publishedKey(type, key)))) continue
+    await replay({ op: 'put', type, key, value })
+  }
+  if (!fastForwarded) return
+  for (const [type, prefix] of [['event', NS.events], ['reminders', 'reminders:'], ['note', NS.privateNotes]]) {
+    for await (const { key, value } of db.createReadStream({ gt: prefix, lt: prefix + '\xff' })) {
+      if (inView.has(key) || !wasDeletedOnSibling(type, value, await local(publishedKey(type, key)))) continue
+      // Added while the view was being read.
+      if (await base.view.get(key)) continue
+      await replay({ op: 'del', type, key })
+    }
   }
 }
 
