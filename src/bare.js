@@ -20,6 +20,7 @@ const { planEventWrite, personalAppendValue } = require('./lib/eventMove.js')
 const calendarsLib = require('./lib/calendars.js')
 const webCalLib = require('./lib/webCalendars.js')
 const { mergeSyncDelta } = require('./lib/syncDelta.js')
+const { shouldCopyEvent, wasDeletedWhileAway } = require('./lib/viewCatchUp.js')
 const { SEEDER_PAIR_SCAN_TIMEOUT_MS } = require('./lib/seederPairTiming.js')
 const {
   resolveGroupEncryptionKey, resolveGroupEncryptedFlag, classifyKeylessGroup, resolvedPeerCount,
@@ -3582,7 +3583,15 @@ async function ensureSyncWatchSince () {
   await db.put('syncWatchSince', { ts: Date.now() }).catch(() => {})
 }
 
+// Only these may create a calendar's record. Everything else updates one, and must
+// not bring back a calendar this person just left: an apply() already under way
+// when deleteGroup ran used to write it back from the view, without its key
+// (TODO #217).
+const CREATES_GROUP = new Set(['putGroup', 'restore', 'personalGroups-adopt', 'seedGroupsFromPair'])
+const leftGroups = new Set() // left or deleted since this session started
+
 async function putGroupRecord (groupId, value, tag) {
+  if (CREATES_GROUP.has(tag)) leftGroups.delete(groupId)
   const key = NS.groups + groupId
   const existing = await db.get(key).catch(() => null)
   const resolved = resolveGroupEncryptionKey({
@@ -3605,6 +3614,8 @@ async function putGroupRecord (groupId, value, tag) {
     incomingKey:       value?.encryptionKey,
   })
   if (encrypted && !next.encrypted) next = { ...next, encrypted: true }
+  // Checked right before the write, since deleteGroup may have run meanwhile.
+  if (!CREATES_GROUP.has(tag) && (!existing?.value || leftGroups.has(groupId))) return next
   await db.put(key, next)
   pokeKeyring()
   return next
@@ -3769,6 +3780,7 @@ async function reinviteMember (groupId, memberId) {
 }
 
 async function deleteGroup (id) {
+  leftGroups.add(id)
   // Gone from this device: the calendar list backup marks it removed, so a
   // restore does not bring back a calendar the person left.
   await db.put('keyringLeft:' + id, { ts: Date.now() }).catch(() => {})
@@ -3777,6 +3789,7 @@ async function deleteGroup (id) {
   await db.del(NS.groupMembers + id).catch(() => {})
   await db.del('joinedAt:' + id).catch(() => {})
   await db.del('lastSync:' + id).catch(() => {})
+  await db.del('viewCopied:' + id).catch(() => {})
   await db.del('plsHeld:' + id).catch(() => {})
   _lastSyncStamp.delete(id)
   // Clean up member records
@@ -4106,6 +4119,7 @@ async function _joinGroupImpl (group) {
   // killing the bare runtime. The listener turns those into recoverable
   // events so the runtime stays alive and other groups keep working.
   base.on('error', e => console.error('[group] base error (joinGroup):', group.id, e?.message))
+  watchFastForward(group.id, base)
 
   // Join the group's swarm topic BEFORE awaiting base.ready(). Autobase.ready()
   // must read the bootstrap core's blocks; when a device lost them (wiped or
@@ -8936,7 +8950,7 @@ function sameExceptUpdatedAt (a, b) {
 async function mirrorToLocal (type, key, value, groupId) {
   try {
     // User removed this group — don't resurrect any of its records from sync.
-    if (groupId && await isForgottenGroup(groupId)) return
+    if (groupId && (leftGroups.has(groupId) || await isForgottenGroup(groupId))) return
     if (type === 'avatar') {
       const existing = await db.get(key).catch(() => null)
       if (!existing) await db.put(key, value)
@@ -9097,6 +9111,82 @@ async function mirrorToLocal (type, key, value, groupId) {
     }
   } catch(e) {
     console.error('mirrorToLocal error:', e.message)
+  }
+}
+
+// Autobase fast-forwards a device that is far behind straight to the finished
+// view, without running apply(), so mirrorToLocal never sees the skipped entries
+// and their events never reach the calendar (TODO #216). Copy them from the view
+// afterwards. 'viewCopied:{groupId}' is `ok: false` from just before the
+// fast-forward until the copy finishes, so a restart in between picks it up
+// again. Autobase has no event before one, hence the wrapper. No record at all
+// means an install from before this existed, which gets one pass that only adds.
+function watchFastForward (groupId, base) {
+  const flag = 'viewCopied:' + groupId
+  let running = false
+  let again = false
+  let forwarding = false
+  const fastForward = base._applyFastForward
+  base._applyFastForward = async function () {
+    forwarding = true
+    try {
+      await db.put(flag, { ok: false }).catch(() => {})
+      return await fastForward.call(this)
+    } finally { forwarding = false }
+  }
+  const run = async () => {
+    if (running) { again = true; return }
+    running = true
+    try {
+      do {
+        again = false
+        const state = (await db.get(flag))?.value
+        if (state?.ok) break
+        await copyViewToLocal(groupId, base, !!state)
+        if (!again && !forwarding) await db.put(flag, { ok: true })
+      } while (again)
+    } catch (e) {
+      if (!base.closing) console.warn('[catchup]', groupId, e?.message)
+    } finally { running = false }
+  }
+  base.on('fast-forward', () => {
+    console.log('[catchup] fast-forwarded, copying the view:', groupId)
+    again = true
+    run()
+  })
+  base.ready().then(run).catch(() => {})
+}
+
+async function copyViewToLocal (groupId, base, fastForwarded) {
+  // Left or deleted here. A record without its key is one that came back after
+  // leaving (TODO #217): do not fill it with events.
+  const group = (await db.get(NS.groups + groupId))?.value
+  const left = (await db.get('keyringLeft:' + groupId))?.value
+  if (!group || (left && !group.encryptionKey && (group.joinedAt ?? 0) < left.ts)) return
+  const inView = new Set()
+  for await (const { key, value } of base.view.createReadStream()) {
+    if (!value) continue
+    if (key.startsWith(NS.events)) {
+      inView.add(key)
+      const local = (await db.get(key))?.value
+      if (shouldCopyEvent(local, value, groupId)) await mirrorToLocal('event', key, value, groupId)
+    } else if (key.startsWith(NS.rsvp)) await mirrorToLocal('rsvp', key, value, groupId)
+    else if (key.startsWith(NS.avatars)) await mirrorToLocal('avatar', key, value, groupId)
+    else if (!fastForwarded) continue
+    else if (parseSeederRecordKey(key)) await mirrorToLocal('seeder', key, value, groupId)
+    else if (key.startsWith(NS.groupMembers)) await mirrorToLocal('groupMembers', key, value, groupId)
+    else if (key === NS.groups + groupId && !value.deleted && await db.get(key)) await mirrorToLocal('group', key, value, groupId)
+  }
+  if (!fastForwarded) return
+  const profile = await getProfile()
+  for await (const { key, value } of db.createReadStream({ gt: NS.events, lt: NS.events + '\xff' })) {
+    if (inView.has(key) || !wasDeletedWhileAway(value, groupId, profile?.id)) continue
+    // Added while the view was being read.
+    if (await base.view.get(key)) continue
+    await unshareEventFromGroup(key, groupId)
+    const left = (await db.get(key))?.value
+    emitSync(groupId, left ? { changedEvents: [left] } : { removedIds: [eventIdFromKey(key)] })
+    if (!left) send({ type: 'event', event: 'cancelNotification', data: eventIdFromKey(key) })
   }
 }
 
