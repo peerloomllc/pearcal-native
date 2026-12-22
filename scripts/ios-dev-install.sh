@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build PearCal on the Mac Mini and install it on the USB-connected iPhone.
+# Build PearCal on the Mac Mini and install it on the iPhone SE plugged into it.
 #
 # Usage: ./scripts/ios-dev-install.sh [--version X.Y.Z] [--pods] [--no-install]
 #
@@ -12,7 +12,7 @@
 #                    have and the app dies at launch with ADDON_NOT_FOUND.
 #   --no-install     build and fetch the .ipa, skip the device install.
 #
-# Env: MAC_MINI_HOST, MAC_MINI_REPO_PATH, IOS_TEAM_ID.
+# Env: MAC_MINI_HOST, MAC_MINI_REPO_PATH, IOS_TEAM_ID, DEVICE_UDID.
 #
 # Rebuilds the bundles first, because the Mac gets source only and an iOS build
 # reads assets/, not src/.
@@ -26,6 +26,7 @@ cd "$REPO_ROOT"
 MAC_HOST="${MAC_MINI_HOST:-Tims-Mac-mini.local}"
 MAC_REPO="${MAC_MINI_REPO_PATH:-peerloomllc/pearcal-native}"
 TEAM_ID="${IOS_TEAM_ID:-G79ALD29NA}"
+DEVICE_UDID="${DEVICE_UDID:-00008030-0009714C2613402E}" # the iPhone SE
 
 VERSION=""
 RUN_PODS=false
@@ -95,8 +96,8 @@ if [ "$DO_INSTALL" = false ]; then
   exit 0
 fi
 
-echo "==> Installing on the USB iPhone"
-ideviceinstaller install /tmp/PearCal-release.ipa
+echo "==> Installing on the iPhone ($DEVICE_UDID)"
+ssh "$MAC_HOST" "set -o pipefail; xcrun devicectl device install app --device $DEVICE_UDID /tmp/PearCal-release.ipa 2>&1 | tail -3"
 
 echo "==> Installed:"
-ideviceinstaller list 2>/dev/null | grep -i pearcal || true
+ssh "$MAC_HOST" "xcrun devicectl device info apps --device $DEVICE_UDID 2>/dev/null | grep -i pearcal" || true
