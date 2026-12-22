@@ -3583,7 +3583,15 @@ async function ensureSyncWatchSince () {
   await db.put('syncWatchSince', { ts: Date.now() }).catch(() => {})
 }
 
+// Only these may create a calendar's record. Everything else updates one, and must
+// not bring back a calendar this person just left: an apply() already under way
+// when deleteGroup ran used to write it back from the view, without its key
+// (TODO #217).
+const CREATES_GROUP = new Set(['putGroup', 'restore', 'personalGroups-adopt', 'seedGroupsFromPair'])
+const leftGroups = new Set() // left or deleted since this session started
+
 async function putGroupRecord (groupId, value, tag) {
+  if (CREATES_GROUP.has(tag)) leftGroups.delete(groupId)
   const key = NS.groups + groupId
   const existing = await db.get(key).catch(() => null)
   const resolved = resolveGroupEncryptionKey({
@@ -3606,6 +3614,8 @@ async function putGroupRecord (groupId, value, tag) {
     incomingKey:       value?.encryptionKey,
   })
   if (encrypted && !next.encrypted) next = { ...next, encrypted: true }
+  // Checked right before the write, since deleteGroup may have run meanwhile.
+  if (!CREATES_GROUP.has(tag) && (!existing?.value || leftGroups.has(groupId))) return next
   await db.put(key, next)
   pokeKeyring()
   return next
@@ -3770,6 +3780,7 @@ async function reinviteMember (groupId, memberId) {
 }
 
 async function deleteGroup (id) {
+  leftGroups.add(id)
   // Gone from this device: the calendar list backup marks it removed, so a
   // restore does not bring back a calendar the person left.
   await db.put('keyringLeft:' + id, { ts: Date.now() }).catch(() => {})
@@ -8939,7 +8950,7 @@ function sameExceptUpdatedAt (a, b) {
 async function mirrorToLocal (type, key, value, groupId) {
   try {
     // User removed this group — don't resurrect any of its records from sync.
-    if (groupId && await isForgottenGroup(groupId)) return
+    if (groupId && (leftGroups.has(groupId) || await isForgottenGroup(groupId))) return
     if (type === 'avatar') {
       const existing = await db.get(key).catch(() => null)
       if (!existing) await db.put(key, value)
@@ -9147,8 +9158,11 @@ function watchFastForward (groupId, base) {
 }
 
 async function copyViewToLocal (groupId, base, fastForwarded) {
-  // No record: the calendar was left or deleted here. Do not bring it back.
-  if (!(await db.get(NS.groups + groupId))?.value) return
+  // Left or deleted here. A record without its key is one that came back after
+  // leaving (TODO #217): do not fill it with events.
+  const group = (await db.get(NS.groups + groupId))?.value
+  const left = (await db.get('keyringLeft:' + groupId))?.value
+  if (!group || (left && !group.encryptionKey && (group.joinedAt ?? 0) < left.ts)) return
   const inView = new Set()
   for await (const { key, value } of base.view.createReadStream()) {
     if (!value) continue
