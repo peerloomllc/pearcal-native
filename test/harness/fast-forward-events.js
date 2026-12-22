@@ -1,9 +1,10 @@
 // TODO #216: a device far behind on a calendar is fast-forwarded by Autobase,
 // which skips apply(). Its events must still reach the local list.
 //
-//   node test/harness/fast-forward-events.js            both cases below
+//   node test/harness/fast-forward-events.js            join, away and kill
 //   CASE=join  someone joins a calendar that already has events
 //   CASE=away  a member was off while events were added, changed and deleted
+//   CASE=kill  as away, and the app is killed the moment it is fast-forwarded
 //   CASE=heal  as away, on the older version, which misses the events. After
 //              updating they must appear. Needs PEARCAL_OLD_BARE=<src/bare.js
 //              from before the fix>
@@ -68,12 +69,20 @@ async function run (kind) {
       check('heal: the older version missed events', await added() < N, N - await added() + ' missed')
       await stop('member')
     }
+    if (kind === 'kill') {
+      launch('member').catch(() => {})
+      const { proc, dir } = peers.member
+      while (!fs.readFileSync(dir + '.log', 'utf8').includes('[catchup] fast-forwarded')) await sleep(5)
+      const exited = new Promise(resolve => proc.once('exit', resolve))
+      proc.kill('SIGKILL')
+      await exited
+    }
     await launch('member')
     check(kind + ': gets the events added meanwhile', !!await until(async () => await added() === N, 25000), await added() + ' of ' + N)
     check(kind + ': the changed event changes', !!await until(async () => (await list(/^old1$/))[0]?.title === 'changed', 5000))
     check(kind + ': the others stay', (await list(/^old[03]$/)).length === 2)
     // An update cannot tell a missed delete from an event still to be sent.
-    if (kind === 'away') check('away: the deleted event goes', !!await until(async () => !(await list(/^old2$/)).length, 10000))
+    if (kind !== 'heal') check(kind + ': the deleted event goes', !!await until(async () => !(await list(/^old2$/)).length, 10000))
   } finally {
     const log = fs.readFileSync(peers.member.dir + '.log', 'utf8')
     console.log(`${kind}: fast-forwarded ${log.split('[catchup] fast-forwarded').length - 1} time(s)`)
@@ -85,6 +94,6 @@ if (process.env.CASE) run(process.env.CASE).catch(e => { console.error(e); proce
 else {
   // finish() ends the process, so each case gets its own.
   const { spawnSync } = require('child_process')
-  const failed = ['join', 'away'].filter(c => spawnSync(process.execPath, [__filename], { stdio: 'inherit', env: { ...process.env, CASE: c } }).status !== 0)
+  const failed = ['join', 'away', 'kill'].filter(c => spawnSync(process.execPath, [__filename], { stdio: 'inherit', env: { ...process.env, CASE: c } }).status !== 0)
   process.exit(failed.length ? 1 : 0)
 }

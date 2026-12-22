@@ -9106,13 +9106,23 @@ async function mirrorToLocal (type, key, value, groupId) {
 // Autobase fast-forwards a device that is far behind straight to the finished
 // view, without running apply(), so mirrorToLocal never sees the skipped entries
 // and their events never reach the calendar (TODO #216). Copy them from the view
-// afterwards. 'viewCopied:{groupId}' is `ok: false` from the fast-forward until
-// the copy finishes, so a restart in between picks it up again. No record at all
+// afterwards. 'viewCopied:{groupId}' is `ok: false` from just before the
+// fast-forward until the copy finishes, so a restart in between picks it up
+// again. Autobase has no event before one, hence the wrapper. No record at all
 // means an install from before this existed, which gets one pass that only adds.
 function watchFastForward (groupId, base) {
   const flag = 'viewCopied:' + groupId
   let running = false
   let again = false
+  let forwarding = false
+  const fastForward = base._applyFastForward
+  base._applyFastForward = async function () {
+    forwarding = true
+    try {
+      await db.put(flag, { ok: false }).catch(() => {})
+      return await fastForward.call(this)
+    } finally { forwarding = false }
+  }
   const run = async () => {
     if (running) { again = true; return }
     running = true
@@ -9122,7 +9132,7 @@ function watchFastForward (groupId, base) {
         const state = (await db.get(flag))?.value
         if (state?.ok) break
         await copyViewToLocal(groupId, base, !!state)
-        if (!again) await db.put(flag, { ok: true })
+        if (!again && !forwarding) await db.put(flag, { ok: true })
       } while (again)
     } catch (e) {
       if (!base.closing) console.warn('[catchup]', groupId, e?.message)
@@ -9131,7 +9141,7 @@ function watchFastForward (groupId, base) {
   base.on('fast-forward', () => {
     console.log('[catchup] fast-forwarded, copying the view:', groupId)
     again = true
-    db.put(flag, { ok: false }).then(run).catch(() => {})
+    run()
   })
   base.ready().then(run).catch(() => {})
 }
