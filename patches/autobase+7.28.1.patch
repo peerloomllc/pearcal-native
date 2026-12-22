@@ -1,8 +1,8 @@
 diff --git a/node_modules/autobase/index.js b/node_modules/autobase/index.js
-index d9e97db..0a1aa7a 100644
+index aab542b..a961f46 100644
 --- a/node_modules/autobase/index.js
 +++ b/node_modules/autobase/index.js
-@@ -1157,7 +1157,42 @@ module.exports = class Autobase extends ReadyResource {
+@@ -1160,7 +1160,42 @@ module.exports = class Autobase extends ReadyResource {
  
        const alreadyActive = !!w
        const sys = system || this._applyState.system
@@ -47,10 +47,10 @@ index d9e97db..0a1aa7a 100644
        if (len === -1) {
          if (!allowGC && writerInfo === null) {
 diff --git a/node_modules/autobase/lib/apply-state.js b/node_modules/autobase/lib/apply-state.js
-index 76dd6dc..7197474 100644
+index e400684..d6a2d24 100644
 --- a/node_modules/autobase/lib/apply-state.js
 +++ b/node_modules/autobase/lib/apply-state.js
-@@ -923,6 +923,7 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -943,6 +943,7 @@ module.exports = class ApplyState extends ReadyResource {
        const indexedLength = v ? v.length : 0
  
        if (!indexedLength) continue
@@ -58,7 +58,7 @@ index 76dd6dc..7197474 100644
  
        const viewIndex = view.mappedIndex
        promises[viewIndex] = this._signViewCore(view.ref.atomicBatch, indexedLength)
-@@ -1120,7 +1121,10 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -1144,7 +1145,10 @@ module.exports = class ApplyState extends ReadyResource {
    _startTrace(node) {
      this.systemRef.tracer.start()
      this.encryptionView.ref.tracer.start()
@@ -70,7 +70,7 @@ index 76dd6dc..7197474 100644
    }
  
    _endTrace(node) {
-@@ -1131,7 +1135,9 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -1155,7 +1159,9 @@ module.exports = class ApplyState extends ReadyResource {
      }
  
      for (let i = 0; i < this.views.length; i++) {
@@ -81,7 +81,7 @@ index 76dd6dc..7197474 100644
        if (blocks.length) trace.user.push({ view: i, blocks })
      }
  
-@@ -1209,6 +1215,7 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -1233,6 +1239,7 @@ module.exports = class ApplyState extends ReadyResource {
        if (!blocks) continue
  
        const view = this.views[k]

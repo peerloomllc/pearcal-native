@@ -21,7 +21,7 @@
     "build:windows": "bash scripts/build-windows.sh"
   },
   "dependencies": {
-    "autobase": "7.25.1",
+    "autobase": "7.28.1",
     "b4a": "^1.8.0",
     "bare-fs": "^4.5.4",
     "bare-path": "^3.0.0",
@@ -30,7 +30,7 @@
     "corestore": "^7.8.0",
     "electron-updater": "^6.8.9",
     "hyperbee": "^2.27.3",
-    "hypercore": "11.26.0",
+    "hypercore": "11.43.2",
     "hyperdht": "6.33.0",
     "hyperswarm": "^4.17.0",
     "keet-identity-key": "^3.1.0",
@@ -132,6 +132,9 @@
     }
   },
   "overrides": {
-    "hypercore": "11.26.0"
+    "hypercore": "11.43.2",
+    "hypercore-storage": "3.4.0",
+    "rocksdb-native": "3.19.7",
+    "fs-native-extensions": "1.5.0"
   }
 }
