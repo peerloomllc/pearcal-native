@@ -6028,7 +6028,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   )}
                 </div>
                 <textarea style={{ ...inputStyle, resize:'none', minHeight:60 }}
-                  placeholder="Only visible to you — never synced…"
+                  placeholder="Only you can see this, on all your linked devices…"
                   value={ev.privateNote ?? ''}
                   onChange={e => {
                     const v = e.target.value
