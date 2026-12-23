@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   useProfile, useGroups, useEvents, useRsvps, useHolidayRepair, useForeverTopUp, useCalendars, useWebCalendars,
-  emitter, Tour,
+  emitter, Tour, WhatsNew, readWhatsNew,
 } from '../ui-shared/index.js'
 import { Sidebar } from './components/Sidebar/index.jsx'
 import { Toolbar } from './components/Toolbar.jsx'
@@ -24,7 +24,7 @@ import { CommandPalette } from './components/CommandPalette.jsx'
 import { ProfileModal } from './components/ProfileModal.jsx'
 import { SettingsModal } from './components/SettingsModal.jsx'
 import { ImportIcsModal } from './components/ImportIcsModal.jsx'
-import { AboutModal } from './components/AboutModal.jsx'
+import { AboutModal, APP_VERSION } from './components/AboutModal.jsx'
 import { GroupSettingsModal } from './components/GroupSettingsModal.jsx'
 import { NewGroupModal } from './components/NewGroupModal.jsx'
 import { JoinGroupModal } from './components/JoinGroupModal.jsx'
@@ -144,6 +144,21 @@ export default function App ({ db, notifs, sync }) {
   // A message about a link: an event this person does not have, or PearOffice
   // not installed. { title, message, page? }
   const [linkNotice, setLinkNotice] = useState(null)
+  // The release notes, once after an update: read when the profile first loads,
+  // shown when nothing else is open.
+  const [newNotes, setNewNotes] = useState(null)
+  const [showNewNotes, setShowNewNotes] = useState(false)
+  const newNotesRead = useRef(false)
+  useEffect(() => {
+    if (!profile || newNotesRead.current) return
+    newNotesRead.current = true
+    setNewNotes(readWhatsNew(APP_VERSION, !!profile.onboardingComplete))
+  }, [profile])
+  const anythingOpen = !!(modal || inspector || contextMenu || paletteOpen || profileOpen || settingsOpen || icsImport || aboutOpen ||
+    groupSettings || newGroupOpen || joinGroupOpen || linkedDevicesOpen || linkNotice || calendarEdit || webEdit)
+  useEffect(() => {
+    if (newNotes && phraseIntroReady && profile?.recoveryPhraseIntroSeen && !profile.tourPending && !anythingOpen) setShowNewNotes(true)
+  }, [newNotes, phraseIntroReady, profile?.recoveryPhraseIntroSeen, profile?.tourPending, anythingOpen])
 
   const groupsById = useMemo(() => {
     const map = new Map()
@@ -928,6 +943,7 @@ export default function App ({ db, notifs, sync }) {
       {!profile.tourPending && !profile.recoveryPhraseIntroSeen && phraseIntroReady && (
         <RecoveryPhraseModal tokens={tokens} intro onClose={() => updateProfile({ recoveryPhraseIntroSeen: true })} />
       )}
+      {showNewNotes && newNotes && <WhatsNew tokens={tokens} version={APP_VERSION} sections={newNotes} onClose={() => setNewNotes(null)} />}
       {profile.tourPending && (
         <Tour
           tokens={tokens}

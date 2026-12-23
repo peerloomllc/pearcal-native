@@ -10,16 +10,18 @@
 
 import { useEffect, useState } from 'react'
 import { QRCodeCanvas } from './QRCode.jsx'
+import { WhatsNew } from '../../ui-shared/index.js'
 
 // Injected by electron/scripts/bundle-ui.sh from electron/package.json#version
 // at build time. Falls back to "0.0.0" only if someone runs the bundle without
 // that script (e.g., raw esbuild during dev).
-const APP_VERSION = process.env.PEARCAL_VERSION || '0.0.0'
+export const APP_VERSION = process.env.PEARCAL_VERSION || '0.0.0'
 
 const LIGHTNING_ADDRESS = 'peerloomllc@strike.me'
 
 export function AboutModal ({ tokens, sync, onReplayTour, onClose }) {
   const [lightningOpen, setLightningOpen] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
 
   useEffect(() => {
     function onKey (e) { if (e.key === 'Escape') onClose() }
@@ -159,8 +161,10 @@ export function AboutModal ({ tokens, sync, onReplayTour, onClose }) {
         </div>
 
         <div style={{ textAlign: 'center', fontSize: 11, color: tokens.muted, marginTop: 14 }}>
-          v{APP_VERSION}
+          v{APP_VERSION} · <button onClick={() => setNotesOpen(true)}
+            style={{ background: 'none', border: 'none', padding: '6px 4px', font: 'inherit', color: tokens.accent, cursor: 'pointer' }}>What's new</button>
         </div>
+        {notesOpen && <WhatsNew tokens={tokens} version={APP_VERSION} onClose={() => setNotesOpen(false)} />}
 
         {lightningOpen && (
           <LightningSubModal tokens={tokens} onClose={() => setLightningOpen(false)} />

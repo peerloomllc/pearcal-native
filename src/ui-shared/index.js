@@ -71,6 +71,7 @@ export { useForeverTopUp } from './hooks/useForeverTopUp.js'
 export { emitter } from './emitter.js'
 
 export { Tour } from './components/Tour.jsx'
+export { WhatsNew, readWhatsNew } from './components/WhatsNew.jsx'
 // The three "your calendar is in trouble" notices, shared so a host cannot ship
 // without them (#163). Mobile had all three; the shipped v1.0.43 desktop had none.
 export {

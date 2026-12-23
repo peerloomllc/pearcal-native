@@ -4,6 +4,9 @@
 
 APP_NAME="PearCal"
 ARTIFACT_PREFIX=pearcal                     # Prefix for APK/AAB filenames (e.g. pearcal-v1.0.0.apk)
+
+# -- What's new pop-up --------------------------------------------------------
+WHATS_NEW_JS=src/ui-shared/lib/whatsNew.js  # copy of ../peerloom-release/whats-new/whatsNew.js
 BUNDLE_ID="com.pearcal"
 XCODE_WORKSPACE="ios/PearCal.xcworkspace"
 XCODE_SCHEME="PearCal"
