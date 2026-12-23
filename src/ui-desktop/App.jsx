@@ -278,14 +278,23 @@ export default function App ({ db, notifs, sync }) {
   // Profile updates: bare's `pear:profileChanged` only fires on
   // sibling-device sync, not local writes (bare.js:1555). Mirror mobile's
   // pattern (src/ui/App.jsx:1116) — write to bare AND optimistically update
-  // local state so the UI refreshes immediately. Kept thinner than mobile's
-  // version: no auto-initials avatar generation (the modal handles that
-  // explicitly) and no group-member ripple (the desktop renderer doesn't
-  // expose member-avatar editing yet — D7.2 territory).
+  // local state so the UI refreshes immediately. A new name or picture also
+  // goes into our entry in each calendar, or the others keep seeing the old
+  // one (TODO #226). No auto-initials avatar generation: the modal handles
+  // that explicitly.
   const updateProfile = useCallback(async (updates) => {
     await db.updateProfile(updates).catch(e => { throw e })
     setProfile(prev => ({ ...(prev ?? {}), ...updates }))
-  }, [db, setProfile])
+    const me = { ...profile, ...updates }
+    if (me.name === profile?.name && me.avatar === profile?.avatar) return
+    const avatar = me.avatar || me.name?.trim()[0]?.toUpperCase() || '?'
+    for (const g of groups) {
+      if (!g.members?.some(m => m.id === me.id)) continue
+      // avatarHash null: it would still point at the old picture.
+      const members = g.members.map(m => m.id === me.id ? { ...m, name: me.name, avatar, avatarHash: null } : m)
+      await updateGroup({ ...g, members, updatedAt: Date.now() })
+    }
+  }, [db, sync, profile, groups, setProfile, setGroups])
 
   // Sync-event subscriptions — mirrors mobile (src/ui/App.jsx:418-590).
   // useGroups/useEvents only do an initial listGroups/listEvents on mount;
