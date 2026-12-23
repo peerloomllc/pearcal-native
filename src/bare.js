@@ -10970,7 +10970,9 @@ async function _doInit (dir, attempt = 0) {
                   // yet — otherwise a later kick strips identity from removedMembers.
                   const needsFix = matches.length > 1
                     || (matches.length === 1 && activeMembers[matches[0]].id !== parsed_memberId)
-                    || (matches.length === 0 && idxById >= 0 && !activeMembers[idxById].identityPublicKey)
+                    || (matches.length === 0 && idxById >= 0 && !activeMembers[idxById].identityPublicKey
+                      // The invite placeholder: the owner's real record is still on its way (TODO #221).
+                      && activeMembers[idxById].name !== 'Inviter')
                   if (needsFix) {
                     let keeperIdx
                     if (matches.length > 0) {
@@ -11001,7 +11003,11 @@ async function _doInit (dir, attempt = 0) {
                     ]
                     const updated = { ...group, members: updatedMembers, updatedAt: Date.now() }
                     await putGroup(updated).catch(() => {})
-                    await appendGroupWithAvatarSplit(base, updated).catch(() => {})
+                    // #221: a stamp sends only that member, as a merge. This
+                    // device's whole list may be behind and would replace
+                    // everyone's. Removing a duplicate needs the full list.
+                    const rec = matches.length === 0 ? memberMergeRecord(updated, [keeper]) : updated
+                    if (rec) await appendGroupWithAvatarSplit(base, rec).catch(() => {})
                     console.log('[identity] stamp/rebind', matches.length, 'existing matches → 1 entry under id', parsed_memberId, 'in', groupId)
                   }
                 }
