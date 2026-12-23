@@ -2897,7 +2897,7 @@ async function putRsvp (eventId, memberId, status, groupIds = []) {
     const base = bases.get(gid)
     if (!base) continue
     try {
-      await safeAppend(base, { op: 'put', type: 'rsvp', key: NS.rsvp + eventId + ':' + memberId, value: record })
+      await appendOrHold(gid, base, { op: 'put', type: 'rsvp', key: NS.rsvp + eventId + ':' + memberId, value: record })
     } catch(e) { console.warn('[RSVP-SYNC-ERR]', e?.message) }
   }
   return record
@@ -3791,6 +3791,9 @@ async function deleteGroup (id) {
   await db.del('lastSync:' + id).catch(() => {})
   await db.del('viewCopied:' + id).catch(() => {})
   await db.del('plsHeld:' + id).catch(() => {})
+  for await (const { key } of db.createReadStream({ gt: 'unsent:' + id + ':', lt: 'unsent:' + id + ':\xff' })) {
+    await db.del(key).catch(() => {})
+  }
   _lastSyncStamp.delete(id)
   // Clean up member records
   for await (const { key } of db.createReadStream({ gt: NS.members + id, lt: NS.members + id + '\xff' })) {
@@ -4194,6 +4197,10 @@ async function _joinGroupImpl (group) {
   }
 
   bases.set(group.id, base)
+
+  const flushHeld = () => sendHeld(group.id, base).catch(e => console.warn('[unsent]', group.id, e?.message))
+  if (base.writable) flushHeld()
+  else base.once('writable', flushHeld)
 
   // Warm up the identity→writer-key proof so writer-announce can attach it.
   // Fire-and-forget: writer-announce retries and re-calls this helper, so a
@@ -7234,6 +7241,28 @@ async function rewriteLocalEventGroupIds (oldGroupId, newGroupId) {
   if (count > 0) console.log('[REKEY] rewrote', count, 'local event groupId refs:', oldGroupId, '→', newGroupId)
 }
 
+// Send a change the person made in a group. Without write access yet, as in the
+// first seconds after joining, it cannot be sent and used to be dropped (TODO
+// #214). It is kept instead, newest per event, and sent once access arrives.
+async function appendOrHold (groupId, base, op) {
+  const held = 'unsent:' + groupId + ':'
+  if (await safeAppend(base, op)) {
+    await db.del(held + op.key)
+    return
+  }
+  if (op.value?._prevDate) await db.del(held + 'events:' + op.value._prevDate + ':' + op.value.id)
+  await db.put(held + op.key, op)
+  if (base.writable) await sendHeld(groupId, base)
+}
+
+async function sendHeld (groupId, base) {
+  const held = 'unsent:' + groupId + ':'
+  for await (const { key, value } of db.createReadStream({ gt: held, lt: held + '\xff' })) {
+    if (!await safeAppend(base, value)) return
+    await db.del(key)
+  }
+}
+
 async function syncPutEvent (groupId, event) {
   const base = bases.get(groupId)
   if (!base) throw new Error('Not in group: ' + groupId)
@@ -7241,7 +7270,7 @@ async function syncPutEvent (groupId, event) {
   // calendarId / colorCustom are personal metadata and never reach a group.
   const { privateNote, ...shared } = calendarsLib.stripPersonalFields(event)
   const value = { ...shared, updatedAt: event.updatedAt || Date.now() }
-  await safeAppend(base, { op: 'put', type: 'event', key: 'events:' + event.date + ':' + event.id, value })
+  await appendOrHold(groupId, base, { op: 'put', type: 'event', key: 'events:' + event.date + ':' + event.id, value })
 }
 
 // `scope` distinguishes the two very different things this op has always meant:
@@ -7262,7 +7291,7 @@ async function syncDeleteEvent (groupId, eventId, date, updatedByName, updatedBy
   if (recurrenceId) payload.recurrenceId = recurrenceId
   if (eventTitle) payload.eventTitle = eventTitle
   if (scope === 'group') payload.scope = 'group'
-  await safeAppend(base, payload)
+  await appendOrHold(groupId, base, payload)
 }
 
 async function syncPutGroup (group) {
@@ -11021,7 +11050,9 @@ async function _doInit (dir, attempt = 0) {
                 console.log('[ADDWRITER] granting write to:', writerKey, 'for group:', groupId, 'as', isOwner ? 'owner' : 'member')
                 grantGroupWriter(base, groupId, writerKey, 'writer-announce')
                   .then(async (ok) => {
-                    if (!ok) return
+                    // Not granted: listen to the next announce on this
+                    // connection, which comes every 15 s (TODO #215).
+                    if (!ok) { connSeenWriters.delete(connKey); return }
                     // Persist so we skip redundant addWriter on future reconnects
                     await db.put(knownWriterKey, { ts: Date.now(), granted: true }).catch(() => {})
                     // Wait briefly for joiner's broadcastSelf to arrive before rebroadcasting
