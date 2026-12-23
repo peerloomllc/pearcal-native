@@ -2897,7 +2897,7 @@ async function putRsvp (eventId, memberId, status, groupIds = []) {
     const base = bases.get(gid)
     if (!base) continue
     try {
-      await safeAppend(base, { op: 'put', type: 'rsvp', key: NS.rsvp + eventId + ':' + memberId, value: record })
+      await appendOrHold(gid, base, { op: 'put', type: 'rsvp', key: NS.rsvp + eventId + ':' + memberId, value: record })
     } catch(e) { console.warn('[RSVP-SYNC-ERR]', e?.message) }
   }
   return record
@@ -3791,6 +3791,9 @@ async function deleteGroup (id) {
   await db.del('lastSync:' + id).catch(() => {})
   await db.del('viewCopied:' + id).catch(() => {})
   await db.del('plsHeld:' + id).catch(() => {})
+  for await (const { key } of db.createReadStream({ gt: 'unsent:' + id + ':', lt: 'unsent:' + id + ':\xff' })) {
+    await db.del(key).catch(() => {})
+  }
   _lastSyncStamp.delete(id)
   // Clean up member records
   for await (const { key } of db.createReadStream({ gt: NS.members + id, lt: NS.members + id + '\xff' })) {
@@ -4194,6 +4197,10 @@ async function _joinGroupImpl (group) {
   }
 
   bases.set(group.id, base)
+
+  const flushHeld = () => sendHeld(group.id, base).catch(e => console.warn('[unsent]', group.id, e?.message))
+  if (base.writable) flushHeld()
+  else base.once('writable', flushHeld)
 
   // Warm up the identity→writer-key proof so writer-announce can attach it.
   // Fire-and-forget: writer-announce retries and re-calls this helper, so a
@@ -7252,14 +7259,61 @@ async function rewriteLocalEventGroupIds (oldGroupId, newGroupId) {
   if (count > 0) console.log('[REKEY] rewrote', count, 'local event groupId refs:', oldGroupId, '→', newGroupId)
 }
 
+// Send a change the person made in a group. Without write access yet, as in the
+// first seconds after joining, it cannot be sent and used to be dropped (TODO
+// #214). It is kept instead, newest per event, and sent once access arrives.
+async function appendOrHold (groupId, base, op) {
+  const held = 'unsent:' + groupId + ':'
+  if (await safeAppend(base, op)) {
+    await db.del(held + op.key)
+    return
+  }
+  const row = async key => (await db.get(held + key))?.value
+  const prevKey = op.value?._prevDate && 'events:' + op.value._prevDate + ':' + op.value.id
+  const earlier = await row(op.key) || (prevKey && await row(prevKey))
+  if (prevKey) await db.del(held + prevKey)
+  if (op.type === 'event' && earlier?.op === 'put') {
+    // The day the others still have it on, from an earlier unsent move.
+    const from = earlier.value._prevDate
+    if (op.op === 'put' && from) op = { ...op, value: { ...op.value, _prevDate: from } }
+    if (op.op === 'del') {
+      await db.del(held + op.key)
+      if (from) op = { ...op, key: 'events:' + from + ':' + earlier.value.id }
+      // The others never had it: nothing to tell them.
+      if (!await groupMayHave(base, op.key)) return
+    }
+  }
+  await db.put(held + op.key, op)
+  const now = bases.get(groupId)
+  if (now?.writable) await sendHeld(groupId, now)
+}
+
+// Whether the group has this row. "Yes" when that cannot be read right now.
+function groupMayHave (base, key) {
+  if (!base) return true
+  return Promise.race([
+    base.view.get(key).then(n => !!n, () => true),
+    new Promise(resolve => setTimeout(resolve, 2000, true)),
+  ])
+}
+
+async function sendHeld (groupId, base) {
+  const held = 'unsent:' + groupId + ':'
+  for await (const { key, value } of db.createReadStream({ gt: held, lt: held + '\xff' })) {
+    if (!await safeAppend(base, value)) return
+    await db.del(key)
+  }
+}
+
 async function syncPutEvent (groupId, event) {
   const base = bases.get(groupId)
-  if (!base) throw new Error('Not in group: ' + groupId)
+  // Just joined and still opening: the change is held.
+  if (!base && !await getGroup(groupId)) throw new Error('Not in group: ' + groupId)
   // Carry _prevDate in the value so receiving devices can clean up the old key
   // calendarId / colorCustom are personal metadata and never reach a group.
   const { privateNote, ...shared } = calendarsLib.stripPersonalFields(event)
   const value = { ...shared, updatedAt: event.updatedAt || Date.now() }
-  await safeAppend(base, { op: 'put', type: 'event', key: 'events:' + event.date + ':' + event.id, value })
+  await appendOrHold(groupId, base, { op: 'put', type: 'event', key: 'events:' + event.date + ':' + event.id, value })
 }
 
 // `scope` distinguishes the two very different things this op has always meant:
@@ -7271,7 +7325,8 @@ async function syncPutEvent (groupId, event) {
 // Old peers ignore the field and fall back to the global behavior.
 async function syncDeleteEvent (groupId, eventId, date, updatedByName, updatedById, recurrenceId, eventTitle, scope) {
   const base = bases.get(groupId)
-  if (!base) throw new Error('Not in group: ' + groupId)
+  // Just joined and still opening: the change is held.
+  if (!base && !await getGroup(groupId)) throw new Error('Not in group: ' + groupId)
   // `ts` is the unshare's AUTHORED time. It rides every del so a later re-share
   // can tell whether it postdates the unshare (TODO #141); the tombstone's own
   // `ts` cannot answer that, being the applying device's clock. Additive: peers
@@ -7280,7 +7335,7 @@ async function syncDeleteEvent (groupId, eventId, date, updatedByName, updatedBy
   if (recurrenceId) payload.recurrenceId = recurrenceId
   if (eventTitle) payload.eventTitle = eventTitle
   if (scope === 'group') payload.scope = 'group'
-  await safeAppend(base, payload)
+  await appendOrHold(groupId, base, payload)
 }
 
 async function syncPutGroup (group) {
@@ -10292,6 +10347,19 @@ async function _doInit (dir, attempt = 0) {
       const stream = store.replicate(conn)
       _wakeup.addStream(stream)
 
+      // The other side may open its channels before ours exist, and Protomux
+      // then refuses them for the life of the connection: data syncs, but a new
+      // member's request for write access never arrives (TODO #215). So have it
+      // wait until ours are open.
+      let channelsOpened
+      const channelsOpen = new Promise(resolve => { channelsOpened = resolve })
+      stream.on('close', channelsOpened)
+      for (const [protocol, id] of [
+        ['pearcal/seeder-hello', 'pearcal-seeder-hello-v1'],
+        ['pearcal/writer-announce', 'pearcal-writer-announce-v1'],
+        [PAIR_CHANNEL_PROTO, PAIR_CHANNEL_ID],
+      ]) stream.noiseStream.userData?.pair({ protocol, id: Buffer.from(id) }, () => channelsOpen)
+
       // Handle stream/conn errors silently — Hyperswarm will reconnect
       stream.on('error', e => console.warn('[REPL] stream error:', e.message))
       conn.on('error', e => console.warn('[REPL] conn error:', e.message))
@@ -11039,7 +11107,9 @@ async function _doInit (dir, attempt = 0) {
                 console.log('[ADDWRITER] granting write to:', writerKey, 'for group:', groupId, 'as', isOwner ? 'owner' : 'member')
                 grantGroupWriter(base, groupId, writerKey, 'writer-announce')
                   .then(async (ok) => {
-                    if (!ok) return
+                    // Not granted: listen to the next announce on this
+                    // connection, which comes every 15 s (TODO #215).
+                    if (!ok) { connSeenWriters.delete(connKey); return }
                     // Persist so we skip redundant addWriter on future reconnects
                     await db.put(knownWriterKey, { ts: Date.now(), granted: true }).catch(() => {})
                     // Wait briefly for joiner's broadcastSelf to arrive before rebroadcasting
@@ -11114,6 +11184,7 @@ async function _doInit (dir, attempt = 0) {
       }) : null
 
       if (pairChannel) pairChannel.open()
+      channelsOpened()
 
     })
 
