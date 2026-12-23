@@ -166,6 +166,11 @@ XCODE_PATH=$(printf '%s' "$PATH" | sed 's|/opt/homebrew/bin:||g; s|:/opt/homebre
 # (Homebrew node/npm/pod), not the stripped XCODE_PATH.
 echo "Syncing CocoaPods sandbox (npm install + pod install)..."
 ( cd "$REPO_ROOT" && npm install --no-audit --no-fund )
+# bare-link before 3.3.2 labels every native addon as iOS 14.0. Apple rejects that for
+# addons built for 15.0 (ITMS-90208, build 71 of 1.0.66). No effect on newer versions.
+sed -i '' "s/'12.0' : '14.0'/'12.0' : '15.0'/" "$REPO_ROOT/node_modules/bare-link/lib/platform/apple/create-framework.js"
+# pod install reuses addons it made earlier, so make them again with the new label.
+( cd "$REPO_ROOT/node_modules/react-native-bare-kit/ios" && rm -rf addons && node link.mjs >/dev/null )
 ( cd "$REPO_ROOT/ios" && pod install )
 
 # ── Archive ─────────────────────────────────────────────────────────────────
