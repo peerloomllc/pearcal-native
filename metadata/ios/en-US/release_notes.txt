@@ -1,9 +1,18 @@
 ## What's Changed
 
-Bug Fixes
-  - Fixed linked devices that only synced one way, where changes made on one device never showed up on the other. If this happened to you, just update and open PearCal on both devices for a minute or two. The affected device repairs itself and the missing events appear, with no need to link again.
-  - Linking now works properly if you had already tapped "Add a device" on the device you're linking, and the events already on it come along.
-  - Events added to a group right after opening the app now reach your other linked devices straight away. Update PearCal on all your linked devices to get this.
+New features
+  - After an update, PearCal now shows you what's new. You can read it again any time under About.
+  - Leaving a calendar on one device now leaves it on all your linked devices. A new invite brings you back. Update PearCal on all of them to get this.
 
 Improvements
-  - The desktop welcome screen now gives the right steps for linking to your phone.
+  - On iPhone, PearCal now goes to sleep when you leave it, so iOS no longer closes it after half a minute.
+  - On desktop, a new name or picture now shows up for everyone in your calendars.
+
+Bug fixes
+  - Events no longer go missing after you join a calendar or have been away for a while. The same goes for personal events, notes and reminders on linked devices. Anything you were missing appears after the update.
+  - Events you add right after joining a calendar now reach everyone.
+  - Joining a calendar no longer removes other members from its list. Members who went missing come back when they update and open PearCal.
+  - The calendar owner's real name is back where it said "Inviter". The owner needs to update and open PearCal for this.
+  - Calendars you left no longer come back.
+  - Linking a device and joining a calendar now work the first time more reliably.
+  - The private note box now correctly says that your notes are on all your linked devices.
