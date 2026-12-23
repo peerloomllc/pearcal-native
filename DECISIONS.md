@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-22 - Leaving a calendar is recorded in the personal base (#229)
+Tier: T2 (proposals/2026-12-22-leave-on-all-devices.md, PR #470 approved, built in PR #471).
+Context: Leaving on one device kept the calendar on linked ones. They listed the person again when they opened, and the calendar could come back on the device they left from.
+Choice: `personalLeft:<groupId>` = `{ groupId, leftAt }`, sent as a `groupMembership` put, which every version stores unchanged, so all versions build the same view. The newest of joining and leaving wins on a device. A `personalGroups:` row only brings a calendar back if it carries `afterLeave`, the leave it came after.
+Alternatives considered: A new op type - rejected, old versions would skip it and their views would differ. Comparing `joinedAt` alone - rejected after testing, 1.0.65 rewrites the row at start, sometimes with the current time.
+Consequences: Devices on 1.0.65 or older keep the calendar until updated. Calendars left on only one device before this stay on the others.
+
 ## 2026-12-21 - Connect Autobase's wakeup protocol to our swarm connections (#211)
 Tier: T3 (proposals/2026-12-21-late-group-events.md, PR #457 approved).
 Context: Autobase closes a writer it has caught up with and waits for a peer to announce new blocks over `protomux-wakeup`. We replicate with `store.replicate(conn)`, which never connected that protocol, so a group event from a device that had just reopened could sit until the next reconnect.
