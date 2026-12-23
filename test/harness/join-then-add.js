@@ -8,6 +8,7 @@
 // second round the owner is offline until that is done and the new device has
 // restarted, so access is sure to be missing. OFFLINE=0 turns that off.
 
+const fs = require('fs')
 const { createEngines } = require('./engines.js')
 const ROUNDS = Number(process.env.ROUNDS || 5)
 
@@ -18,7 +19,8 @@ async function main () {
   try {
     await launch('owner')
     await call('owner', 'updateProfile', { name: 'Olga', onboardingComplete: true })
-    let access = 0, all = 0
+    let access = 0, all = 0, told = 0
+    const ownerLog = () => fs.readFileSync(peers.owner.dir + '.log', 'utf8')
     for (let k = 0; k < ROUNDS; k++) {
       const n = 'new' + k
       const { id } = await call('owner', 'createGroup', 'G' + k, { name: 'Olga', avatar: 'O' })
@@ -29,11 +31,14 @@ async function main () {
       const full = await call('owner', 'getGroup', id)
       const offline = process.env.OFFLINE !== '0' && k % 2 === 0
       if (offline) await stop('owner')
-      await call(n, 'putGroup', full); await call(n, 'joinGroup', full)
-      const add = async e => { await call(n, 'putEvent', e); await call(n, 'putEvent:sync', id, e) }
+      await call(n, 'putGroup', full); 
+      // Not awaited: a save can come before the calendar has opened.
+      const joined = call(n, 'joinGroup', full)
+      const add = async e => { await call(n, 'putEvent', e); await call(n, 'putEvent:sync', id, e).catch(() => {}) }
       await add(event(`a${k}`, id)); await add(event(`b${k}`, id)); await add(event(`c${k}`, id))
       await add({ ...event(`b${k}`, id, '2026-12-24'), _prevDate: '2026-12-22' })
-      await call(n, 'deleteEvent:sync', id, `c${k}`, '2026-12-22', 'N', me)
+      await call(n, 'deleteEvent:sync', id, `c${k}`, '2026-12-22', 'N', me).catch(() => {})
+      await joined
       await call(n, 'putRsvp', 'party' + k, me, 'yes', [id])
       if (offline) { await stop(n); await launch(n); await launch('owner') }
       const t0 = Date.now()
@@ -45,11 +50,13 @@ async function main () {
       const rsvp = async () => JSON.stringify(await call('owner', 'listRsvps', 'party' + k).catch(() => null) ?? null).includes(me)
       const ok = late && await until(async () => await got() === want && await rsvp(), 6000, 500)
       if (ok) all++
+      if (offline && new RegExp(`\\[notify\\].*removed c${k}\\b`).test(ownerLog())) told++
       console.log(`round ${k}${offline ? ' (owner offline)' : ''}: access ${late ? ((Date.now() - t0) / 1000).toFixed(0) + ' s' : 'NEVER'} | ${await got()} | rsvp ${await rsvp()}`)
       await stop(n)
     }
     check('every join got write access', access === ROUNDS, access + ' of ' + ROUNDS)
     check('everything added right after joining arrived', all === ROUNDS, all + ' of ' + ROUNDS)
+    check('nobody is told about an event that was never sent', told === 0, told + ' times')
   } finally { await finish() }
 }
 main().catch(e => { console.error(e); process.exit(1) })

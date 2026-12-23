@@ -65,6 +65,7 @@ function peer () {
       let m; try { m = JSON.parse(line) } catch (e) { continue }
       if (m.type === 'response') out(m)
       if (m.type === 'event') events.push(m.event)
+      if (m.event === 'syncNotify') console.error('[notify] ' + m.data?.title)
       if (m.type === 'nativeRequest') {
         let result = null
         if (m.method === 'hasMnemonic') result = fs.existsSync(mnemonicFile)

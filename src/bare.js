@@ -7250,9 +7250,33 @@ async function appendOrHold (groupId, base, op) {
     await db.del(held + op.key)
     return
   }
-  if (op.value?._prevDate) await db.del(held + 'events:' + op.value._prevDate + ':' + op.value.id)
+  const row = async key => (await db.get(held + key))?.value
+  const prevKey = op.value?._prevDate && 'events:' + op.value._prevDate + ':' + op.value.id
+  const earlier = await row(op.key) || (prevKey && await row(prevKey))
+  if (prevKey) await db.del(held + prevKey)
+  if (op.type === 'event' && earlier?.op === 'put') {
+    // The day the others still have it on, from an earlier unsent move.
+    const from = earlier.value._prevDate
+    if (op.op === 'put' && from) op = { ...op, value: { ...op.value, _prevDate: from } }
+    if (op.op === 'del') {
+      await db.del(held + op.key)
+      if (from) op = { ...op, key: 'events:' + from + ':' + earlier.value.id }
+      // The others never had it: nothing to tell them.
+      if (!await groupMayHave(base, op.key)) return
+    }
+  }
   await db.put(held + op.key, op)
-  if (base.writable) await sendHeld(groupId, base)
+  const now = bases.get(groupId)
+  if (now?.writable) await sendHeld(groupId, now)
+}
+
+// Whether the group has this row. "Yes" when that cannot be read right now.
+function groupMayHave (base, key) {
+  if (!base) return true
+  return Promise.race([
+    base.view.get(key).then(n => !!n, () => true),
+    new Promise(resolve => setTimeout(resolve, 2000, true)),
+  ])
 }
 
 async function sendHeld (groupId, base) {
@@ -7265,7 +7289,8 @@ async function sendHeld (groupId, base) {
 
 async function syncPutEvent (groupId, event) {
   const base = bases.get(groupId)
-  if (!base) throw new Error('Not in group: ' + groupId)
+  // Just joined and still opening: the change is held.
+  if (!base && !await getGroup(groupId)) throw new Error('Not in group: ' + groupId)
   // Carry _prevDate in the value so receiving devices can clean up the old key
   // calendarId / colorCustom are personal metadata and never reach a group.
   const { privateNote, ...shared } = calendarsLib.stripPersonalFields(event)
@@ -7282,7 +7307,8 @@ async function syncPutEvent (groupId, event) {
 // Old peers ignore the field and fall back to the global behavior.
 async function syncDeleteEvent (groupId, eventId, date, updatedByName, updatedById, recurrenceId, eventTitle, scope) {
   const base = bases.get(groupId)
-  if (!base) throw new Error('Not in group: ' + groupId)
+  // Just joined and still opening: the change is held.
+  if (!base && !await getGroup(groupId)) throw new Error('Not in group: ' + groupId)
   // `ts` is the unshare's AUTHORED time. It rides every del so a later re-share
   // can tell whether it postdates the unshare (TODO #141); the tombstone's own
   // `ts` cannot answer that, being the applying device's clock. Additive: peers
