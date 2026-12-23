@@ -52,7 +52,9 @@ async function run (kind) {
       await stop('ben'); await launch('desk'); await sleep(6000); await launch('ben')
     }
     if (kind === 'old') {
-      await sleep(12000); await stop('desk'); await launch('desk', OLD); await sleep(5000)
+      // Some records have lost their joinedAt. 1.0.65 then writes the row again with the current time.
+      if (process.env.NO_DATE !== '0') await call('desk', 'putGroup', { ...await call('desk', 'getGroup', id), joinedAt: undefined })
+      await sleep(8000); await stop('desk'); await launch('desk', OLD); await sleep(8000)
       check('not back on the device they left on', !await has('ben', id))
       await stop('desk'); await launch('desk')
     }

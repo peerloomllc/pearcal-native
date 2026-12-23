@@ -60,7 +60,7 @@ const { classifySyncHealth, shouldStampSync } = require('./lib/syncHealth.js')
 const { classifyCalendarHealth } = require('./lib/calendarHealth.js')
 const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
 const { memberMergeRecord, withViewMembers, needsSelfRepair } = require('./lib/groupMemberMerge.js')
-const { LEFT_PREFIX, hasLeft, leaveTime, joinTime } = require('./lib/leaveRecord.js')
+const { LEFT_PREFIX, hasLeft, isNewJoin, leaveTime, joinTime } = require('./lib/leaveRecord.js')
 const { startLogRing, readLogTail } = require('./lib/logRing.js')
 const { personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore } = require('./lib/personalNamespace.js')
 const { buildPersonalWriterRequest, checkPersonalWriterRequest } = require('./lib/personalWriterRequest.js')
@@ -4263,6 +4263,7 @@ async function _joinGroupImpl (group) {
         const selfWriterKey = b4a.toString(base.local.key, 'hex')
         const myMember = { id: p.id, name: p.name, avatar: p.avatar ?? initials, publicKey: p.publicKey, writerKey: selfWriterKey }
         const updatedGroup = { id: g.id, groupKey: g.groupKey, ownerId: g.ownerId, members: [myMember], updatedAt: Date.now() }
+        if (_leaving.has(groupId)) return
         await appendGroupWithAvatarSplit(base, updatedGroup)
         await db.put('selfBroadcasted:' + groupId, { ts: Date.now() })
         console.log('[BROADCAST_SELF] auto-broadcast succeeded for group:', groupId)
@@ -4787,7 +4788,7 @@ function makePersonalApply () {
         const blocked = groupId ? await db.get('blockedFromGroup:' + groupId).catch(() => null) : null
         if (blocked?.value) continue
         const leave = (await db.get(LEFT_PREFIX + groupId).catch(() => null))?.value
-        if (hasLeft(leave, val.value.joinedAt)) continue
+        if (leave && !isNewJoin(leave, val.value)) continue
         // Repair BEFORE the seed branch below, and deliberately outside its
         // `!bases.has(groupId)` guard: the damaged case is precisely a group we
         // already hold and have already opened — unencrypted, on the wrong
@@ -5432,6 +5433,7 @@ async function personalBaseAddGroup (group) {
   if (!group?.id || !group?.groupKey) return
   if (await leaveIfLeftElsewhere(group.id)) return
   const joined = (await db.get('joinedAt:' + group.id).catch(() => null))?.value?.ts
+  const leave = (await db.get(LEFT_PREFIX + group.id).catch(() => null))?.value
   const key = 'personalGroups:' + group.id
   // Carry enough metadata for sibling devices to seed a placeholder group
   // record + auto-open the Autobase. Once the group's view replicates,
@@ -5449,6 +5451,7 @@ async function personalBaseAddGroup (group) {
     icon:     group.icon,
     ownerId:  group.ownerId,
     joinedAt: joined ?? group.joinedAt ?? Date.now(),
+    ...(leave ? { afterLeave: leave.leftAt } : {}),
   }
   try { await safeAppend(personalBase, { op: 'put', type: 'groupMembership', key, value }) }
   catch (e) { console.warn('[personal] append group failed:', e.message) }
@@ -5507,7 +5510,10 @@ async function leaveIfLeftElsewhere (groupId) {
   ;(async () => {
     console.log('[leave] left on another device:', groupId)
     await Promise.race([_joinInFlight.get(groupId), new Promise(resolve => setTimeout(resolve, 10000))]).catch(() => {})
-    if ((group.members ?? []).some(m => m.id === me)) await syncMemberLeft(groupId, me)
+    // This device may just have announced itself. Let that reach the owner first,
+    // who would otherwise add this person after reading that they left.
+    await new Promise(resolve => setTimeout(resolve, 3000))
+    if (((await getGroup(groupId))?.members ?? []).some(m => m.id === me)) await syncMemberLeft(groupId, me)
     await deleteGroup(groupId)
     await leaveGroup(groupId, { leftElsewhere: true })
     send({ type: 'event', event: 'groupDeleted', data: groupId })
@@ -5634,7 +5640,7 @@ async function cleanupStalePersonalGroups () {
     const seen       = await db.get('personalSeenGroup:' + groupId).catch(() => null)
     // Left, then joined again on another device.
     const leave = (await db.get(LEFT_PREFIX + groupId).catch(() => null))?.value
-    if (leave && !hasLeft(leave, value.joinedAt)) continue
+    if (leave && isNewJoin(leave, value)) continue
 
     // Definitely-stale: this device was explicitly kicked from the group.
     // Probably-locally-deleted: we previously had the group locally (marker
@@ -9385,7 +9391,7 @@ async function copyPersonalViewToLocal (base, fastForwarded) {
     if (type === 'groupMembership') {
       // Known here before: it is open already, or was left on this device.
       const leave = await local(LEFT_PREFIX + value.groupId)
-      const joinedAgain = leave && !hasLeft(leave, value.joinedAt)
+      const joinedAgain = leave && isNewJoin(leave, value)
       if (bases.has(value.groupId) || (!joinedAgain && await local('personalSeenGroup:' + value.groupId))) continue
     } else if (type === 'identityProfile') {
       if (!fastForwarded) continue

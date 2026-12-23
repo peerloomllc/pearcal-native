@@ -19,4 +19,11 @@ function joinTime (leave, joinedAt) {
   return Math.max(joinedAt, (leave?.leftAt ?? -1) + 1)
 }
 
-module.exports = { LEFT_PREFIX, hasLeft, leaveTime, joinTime }
+// Is this row in the list of calendars a join made after the leave? Only a device
+// that knew of the leave says so. A date is not enough: older versions write
+// the row again when they start, sometimes with the current time.
+function isNewJoin (leave, row) {
+  return (row?.afterLeave ?? -1) >= (leave?.leftAt ?? 0)
+}
+
+module.exports = { LEFT_PREFIX, hasLeft, isNewJoin, leaveTime, joinTime }
