@@ -18,7 +18,7 @@ So the person is listed again for everyone, and the calendar comes back on the d
 
 1. **Record the leave.** When a person leaves (`syncMemberLeft` with their own id), write `personalLeft:<groupId>` = `{ groupId, leftAt }` to the personal base. Being removed by the owner, a deleted calendar and "remove broken calendar" do not write it.
 2. **Act on it.** A linked device that has the calendar, with `joinedAt` not later than `leftAt`, removes it locally the way the leave button does (`deleteGroup` and `leaveGroup`). It tells the others with `memberLeft` only if their member list still has the person.
-3. **Do not come back.** A `personalGroups:` row with `joinedAt` not later than `leftAt` no longer makes a device join. A device also checks for the leave before it puts its own row back or announces the person again.
+3. **Do not come back.** Once a leave is recorded, a `personalGroups:` row only makes a device join if it carries `afterLeave`, the time of the leave it came after. The date alone is not enough: 1.0.65 writes the row again when it starts, sometimes with the current time. A device also checks for the leave before it puts its own row back or announces the person again.
 4. **Rejoining works.** A new join gets a `joinedAt` later than the recorded `leftAt`, even if that device's clock is behind, so the newest of the two wins on every device.
 5. **Offline.** If the personal base cannot be written at that moment, the leave is kept on the device and written when it can be. A linked device that was off acts on it when it next syncs, also when it is brought up to date by fast-forward (`viewCatchUp.js`).
 6. **Say so.** The leave confirmation mentions the other devices, only when there are any: "This also removes it from your other linked devices."

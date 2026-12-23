@@ -124,7 +124,9 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
   }
 
   async function handleLeave () {
-    if (!confirm('Leave "' + (group?.name ?? 'this group') + '"? Your local copy of its events will be removed from this device.')) return
+    const devices = await db.listLinkedDevices().catch(() => [])
+    const linked = devices.some(d => !d.isThisDevice)
+    if (!confirm('Leave "' + (group?.name ?? 'this group') + '"? Your local copy of its events will be removed from this device' + (linked ? ' and your other linked devices.' : '.'))) return
     await onLeave(group.id)
     onClose()
   }

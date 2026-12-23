@@ -2327,7 +2327,7 @@ export default function App ({ db, notifs, sync }) {
                 : g))
             }}
             closeRef={closeGroupSettingsRef}
-            onRequestConfirm={req => {
+            onRequestConfirm={async req => {
               // The confirm layers over the settings sheet (it already sits at a higher
               // z-index), so Cancel and Back return you to settings rather than dropping
               // you on the group list. The sheet is dismissed when the action is actually
@@ -2350,9 +2350,11 @@ export default function App ({ db, notifs, sync }) {
                   onConfirm: () => deleteGroup(req.g.id),
                 })
               } else if (req.type === 'leaveGroup') {
+                const devices = await db.listLinkedDevices().catch(() => [])
+                const linked = devices.some(d => !d.isThisDevice)
                 raise({
                   title: 'Leave Group?',
-                  message: `You'll be removed from "${req.g.name}" and lose access to shared events.`,
+                  message: `You'll be removed from "${req.g.name}" and lose access to shared events.${linked ? ' This also removes it from your other linked devices.' : ''}`,
                   icon: <SignOut size={36} weight="regular" color="var(--color-destructive)" />,
                   confirmLabel: 'Leave',
                   dangerous: true,
