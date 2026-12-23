@@ -1,0 +1,203 @@
+[
+  {
+    "version": "1.0.65",
+    "sections": [
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Fixed linked devices that only synced one way, where changes made on one device never showed up on the other. If this happened to you, just update and open PearCal on both devices for a minute or two. The affected device repairs itself and the missing events appear, with no need to link again.",
+          "Linking now works properly if you had already tapped \"Add a device\" on the device you're linking, and the events already on it come along.",
+          "Events added to a group right after opening the app now reach your other linked devices straight away. Update PearCal on all your linked devices to get this."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "The desktop welcome screen now gives the right steps for linking to your phone."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.64",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Move events by dragging: on your phone, press and hold an event in Day or Week view, then drag it to a new time, or to another day in Week view.",
+          "Change how long an event lasts by dragging its top or bottom edge, on phones and on desktop.",
+          "A short one-time tip shows you how the new dragging works.",
+          "Settings > Send log lets you share the app's recent activity log with us when reporting a problem."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "The desktop app now keeps its own activity log, so problems are easier to track down.",
+          "Linked devices now warns you if this device can't send its changes yet."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Fixed members sometimes disappearing from a shared group after a device that had been offline for a while caught up. Members who went missing will reappear the next time they open the app.",
+          "Fixed linked devices that only synced one way: if linking was interrupted, the device now finishes linking by itself the next time both apps are open."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.63",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Events can now span several days with start and end times, like a trip from Dec 31 at 11 PM to Jan 2 at 2 AM. Pick a start date and time and an end date and time separately.",
+          "Multi-day events show as a bar across the days in the month view.",
+          "The week view is now a time grid: seven days side by side with hours down the side. Tap an empty slot to add an event at that time.",
+          "Tapping an event now shows a clean details card first. Tap Edit to change it."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "Settings has been redesigned: short grouped lists showing your current choices, with Holidays, Birthdays, Linked devices, Seeders, Import & export and Storage each on their own page.",
+          "The Profile tab is now called Settings, and About & help lives inside it. The bottom bar has three tabs.",
+          "A simpler calendar header and one floating + button for adding events in every view.",
+          "The event form now reads simply: All day, Starts, Ends.",
+          "Text and icons are easier to read, and events in the day view are bolder.",
+          "Smoother motion: swiping between months, weeks and days slides, views fade in, and deleted events fade away. Turn on your phone's reduce motion setting to switch these off.",
+          "The desktop settings window now uses the same order and names as the phone."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Fixed the Groups page showing up blank in version 1.0.62.",
+          "On desktop, clicking a PearCal invite link now opens the join window."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.62",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "**Pakistan holidays:** Turn on Pakistan in Settings > Holidays to see national holidays along with approximate dates for Islamic holidays, all calculated offline.",
+          "**Repair shared calendars in place:** If a shared calendar stops syncing or fails to load, PearCal now shows what went wrong and lets you try syncing again, rebuild your device's copy from other members or have the owner reset a stuck calendar while carrying events and members over automatically."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.61",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "**Encrypted automatic backups:** Turn on password encryption for automatic folder backups in Settings on both phone and desktop. Your chosen calendars save as encrypted .ics.enc files, and importing one prompts for your password.",
+          "**Auto dark mode:** Choose Auto alongside Dark and Light in Settings so PearCal follows your phone or computer's light and dark appearance automatically.",
+          "**Default startup view:** Pick whether PearCal opens to Month, Week or Day view on startup in Settings on both phone and desktop.",
+          "**More built-in holidays:** Added 15 more countries to Settings > Holidays (Australia, Austria, Brazil, France, Germany, Ireland, Italy, Japan, Netherlands, New Zealand, Poland, Portugal, Spain, Sweden and Switzerland) along with a search box to find countries quickly."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "**Newly linked device sync:** Personal events, notes, reminders, calendars and web calendar feeds saved right after linking a new device now sync to your other devices instead of staying stuck on the new device."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.60",
+    "sections": [
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Leaving or deleting a group (or a failed join) no longer clears your personal events, holidays or birthdays from the screen.",
+          "\"Remove this group\" now permanently removes broken groups instead of letting them reappear on next launch.",
+          "Day View now shows shared group events you were specifically invited to.",
+          "Editing a recurring series (\"This & Future\" or \"Entire Series\") now keeps meeting links, RSVP settings and multi-day spans intact.",
+          "Picking a title suggestion or changing an event's start date can no longer leave an end date earlier than the start date, and clearing a start time no longer shows invalid text.",
+          "Pasted invite links in the Join Group box are now easy to read in dark mode, private notes stay visible after editing and Android Back closes popup dialogs properly.",
+          "New members joining a group no longer reset admin roles or pending invites, and members with the same display name are no longer accidentally removed.",
+          "Reminders no longer ring for group events you weren't invited to, and desktop reminders no longer fire twice or keep ringing after an event is edited or deleted.",
+          "Improved mobile live updates after reopening the app, prevented disconnects during handshake from crashing the backend and fixed desktop shutting down cleanly on quit."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.59",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Choose a default group in Settings. New events you create on that device start in that group, so they're shared even if you forget to pick one. You can still change the group on any event."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.58",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Calendars you create or join on one device now show up on your other linked devices through your PeerLoom Seeder, even when your devices are never online at the same time.",
+          "Joining a shared calendar now also uses your seeder for it, so it stays in sync while you're away."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "Joining a shared calendar is much faster. If the other person's device isn't found straight away, PearCal keeps looking instead of waiting up to 10 minutes.",
+          "Connections are more reliable on tricky networks. If a direct connection fails for any reason, PearCal switches to the relay.",
+          "Opening an invite or link while PearCal is already open now goes straight to the right screen without reloading the app.",
+          "Leaving a calendar now disconnects from it straight away."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "A broken or incomplete invite link now says it doesn't work, instead of opening an empty \"Join a group\" screen.",
+          "Device-linking and invite links opened on Android while PearCal is running now work. Unknown links no longer show a blank screen.",
+          "When you leave an encrypted calendar, the other members are now told even if the app restarts before they come online."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.57",
+    "sections": [
+      {
+        "title": "Improvements",
+        "items": [
+          "The first welcome screen has a new picture. It shows an event added on one phone appearing on everyone else's phones without going through the cloud.",
+          "The welcome screen text is now shorter and plainer: your calendar syncs directly between your devices and never goes to a server."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "1.0.56",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Shared events now show who added them. Look for \"Added by\" and the person's name on the event and when you open it."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "If joining a group hasn't connected yet, PearCal now says it is waiting for the owner. It no longer shows a placeholder \"Inviter\" as the owner or offers to take over the group.",
+          "Clearer messages when taking over a group isn't possible."
+        ]
+      }
+    ]
+  }
+]

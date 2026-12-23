@@ -43,7 +43,7 @@ import {
   getUSFederalHolidays, getCanadaHolidays, getBitcoinHolidays, getUKHolidays, HOLIDAY_COUNTRIES, filterHolidayCountries,
   holidayEventId, holidayCalendarIds, strayHolidayEvents,
   useProfile, useRsvps, useGroups, useEvents, useHolidayRepair, useCalendars, useWebCalendars,
-  emitter, Tour,
+  emitter, Tour, WhatsNew, readWhatsNew,
   KeylessNotice, SyncHealthNotice, QuorumStalledNotice, PendingApprovalNotice, RecoveryNotice,
 } from '../ui-shared/index.js'
 export { parseIcs, generateIcs, emitter } from '../ui-shared/index.js'
@@ -1882,6 +1882,26 @@ export default function App ({ db, notifs, sync }) {
     return () => clearTimeout(t)
   }, [ready, profile?.onboardingComplete, profile?.dragTipSeen, profile?.tourPending, profile?.recoveryPhraseIntroSeen, showEncryptionNotice, showDonationReminder, showPhraseIntro])
 
+  // The release notes, once after an update: read when the profile first loads,
+  // shown on the calendar once the one-time screens are done and nothing is open.
+  const [newNotes, setNewNotes] = useState(null)
+  const [showNewNotes, setShowNewNotes] = useState(false)
+  const newNotesRead = useRef(false)
+  useEffect(() => {
+    if (!ready || !profile || newNotesRead.current || window.__pearScreenshotScene) return
+    newNotesRead.current = true
+    setNewNotes(readWhatsNew(window.__PEARCAL_VERSION__ ?? '1.0.0', !!profile.onboardingComplete))
+  }, [ready, profile])
+  useEffect(() => {
+    if (!newNotes || showNewNotes || !profile?.onboardingComplete) return
+    if (profile.tourPending || !profile.recoveryPhraseIntroSeen || !profile.dragTipSeen) return
+    if (showEncryptionNotice || showDonationReminder || showPhraseIntro || showDragTip) return
+    const t = setInterval(() => {
+      if (tabRef.current === 'calendar' && !_backStack.length) setShowNewNotes(true)
+    }, 1500)
+    return () => clearInterval(t)
+  }, [newNotes, showNewNotes, profile?.onboardingComplete, profile?.dragTipSeen, profile?.tourPending, profile?.recoveryPhraseIntroSeen, showEncryptionNotice, showDonationReminder, showPhraseIntro, showDragTip])
+
   // Plain dark screen while the WebView data loads. Matches the RN loading
   // screen background (#111) so the handoff is seamless, with no second icon
   // flashing between the native loading screen and the calendar.
@@ -2253,6 +2273,7 @@ export default function App ({ db, notifs, sync }) {
             setShowDragTip(false)
           }} />
         )}
+        {showNewNotes && newNotes && <WhatsNewModal sections={newNotes} onClose={() => setNewNotes(null)} />}
         {qrGroup && <QRModal link={qrGroup.link} onClose={() => setQrGroup(null)} />}
         {modal && (
           <EventModal modal={modal} setModal={setModal} groups={groups} calendars={cal.calendars} profile={profile} db={db}
@@ -4036,6 +4057,21 @@ const DRAG_TIP_CSS = `
   82%      { top:92px; opacity:0.9 }
   88%, 100% { top:92px; opacity:0 }
 }`
+
+const WHATS_NEW_TOKENS = {
+  text: 'var(--color-text)', surface: 'var(--color-bg)', border: 'var(--color-border)',
+  accent: 'var(--color-accent)', muted: 'var(--color-muted)', font: FONT,
+}
+
+// The release notes: sections after an update, or every version from About.
+function WhatsNewModal ({ sections, onClose }) {
+  const close = () => { window.__pearSync?.haptic('light'); onClose() }
+  useBackHandler(true, close)
+  // On the body: iPhone cuts it off inside the scrolling About page.
+  return createPortal(
+    <WhatsNew tokens={WHATS_NEW_TOKENS} version={window.__PEARCAL_VERSION__ ?? '1.0.0'} sections={sections} onClose={close} />,
+    document.body)
+}
 
 function DragTipModal ({ onDismiss }) {
   useBackHandler(true, onDismiss)
@@ -8021,6 +8057,7 @@ function AboutTab ({ sync, closeSheetRef, onReplayTour, onBack }) {
   const lsBsCloseRef = useRef(null)
   const [lightningModal, setLightningModal] = useState(false)
   const [lnDetected, setLnDetected] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
   useEffect(() => {
     if (closeSheetRef) closeSheetRef.current = () => {
       if (lightningModal) { setLightningModal(false); return true }
@@ -8234,8 +8271,10 @@ function AboutTab ({ sync, closeSheetRef, onReplayTour, onBack }) {
 
       <div style={{ textAlign:'center', fontSize:11, color:colors.text.muted,
         paddingTop:16, paddingBottom:4 }}>
-        v{window.__PEARCAL_VERSION__ ?? '1.0.0'}
+        v{window.__PEARCAL_VERSION__ ?? '1.0.0'} · <button onClick={() => { sync?.haptic?.('light'); setNotesOpen(true) }}
+          style={{ background:'none', border:'none', padding:'8px 4px', font:'inherit', color:colors.primary, cursor:'pointer' }}>What's new</button>
       </div>
+      {notesOpen && <WhatsNewModal onClose={() => setNotesOpen(false)} />}
     </div>
   )
 }
