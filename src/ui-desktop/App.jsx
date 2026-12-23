@@ -676,7 +676,9 @@ export default function App ({ db, notifs, sync }) {
                   if (confirm('Delete "' + g.name + '" for everyone?')) await deleteGroupAction(g.id)
                 }}
               : { label: 'Leave group', danger: true, onClick: async () => {
-                  if (confirm('Leave "' + g.name + '"?')) await leaveGroup(g.id)
+                  const devices = await db.listLinkedDevices().catch(() => [])
+                  const linked = devices.some(d => !d.isThisDevice)
+                  if (confirm('Leave "' + g.name + '"?' + (linked ? ' This also removes it from your other linked devices.' : ''))) await leaveGroup(g.id)
                 }},
           ])
         }}
