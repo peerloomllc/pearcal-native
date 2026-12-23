@@ -4303,11 +4303,19 @@ async function _joinGroupImpl (group) {
         const g = await getGroup(group.id)
         if (!g) return
         const ownerM = (g.members ?? []).find(m => m.id === profile?.id)
-        if (ownerM?.writerKey === ownerWriterKey) return
+        // A joiner's placeholder replaced our entry (TODO #221): put it back.
+        const p = ownerM?.name === 'Inviter' ? await getProfile() : null
+        const lost = !!p?.name && p.name !== 'Inviter'
+        if (ownerM?.writerKey === ownerWriterKey && !lost) return
+        const own = lost ? {
+          name: p.name, avatar: p.avatar ?? '?', avatarHash: null, publicKey: p.publicKey,
+          ...(p.identityPublicKey ? { identityPublicKey: p.identityPublicKey } : {}),
+        } : {}
         const updatedMembers = (g.members ?? []).map(m =>
-          m.id === profile?.id ? { ...m, writerKey: ownerWriterKey } : m
+          m.id === profile?.id ? { ...m, ...own, writerKey: ownerWriterKey } : m
         )
-        const updated = { ...g, members: updatedMembers, updatedAt: Date.now() }
+        const vNode = lost ? await base.view.get(NS.groups + group.id).catch(() => null) : null
+        const updated = { ...withViewMembers({ ...g, members: updatedMembers }, vNode?.value?.members), updatedAt: Date.now() }
         await appendGroupWithAvatarSplit(base, updated)
         console.log('[OWNER_WRITERKEY_STAMP] stamped writerKey on', group.id)
       } catch (e) { console.warn('[OWNER_WRITERKEY_STAMP]', e?.message) }
