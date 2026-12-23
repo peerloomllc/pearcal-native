@@ -10329,6 +10329,19 @@ async function _doInit (dir, attempt = 0) {
       const stream = store.replicate(conn)
       _wakeup.addStream(stream)
 
+      // The other side may open its channels before ours exist, and Protomux
+      // then refuses them for the life of the connection: data syncs, but a new
+      // member's request for write access never arrives (TODO #215). So have it
+      // wait until ours are open.
+      let channelsOpened
+      const channelsOpen = new Promise(resolve => { channelsOpened = resolve })
+      stream.on('close', channelsOpened)
+      for (const [protocol, id] of [
+        ['pearcal/seeder-hello', 'pearcal-seeder-hello-v1'],
+        ['pearcal/writer-announce', 'pearcal-writer-announce-v1'],
+        [PAIR_CHANNEL_PROTO, PAIR_CHANNEL_ID],
+      ]) stream.noiseStream.userData?.pair({ protocol, id: Buffer.from(id) }, () => channelsOpen)
+
       // Handle stream/conn errors silently — Hyperswarm will reconnect
       stream.on('error', e => console.warn('[REPL] stream error:', e.message))
       conn.on('error', e => console.warn('[REPL] conn error:', e.message))
@@ -11153,6 +11166,7 @@ async function _doInit (dir, attempt = 0) {
       }) : null
 
       if (pairChannel) pairChannel.open()
+      channelsOpened()
 
     })
 

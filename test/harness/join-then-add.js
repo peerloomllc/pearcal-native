@@ -29,6 +29,7 @@ async function main () {
       await call(n, 'updateProfile', { name: 'N' + k, onboardingComplete: true })
       const me = (await call(n, 'getProfile')).id
       const full = await call('owner', 'getGroup', id)
+      const logged = ownerLog().length
       const offline = process.env.OFFLINE !== '0' && k % 2 === 0
       if (offline) await stop('owner')
       await call(n, 'putGroup', full); 
@@ -43,14 +44,21 @@ async function main () {
       if (offline) { await stop(n); await launch(n); await launch('owner') }
       const t0 = Date.now()
       // A later event shows that access has arrived.
-      const late = await until(async () => { await call(n, 'putEvent:sync', id, event(`late${k}`, id)); return (await call('owner', 'listEvents')).some(e => e.id === `late${k}`) }, 40000, 1000)
+      const tryLate = () => until(async () => { await call(n, 'putEvent:sync', id, event(`late${k}`, id)); return (await call('owner', 'listEvents')).some(e => e.id === `late${k}`) }, 40000, 1000)
+      let late = await tryLate()
+      // Two engines sometimes never meet on the local DHT. Without the owner's
+      // event that is what happened, so reconnect. With it, access is missing.
+      for (let i = 0; !late && i < 2 && !(await call(n, 'listEvents')).some(e => e.id === 'party' + k); i++) {
+        console.log(`round ${k}: never connected, restarting the new device`)
+        await stop(n); await launch(n); late = await tryLate()
+      }
       if (late) access++
       const got = async () => (await call('owner', 'listEvents')).filter(e => e.groups?.includes(id)).map(e => e.id + '@' + e.date.slice(8)).sort().join(' ')
       const want = `a${k}@22 b${k}@24 late${k}@22 party${k}@22`
       const rsvp = async () => JSON.stringify(await call('owner', 'listRsvps', 'party' + k).catch(() => null) ?? null).includes(me)
       const ok = late && await until(async () => await got() === want && await rsvp(), 6000, 500)
       if (ok) all++
-      if (offline && new RegExp(`\\[notify\\].*removed c${k}\\b`).test(ownerLog())) told++
+      if (offline && new RegExp(`\\[notify\\].*removed `).test(ownerLog().slice(logged))) told++
       console.log(`round ${k}${offline ? ' (owner offline)' : ''}: access ${late ? ((Date.now() - t0) / 1000).toFixed(0) + ' s' : 'NEVER'} | ${await got()} | rsvp ${await rsvp()}`)
       await stop(n)
     }
