@@ -4270,6 +4270,24 @@ async function _joinGroupImpl (group) {
       .catch((e) => console.warn('[pls] add on join:', e?.message))
     if (base.writable) onWritable()
     else base.once('writable', onWritable)
+    // The list that drops us can also arrive while the app is open (TODO #228),
+    // so check again after changes. At most 3 times, in case it keeps losing.
+    let timer = null
+    let repairs = 0
+    base.on('update', () => {
+      if (timer || repairs >= 3 || !base.writable) return
+      timer = setTimeout(async () => {
+        timer = null
+        if (bases.get(groupId) !== base || leftGroups.has(groupId)) return
+        const me = await getProfile().catch(() => null)
+        const node = await base.view.get(NS.groups + groupId).catch(() => null)
+        if (!needsSelfRepair(node?.value, me?.id)) return
+        // No row: this person left on a linked device.
+        if (personalBase && !(await db.get('personalGroups:' + groupId).catch(() => null))) return
+        repairs++
+        await doBroadcastSelf()
+      }, 10000)
+    })
   }
 
   // Owner post-upgrade bootstrap: for groups created before the ownership-
