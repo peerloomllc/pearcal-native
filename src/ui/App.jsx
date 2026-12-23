@@ -4067,7 +4067,10 @@ const WHATS_NEW_TOKENS = {
 function WhatsNewModal ({ sections, onClose }) {
   const close = () => { window.__pearSync?.haptic('light'); onClose() }
   useBackHandler(true, close)
-  return <WhatsNew tokens={WHATS_NEW_TOKENS} version={window.__PEARCAL_VERSION__ ?? '1.0.0'} sections={sections} onClose={close} />
+  // On the body: iPhone cuts it off inside the scrolling About page.
+  return createPortal(
+    <WhatsNew tokens={WHATS_NEW_TOKENS} version={window.__PEARCAL_VERSION__ ?? '1.0.0'} sections={sections} onClose={close} />,
+    document.body)
 }
 
 function DragTipModal ({ onDismiss }) {
