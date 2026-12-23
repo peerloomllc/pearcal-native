@@ -10449,14 +10449,21 @@ async function _doInit (dir, attempt = 0) {
       // then refuses them for the life of the connection: data syncs, but a new
       // member's request for write access never arrives (TODO #215). So have it
       // wait until ours are open.
-      let channelsOpened
+      let channelsOpened, reopenPairChannel
       const channelsOpen = new Promise(resolve => { channelsOpened = resolve })
       stream.on('close', channelsOpened)
       for (const [protocol, id] of [
         ['pearcal/seeder-hello', 'pearcal-seeder-hello-v1'],
         ['pearcal/writer-announce', 'pearcal-writer-announce-v1'],
         [PAIR_CHANNEL_PROTO, PAIR_CHANNEL_ID],
-      ]) stream.noiseStream.userData?.pair({ protocol, id: Buffer.from(id) }, () => channelsOpen)
+      ]) {
+        stream.noiseStream.userData?.pair({ protocol, id: Buffer.from(id) }, async () => {
+          await channelsOpen
+          // 1.0.65 and older do not wait: they refuse ours when it comes before
+          // theirs exists. Theirs has arrived now, so open ours again (TODO #230).
+          if (protocol === PAIR_CHANNEL_PROTO) reopenPairChannel?.()
+        })
+      }
 
       // Handle stream/conn errors silently — Hyperswarm will reconnect
       stream.on('error', e => console.warn('[REPL] stream error:', e.message))
@@ -11243,45 +11250,50 @@ async function _doInit (dir, attempt = 0) {
       // unrelated to pairing. Pre-existing connections (e.g. a shared group)
       // don't participate — the canonical flow pairs a fresh install against a
       // primary that has no prior swarm connection to the secondary.
-      const pairChannel = mux.createChannel({
-        protocol: PAIR_CHANNEL_PROTO,
-        id: PAIR_CHANNEL_ID,
-        async onopen () {
-          try {
-            // Register this channel so a pair session started LATER over this
-            // already-open connection can still nudge its hello (broadcastPairHello
-            // / consumePairLink, TODO #113); then cover the fresh-connection case.
-            if (pairMsg) _pairChannels.add(pairMsg)
-            broadcastPairHello()
-            sendPersonalWriterRequests().catch(() => {})
-          } catch (e) { console.warn('[pair] onopen error:', e.message) }
-        },
-        onclose () { if (pairMsg) _pairChannels.delete(pairMsg) }
-      })
+      let pairChannel = null
+      const openPairChannel = () => {
+        pairChannel = mux.createChannel({
+          protocol: PAIR_CHANNEL_PROTO,
+          id: PAIR_CHANNEL_ID,
+          async onopen () {
+            try {
+              // Register this channel so a pair session started LATER over this
+              // already-open connection can still nudge its hello (broadcastPairHello
+              // / consumePairLink, TODO #113); then cover the fresh-connection case.
+              if (pairMsg) _pairChannels.add(pairMsg)
+              broadcastPairHello()
+              sendPersonalWriterRequests().catch(() => {})
+            } catch (e) { console.warn('[pair] onopen error:', e.message) }
+          },
+          onclose () { if (pairMsg) _pairChannels.delete(pairMsg) }
+        })
 
-      const pairMsg = pairChannel ? pairChannel.addMessage({
-        onmessage: async function (buf) {
-          try {
-            const parsed = JSON.parse(buf.toString())
-            const replySend = (m) => { try { pairMsg.send(Buffer.from(JSON.stringify(m))) } catch(e) { console.warn('[pair] reply send error:', e.message) } }
-            if (parsed.type === 'hello')               await _handlePairHello(parsed, replySend)
-            else if (parsed.type === 'granted')        await _handlePairGranted(parsed, replySend)
-            else if (parsed.type === 'personalWriter') await _handlePairPersonalWriter(parsed, replySend)
-            else if (parsed.type === 'complete')       await _handlePairComplete(replySend)
-            else if (parsed.type === 'groupWriters')   await _handlePairGroupWriters(parsed, replySend)
-            else if (parsed.type === 'groupWritersAck') _handlePairGroupWritersAck(parsed)
-            else if (parsed.type === 'personalWriterRequest') await _handlePersonalWriterRequest(parsed)
-            else if (parsed.type === 'error') {
-              console.warn('[pair] peer error:', parsed.reason, parsed.message)
-              _emitPair('pairingFailed', { reason: parsed.reason ?? 'peer_error', message: parsed.message })
-              if (_pairSession?.role === 'secondary') _pairSession.reject?.(new Error(parsed.message ?? parsed.reason ?? 'peer_error'))
-              _clearPairSession()
-            }
-          } catch (e) { console.error('[pair] onmessage error:', e.message) }
-        }
-      }) : null
+        const pairMsg = pairChannel ? pairChannel.addMessage({
+          onmessage: async function (buf) {
+            try {
+              const parsed = JSON.parse(buf.toString())
+              const replySend = (m) => { try { pairMsg.send(Buffer.from(JSON.stringify(m))) } catch(e) { console.warn('[pair] reply send error:', e.message) } }
+              if (parsed.type === 'hello')               await _handlePairHello(parsed, replySend)
+              else if (parsed.type === 'granted')        await _handlePairGranted(parsed, replySend)
+              else if (parsed.type === 'personalWriter') await _handlePairPersonalWriter(parsed, replySend)
+              else if (parsed.type === 'complete')       await _handlePairComplete(replySend)
+              else if (parsed.type === 'groupWriters')   await _handlePairGroupWriters(parsed, replySend)
+              else if (parsed.type === 'groupWritersAck') _handlePairGroupWritersAck(parsed)
+              else if (parsed.type === 'personalWriterRequest') await _handlePersonalWriterRequest(parsed)
+              else if (parsed.type === 'error') {
+                console.warn('[pair] peer error:', parsed.reason, parsed.message)
+                _emitPair('pairingFailed', { reason: parsed.reason ?? 'peer_error', message: parsed.message })
+                if (_pairSession?.role === 'secondary') _pairSession.reject?.(new Error(parsed.message ?? parsed.reason ?? 'peer_error'))
+                _clearPairSession()
+              }
+            } catch (e) { console.error('[pair] onmessage error:', e.message) }
+          }
+        }) : null
 
-      if (pairChannel) pairChannel.open()
+        if (pairChannel) pairChannel.open()
+      }
+      openPairChannel()
+      reopenPairChannel = () => { if (pairChannel?.closed) openPairChannel() }
       channelsOpened()
 
     })
