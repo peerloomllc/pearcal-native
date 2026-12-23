@@ -10449,7 +10449,7 @@ async function _doInit (dir, attempt = 0) {
       // then refuses them for the life of the connection: data syncs, but a new
       // member's request for write access never arrives (TODO #215). So have it
       // wait until ours are open.
-      let channelsOpened, reopenPairChannel
+      let channelsOpened, reopenPairChannel, reopenAnnounceChannel
       const channelsOpen = new Promise(resolve => { channelsOpened = resolve })
       stream.on('close', channelsOpened)
       for (const [protocol, id] of [
@@ -10460,8 +10460,9 @@ async function _doInit (dir, attempt = 0) {
         stream.noiseStream.userData?.pair({ protocol, id: Buffer.from(id) }, async () => {
           await channelsOpen
           // 1.0.65 and older do not wait: they refuse ours when it comes before
-          // theirs exists. Theirs has arrived now, so open ours again (TODO #230).
+          // theirs exists. Theirs has arrived now, so open ours again (TODO #230, #231).
           if (protocol === PAIR_CHANNEL_PROTO) reopenPairChannel?.()
+          if (protocol === 'pearcal/writer-announce') reopenAnnounceChannel?.()
         })
       }
 
@@ -10635,7 +10636,7 @@ async function _doInit (dir, attempt = 0) {
       const connLiveWriters = new Set()
       stream.on('close', () => releaseLiveWriters(connLiveWriters))
       let channelClosed = false
-      const channel = mux.createChannel({
+      const channelOptions = {
         protocol: 'pearcal/writer-announce',
         id: Buffer.from('pearcal-writer-announce-v1'),
         async onopen () {
@@ -10710,14 +10711,15 @@ async function _doInit (dir, attempt = 0) {
           _channelWriters.delete(msg)
           activeChannelPubkeys.delete(msg)
         }
-      })
+      }
+      let channel = mux.createChannel(channelOptions)
 
       if (!channel) {
         return
       }
 
       // Single message type: JSON buffer
-      const msg = channel.addMessage({
+      const messageOptions = {
         onmessage: async function (buf) {
           try {
             const parsed = JSON.parse(buf.toString())
@@ -11241,9 +11243,18 @@ async function _doInit (dir, attempt = 0) {
             console.error('[HANDSHAKE] parse error:', e.message)
           }
         }
-      })
+      }
+      let msg = channel.addMessage(messageOptions)
 
       channel.open()
+      reopenAnnounceChannel = () => {
+        const again = channel.closed ? mux.createChannel(channelOptions) : null
+        if (!again) return
+        channel = again
+        channelClosed = false
+        msg = channel.addMessage(messageOptions)
+        channel.open()
+      }
 
       // ── Device-pair channel (TODO #11 Phase 4) ─────────────────────────────
       // Opened on every connection but gated on _pairSession. Idle on peers
