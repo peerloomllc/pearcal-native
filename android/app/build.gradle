@@ -147,6 +147,10 @@ android {
             crunchPngs enablePngCrunchInRelease.toBoolean()
         }
     }
+    // No list of dependencies, encrypted for Google, in the APK. Play's AAB keeps it.
+    dependenciesInfo {
+        includeInApk = false
+    }
     packagingOptions {
         jniLibs {
             def enableLegacyPackaging = findProperty('expo.useLegacyPackaging') ?: 'false'
