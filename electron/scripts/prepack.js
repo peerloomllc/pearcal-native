@@ -47,7 +47,7 @@ function main () {
 
   // Top-level src/*.js files needed by bare.js. ui/ + screenshot fixtures
   // are renderer-side and bundled via esbuild — don't copy those.
-  const topLevelFiles = ['bare.js', 'widget-cache.js', 'invite.js']
+  const topLevelFiles = ['bare.js', 'widget-cache.js', 'invite.js', 'iosSleep.js']
   for (const name of topLevelFiles) {
     const from = path.join(srcDir, name)
     if (!fs.existsSync(from)) {
