@@ -7512,7 +7512,7 @@ let _swarmBouncing = null
 // iPhones: go to sleep with the app, so iOS does not end it (iosSleep.js). Null
 // elsewhere.
 const _sleeper = typeof Bare !== 'undefined' && Bare.platform === 'ios'
-  ? require('./iosSleep').sleepWithApp(Bare, () => swarm, { log: (m) => console.log('[sleep] ' + m) })
+  ? require('./iosSleep.js').sleepWithApp(Bare, () => swarm, { log: (m) => console.log('[sleep] ' + m) })
   : null
 
 // Force Hyperswarm to rebuild every connection from scratch.
