@@ -2,6 +2,8 @@
 // proposals/2026-12-24-event-form-fields.md). Hidden ones are listed in
 // `profile.hiddenFields`, which stays on this device.
 
+import { defaultReminders } from '../../lib/reminders.js'
+
 export const FORM_FIELDS = [
   { key: 'repeat',      label: 'Repeat' },
   { key: 'reminders',   label: 'Reminders' },
@@ -24,10 +26,9 @@ export function setFieldShown (profile, key, shown) {
   return shown ? rest : [...rest, key]
 }
 
-// The default reminder alone is not worth showing a hidden field for.
+// The default reminders alone are not worth showing a hidden field for.
 export function remindersFilled (reminders, profile) {
-  const def = typeof profile?.defaultReminder === 'number' ? profile.defaultReminder : 15
-  return reminders.join() !== (def > 0 ? String(def) : '')
+  return reminders.join() !== defaultReminders(profile).join()
 }
 
 // `filled` has a key for each field this form has right now, true when there is

@@ -123,10 +123,10 @@ function buildStartBody (ev) {
 // cannot push out the user's own.
 const WEB_ALERT_LIMIT = 20
 
-// The soonest alerts for web calendar events: the default reminder (0 is none)
+// The soonest alerts for web calendar events: the default reminders
 // and, for timed events, the start. Finding the exact time is slow, so events
 // are first put in order by a rough one that ignores the time zone.
-function webCalendarAlerts (events, defaultReminder, now, tzName, limit = WEB_ALERT_LIMIT) {
+function webCalendarAlerts (events, reminders, now, tzName, limit = WEB_ALERT_LIMIT) {
   const HOUR = 3600 * 1000
   const soonest = (list, shiftMs, fireTime, build) => {
     const rough = list
@@ -144,19 +144,37 @@ function webCalendarAlerts (events, defaultReminder, now, tzName, limit = WEB_AL
   const out = soonest(events.filter(ev => !ev.allDay && ev.start), () => 0,
     ev => computeStartFireTime(ev, tzName),
     ev => ({ title: (ev.title || 'Event') + ' is starting now', body: buildStartBody(ev) }))
-  if (defaultReminder) {
+  for (const reminder of reminders) {
     // "Morning of" and "day before" are at 9:00, whatever time the event starts.
-    const atNine = defaultReminder === MORNING_OF || defaultReminder === DAY_BEFORE
+    const atNine = reminder === MORNING_OF || reminder === DAY_BEFORE
     const list = atNine ? events.map(ev => ({ ...ev, _ev: ev, start: '09:00' })) : events
     out.push(...soonest(list,
-      () => defaultReminder === MORNING_OF ? 0 : defaultReminder === DAY_BEFORE ? -24 * HOUR : -defaultReminder * 60000,
-      ev => computeReminderFireTime(ev, defaultReminder, tzName),
-      ev => ({ title: ev.title, body: buildReminderBody(ev._ev ?? ev, defaultReminder) })))
+      () => reminder === MORNING_OF ? 0 : reminder === DAY_BEFORE ? -24 * HOUR : -reminder * 60000,
+      ev => computeReminderFireTime(ev, reminder, tzName),
+      ev => ({ title: ev.title, body: buildReminderBody(ev._ev ?? ev, reminder) })))
   }
   return out.sort((a, b) => a.fireAt - b.fireAt).slice(0, limit)
 }
 
+// The reminders a new event starts with, from the profile of this device
+// (proposals/2026-12-24-default-reminders.md). Only 0 means none: "morning of"
+// and "day before" are negative. Versions before the list know only
+// `defaultReminder`, so the list counts while its first entry still matches it.
+function defaultReminders (profile) {
+  const first = typeof profile?.defaultReminder === 'number' ? profile.defaultReminder : 15
+  const list = profile?.defaultReminders
+  if (Array.isArray(list) && (list[0] ?? 0) === first) return list
+  return first === 0 ? [] : [first]
+}
+
+// The profile fields to save for a new choice.
+function defaultRemindersUpdate (list) {
+  return { defaultReminders: list, defaultReminder: list[0] ?? 0 }
+}
+
 module.exports = {
+  defaultReminders,
+  defaultRemindersUpdate,
   WEB_ALERT_LIMIT,
   webCalendarAlerts,
   MORNING_OF,

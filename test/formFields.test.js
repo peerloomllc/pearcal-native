@@ -38,6 +38,7 @@ test('reminders count as filled when they differ from the default', async () => 
   assert.equal(remindersFilled([15, 60], {}), true)
   assert.equal(remindersFilled([], { defaultReminder: 0 }), false)
   assert.equal(remindersFilled([60], { defaultReminder: 60 }), false)
+  assert.equal(remindersFilled([-1], { defaultReminder: -1 }), false)
 })
 
 test('a switch adds or removes one name and keeps unknown ones', async () => {

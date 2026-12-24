@@ -14,7 +14,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { HOLIDAY_COUNTRIES, filterHolidayCountries, holidayEventId, holidayCalendarIds, strayHolidayEvents, generateIcs, parseIcs, icsCalendarName, isEncryptedBackup } from '../../ui-shared/index.js'
-import { REMINDER_OPTIONS } from '../lib/reminderOptions.js'
+import { defaultReminders, defaultRemindersUpdate } from '../../lib/reminders.js'
+import { ReminderRows } from './ReminderRows.jsx'
 import { relayUsageLine } from '../../lib/relayUsage.js'
 import { StorageReportModal } from './StorageReportModal.jsx'
 import { RecoveryPhraseModal } from './RecoveryPhraseModal.jsx'
@@ -346,19 +347,10 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
         </Section>
 
         <Section tokens={tokens} title="Events" {...section('events')}>
-          <div style={row}>
-            <div style={{ flex: 1, fontSize: 13 }}>Default reminder</div>
-            <select
-              value={profile?.defaultReminder ?? 15}
-              onChange={e => persist({ defaultReminder: Number(e.target.value) })}
-              style={selectStyle}>
-              <option value={0}>None</option>
-              {REMINDER_OPTIONS.map(r => (
-                <option key={r.value} value={r.value}>{r.label}</option>
-              ))}
-            </select>
-          </div>
-          <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 2 }}>
+          <div style={{ fontSize: 13, padding: '9px 0' }}>Default reminders</div>
+          <ReminderRows reminders={defaultReminders(profile)} inputBase={selectStyle} btnBase={btnBase}
+            setReminders={list => persist(defaultRemindersUpdate(list))} />
+          <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
             Applied to new events you create on this device.
           </div>
           {groups.length > 0 && (<>
