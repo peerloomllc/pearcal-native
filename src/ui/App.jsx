@@ -31,7 +31,7 @@ import { defaultStartupView, STARTUP_VIEWS } from '../ui-shared/lib/defaultView.
 import { duplicateEvent } from '../ui-shared/lib/duplicateEvent.js'
 import { useNow } from '../ui-shared/hooks/useNow.js'
 import { useHourHeight } from '../ui-shared/hooks/useHourHeight.js'
-import { canDragEvent, dragModeAt, snapMinutes, dragResult } from '../ui-shared/lib/eventDrag.js'
+import { SNAP_MIN, canDragEvent, dragModeAt, snapMinutes, dragResult, createResult } from '../ui-shared/lib/eventDrag.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
 import { FONT, colors, injectGlobalStyles, setTheme as applyTheme } from './theme.js'
 import { NoServersPicture } from './OnboardingPicture.jsx'
@@ -399,7 +399,7 @@ const REMINDER_OPTIONS = [
 const MOBILE_TOUR_STEPS = [
   { anchor: 'mobile-create', placement: 'top',
     title: 'Create an event',
-    body: 'Tap + to add an event. Or tap any day on the calendar and start filling it in. In Day and Week, pinch to make the hours taller or shorter.' },
+    body: 'Tap + to add an event. Or tap any day on the calendar and start filling it in. In Day and Week, hold an empty spot and drag to set the length, or pinch to make the hours taller or shorter.' },
   { anchor: 'nav-groups', placement: 'top',
     title: 'Groups & invites',
     body: 'Share a calendar with others. Tap Groups to create a new one, or scan/paste an invite link to join. Each group surfaces a QR + paste link to invite more people.' },
@@ -1815,12 +1815,12 @@ export default function App ({ db, notifs, sync }) {
   }, [events])
   const eventsOnDate = d => viewEvents.filter(e => e.date <= d && (e.endDate || e.date) >= d && !hiddenShadowIds.has(e.id))
 
-  function openCreate (date, startTime) {
+  function openCreate (date, startTime, endTime) {
     let defaultStart, defaultEnd
     if (startTime) {
       defaultStart = startTime
       const h = parseInt(startTime.split(':')[0])
-      defaultEnd = String((h + 1) % 24).padStart(2, '0') + ':00'
+      defaultEnd = endTime ?? String((h + 1) % 24).padStart(2, '0') + ':00'
     } else {
       const now = new Date()
       const nextHour = new Date(now.getTime() + (60 - now.getMinutes()) * 60000)
@@ -2669,8 +2669,9 @@ function compressAvatar (file) {
 // edges change its length; the middle moves it (and, in Week view, to another
 // day). A quick swipe still scrolls, because the finger has to stay still
 // until the event is picked up.
-function useTouchEventDrag ({ hourH, myProfileId, onMoveEvent, allowDayShift }) {
-  const [drag, setDrag] = useState(null) // { id, mode, deltaMin, dayShift, colW }
+// Holding an empty spot draws a new event instead (TODO #244).
+function useTouchEventDrag ({ hourH, myProfileId, onMoveEvent, openCreate, allowDayShift }) {
+  const [drag, setDrag] = useState(null) // { id, mode, deltaMin, dayShift, colW }, or see startCreate
   const cur = useRef(null)
   const endedAt = useRef(0)
 
@@ -2689,39 +2690,63 @@ function useTouchEventDrag ({ hourH, myProfileId, onMoveEvent, allowDayShift }) 
     const t = e.touches[0]
     const r = e.currentTarget.getBoundingClientRect()
     const colW = e.currentTarget.parentElement.getBoundingClientRect().width
-    const st = { x0: t.clientX, y0: t.clientY, mode: dragModeAt(t.clientY - r.top, r.height),
+    follow(t, { id: ev.id, mode: dragModeAt(t.clientY - r.top, r.height), colW }, range, st => {
+      const res = dragResult(ev, st.mode, st.deltaMin, st.dayShift)
+      if (res) onMoveEvent(ev, res)
+    })
+  }
+
+  function startCreate (e, date) {
+    if (e.touches.length !== 1 || e.target.closest('[data-event-id]')) return
+    const t = e.touches[0]
+    const min = (t.clientY - e.currentTarget.getBoundingClientRect().top) / hourH * 60
+    const spotMin = Math.max(0, Math.min(24 * 60 - SNAP_MIN, Math.floor(min / SNAP_MIN) * SNAP_MIN))
+    follow(t, { mode: 'create', date, spotMin }, null, st => {
+      const { start, end } = createResult(spotMin, st.deltaMin)
+      openCreate(date, start, end)
+    })
+  }
+
+  // `what` is what the finger holds, and goes into `drag` once picked up.
+  function follow (t, what, range, commit) {
+    const st = { x0: t.clientX, y0: t.clientY, mode: what.mode,
       active: false, deltaMin: 0, dayShift: 0 }
     cur.current = st
-    const finish = commit => {
+    const finish = done => {
       clearTimeout(st.timer)
       document.removeEventListener('touchmove', move, { passive: true })
+      document.removeEventListener('touchstart', onFinger, { passive: true })
       document.removeEventListener('touchend', onEnd, true)
       document.removeEventListener('touchcancel', onCancel, true)
       if (cur.current === st) cur.current = null
       if (!st.active) return
       endedAt.current = performance.now()
       setDrag(null)
-      const res = commit ? dragResult(ev, st.mode, st.deltaMin, st.dayShift) : null
-      if (res) onMoveEvent(ev, res)
+      if (done) commit(st)
     }
     const move = me => {
       const p = me.touches[0]
       const dx = p.clientX - st.x0
       const dy = p.clientY - st.y0
-      if (me.touches.length > 1) { finish(false); return } // a pinch
       if (!st.active) { if (Math.hypot(dx, dy) > 8) finish(false); return }
       const deltaMin = snapMinutes(dy, hourH)
       const dayShift = allowDayShift && st.mode === 'move' && range
-        ? Math.max(range[0], Math.min(range[1], Math.round(dx / colW))) : 0
+        ? Math.max(range[0], Math.min(range[1], Math.round(dx / what.colW))) : 0
       if (deltaMin === st.deltaMin && dayShift === st.dayShift) return
       st.deltaMin = deltaMin
       st.dayShift = dayShift
       window.__pearSync?.haptic('light')
       setDrag(d => d && { ...d, deltaMin, dayShift })
     }
-    const onEnd = () => finish(true)
+    const onEnd = e => {
+      // No click after this: it would land on the form that just opened.
+      if (st.active && e.cancelable) e.preventDefault()
+      finish(true)
+    }
     const onCancel = () => finish(false)
+    const onFinger = e => { if (e.touches.length > 1) finish(false) } // a pinch
     document.addEventListener('touchmove', move, { passive: true })
+    document.addEventListener('touchstart', onFinger, { passive: true })
     // Capture phase: the block's own onTouchEnd stops the event from
     // bubbling, so a bubbling listener here would never hear the finger lift.
     document.addEventListener('touchend', onEnd, true)
@@ -2729,7 +2754,7 @@ function useTouchEventDrag ({ hourH, myProfileId, onMoveEvent, allowDayShift }) 
     st.timer = setTimeout(() => {
       st.active = true
       window.__pearSync?.haptic('medium')
-      setDrag({ id: ev.id, mode: st.mode, deltaMin: 0, dayShift: 0, colW })
+      setDrag({ ...what, deltaMin: 0, dayShift: 0 })
     }, 350)
   }
 
@@ -2743,6 +2768,10 @@ function useTouchEventDrag ({ hourH, myProfileId, onMoveEvent, allowDayShift }) 
       onContextMenu: e => e.preventDefault(),
     }
   }
+  // The same for the empty space of the day `date`.
+  function bindEmpty (date) {
+    return { ...bind(), onTouchStart: e => startCreate(e, date) }
+  }
   const justDragged = () => endedAt.current > 0 && performance.now() - endedAt.current < 500
 
   // Where the picked-up event would land, for drawing it there.
@@ -2751,7 +2780,12 @@ function useTouchEventDrag ({ hourH, myProfileId, onMoveEvent, allowDayShift }) 
     return dragResult(ev, drag.mode, drag.deltaMin, drag.dayShift) ?? { date: ev.date, start: ev.start, end: ev.end || '' }
   }
 
-  return { drag, bind, justDragged, preview }
+  // The new event being drawn, and where.
+  const draft = drag?.mode === 'create'
+    ? { ev: { title: 'New event', color: '#6C9BF5', groups: [] }, at: { date: drag.date, ...createResult(drag.spotMin, drag.deltaMin) } }
+    : null
+
+  return { drag, draft, bind, bindEmpty, justDragged, preview }
 }
 
 // ─── Week View ───────────────────────────────────────────────────────────────
@@ -2761,7 +2795,7 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
 
   const weekScrollRef = useRef(null)
   const HOUR_H = useHourHeight(44, weekScrollRef)
-  const dnd = useTouchEventDrag({ hourH: HOUR_H, myProfileId, onMoveEvent, allowDayShift: true })
+  const dnd = useTouchEventDrag({ hourH: HOUR_H, myProfileId, onMoveEvent, openCreate, allowDayShift: true })
 
   const weekDays = useMemo(() => {
     const d = new Date(selectedDate + 'T12:00:00')
@@ -2873,8 +2907,8 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
           })
         const colW = `(100% - ${GUTTER}px) / 7`
         const nowMin = now.getHours() * 60 + now.getMinutes()
-        const dragEv = dnd.drag ? weekDays.flatMap(filtered).find(e => e.id === dnd.drag.id) : null
-        const ghost = dragEv ? dnd.preview(dragEv) : null
+        const dragEv = dnd.draft?.ev ?? (dnd.drag ? weekDays.flatMap(filtered).find(e => e.id === dnd.drag.id) : null)
+        const ghost = dnd.draft?.at ?? (dragEv ? dnd.preview(dragEv) : null)
         return (<>
             {bars.length > 0 && (
               <div style={{ position:'relative', flexShrink:0, height: laneEnds.length * 22 + 4, margin:`0 8px 0 ${8 + GUTTER}px`,
@@ -2918,7 +2952,7 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
                 })
                 const n = Math.max(1, cols.length)
                 return (
-                  <div key={ds} style={{ position:'absolute', top:0, bottom:0,
+                  <div key={ds} {...dnd.bindEmpty(ds)} style={{ position:'absolute', top:0, bottom:0, WebkitTouchCallout:'none',
                     left: `calc(${GUTTER}px + ${col} * ${colW})`, width: `calc(${colW})`,
                     borderLeft:`1px solid ${colors.divider}`,
                     background: ds === todayStr ? colors.accentFaint : 'transparent' }}
@@ -2982,7 +3016,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
   const now = useNow()
   const hourGridRef = useRef(null)
   const HOUR_H = useHourHeight(60, hourGridRef)
-  const dnd = useTouchEventDrag({ hourH: HOUR_H, myProfileId, onMoveEvent, allowDayShift: false })
+  const dnd = useTouchEventDrag({ hourH: HOUR_H, myProfileId, onMoveEvent, openCreate, allowDayShift: false })
 
   const adjacentDays = useMemo(() => {
     const d = new Date(selectedDate + 'T12:00:00')
@@ -3142,7 +3176,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
 
       {/* Hour grid */}
       <div ref={hourGridRef} style={{ flex:1, overflowY:'auto', position:'relative', minHeight:0, paddingBottom:'calc(72px + var(--safe-area-bottom))' }}>
-        <div style={{ position:'relative', height: 24 * HOUR_H }}>
+        <div {...dnd.bindEmpty(selectedDate)} style={{ position:'relative', height: 24 * HOUR_H, WebkitTouchCallout:'none' }}>
           {Array.from({ length: 24 }, (_, h) => (
             <div key={h} onClick={() => openCreate(selectedDate, String(h).padStart(2, '0') + ':00')}
               style={{ position:'absolute', top: h * HOUR_H, left:0, right:0, height: HOUR_H,
@@ -3209,8 +3243,8 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
 
           {/* The picked-up event where it would land (TODO #206) */}
           {(() => {
-            const dragEv = dnd.drag && timedEvents.find(e => e.id === dnd.drag.id)
-            const ghost = dragEv && dnd.preview(dragEv)
+            const dragEv = dnd.draft?.ev ?? (dnd.drag && timedEvents.find(e => e.id === dnd.drag.id))
+            const ghost = dnd.draft?.at ?? (dragEv && dnd.preview(dragEv))
             if (!ghost) return null
             const top = timeToY(ghost.start)
             const height = Math.max(timeToY(ghost.end || ghost.start) - top, 30)

@@ -1,7 +1,7 @@
 // TODO #206 / issue #446: drag to move or resize events on the phone.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { canDragEvent, dragModeAt, snapMinutes, dragResult } = require('../src/ui-shared/lib/eventDrag.js')
+const { canDragEvent, dragModeAt, snapMinutes, dragResult, createResult } = require('../src/ui-shared/lib/eventDrag.js')
 
 const ME = 'me-0000000000000000'
 const OTHER = 'other-000000000000'
@@ -62,4 +62,18 @@ test('only editable timed one-day events can be dragged', () => {
   assert.equal(canDragEvent({ ...ev, creatorId: 'system' }, ME), false)
   assert.equal(canDragEvent({ ...ev, isShadow: true, creatorId: OTHER }, ME), false)
   assert.equal(canDragEvent({ ...ev, isShadow: true, creatorId: ME }, ME), false)
+})
+
+test('a new event is an hour long until the finger moves, then reaches to the finger', () => {
+  assert.deepEqual(createResult(615, 0), { start: '10:15', end: '11:15' })
+  assert.deepEqual(createResult(615, 30), { start: '10:15', end: '10:45' })
+  assert.deepEqual(createResult(615, 180), { start: '10:15', end: '13:15' })
+  assert.deepEqual(createResult(615, -45), { start: '09:30', end: '10:15' })
+})
+
+test('a new event stays inside its day and is never empty', () => {
+  assert.deepEqual(createResult(1425, 0), { start: '23:45', end: '23:59' })
+  assert.deepEqual(createResult(1200, 600), { start: '20:00', end: '23:59' })
+  assert.deepEqual(createResult(30, -120), { start: '00:00', end: '00:30' })
+  assert.deepEqual(createResult(0, -30), { start: '00:00', end: '00:15' })
 })
