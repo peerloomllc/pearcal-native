@@ -5,6 +5,7 @@ import { useMemo, useRef } from 'react'
 import { derivedEventColors, leftStripeStyle, formatTime, expandRecurring } from '../../ui-shared/index.js'
 import { buildRowItems, packLanes } from '../lib/multiDayLanes.js'
 import { isTimedMultiDay, timedSliceOn } from '../../ui-shared/lib/timedSpan.js'
+import { sideBySide } from '../lib/sideBySide.js'
 import { useDragCreate, fromMinHHMM } from '../hooks/useDragCreate.js'
 import { useDragEvent } from '../hooks/useDragEvent.js'
 import { DragPreview } from './DragPreview.jsx'
@@ -189,8 +190,8 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
                   borderTop: `1px solid ${tokens.border}`,
                 }} />
               ))}
-              {eventsForDate(events, d).filter(e => !e.allDay && e.start && (!isTimedMultiDay(e) || timedSliceOn(e, d))).map(ev => (
-                <PositionedEvent key={ev.id} ev={ev} day={d} tokens={tokens} groupsById={groupsById} myRsvps={myRsvps}
+              {sideBySide(eventsForDate(events, d).filter(e => !e.allDay && e.start && timedSliceOn(e, d)), d).map(({ ev, col, cols }) => (
+                <PositionedEvent key={ev.id} ev={ev} col={col} cols={cols} day={d} tokens={tokens} groupsById={groupsById} myRsvps={myRsvps}
                                  use24h={use24h} interactions={interactions}
                                  dragState={dragEv.dragState} onDragStart={dragEv.start} />
               ))}
@@ -278,7 +279,7 @@ function AllDayRow ({ tokens, days, today, events, groupsById, myRsvps, interact
   )
 }
 
-function PositionedEvent ({ ev, day, tokens, groupsById, myRsvps, use24h, interactions, dragState, onDragStart }) {
+function PositionedEvent ({ ev, col, cols, day, tokens, groupsById, myRsvps, use24h, interactions, dragState, onDragStart }) {
   // A timed event that ends on a later day (TODO #198) is drawn as the piece
   // that falls on `day`. It opens on click but does not drag: moving or
   // resizing works within one day only.
@@ -314,7 +315,8 @@ function PositionedEvent ({ ev, day, tokens, groupsById, myRsvps, use24h, intera
   function onContextMenu (e) { e.stopPropagation(); e.preventDefault(); interactions.onEventContextMenu?.(ev, e.clientX, e.clientY) }
   return (
     <div data-event-id={ev.id} onMouseDown={onMouseDown} onClick={onClick} onContextMenu={onContextMenu} style={{
-      position: 'absolute', top, left: 4, right: 4, height,
+      position: 'absolute', top, height,
+      left: `calc(4px + ${col} * (100% - 6px) / ${cols})`, width: `calc((100% - 6px) / ${cols} - 2px)`,
       background: tokens.surface, border: `1px solid ${tokens.border}`,
       borderRadius: 4, padding: '2px 6px 2px 8px',
       fontSize: 11, overflow: 'hidden',
