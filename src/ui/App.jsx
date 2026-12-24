@@ -544,7 +544,7 @@ export default function App ({ db, notifs, sync }) {
   const cal = useCalendars(db, { activeHolidayCountries: profile?.holidayCountries ?? [] })
   // Web calendar subscriptions (TODO #189 phase 2): read-only events built in
   // memory from each downloaded feed. Never saved, never shared.
-  const web = useWebCalendars(db)
+  const web = useWebCalendars(db, notifs, profile?.defaultReminder)
   const viewEvents = useMemo(() => cal.filterEvents(web.events.length ? events.concat(web.events) : events),
     [events, web.events, cal.filterEvents])
   // A web calendar event opens a read-only card, not the editor.
@@ -7713,10 +7713,10 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
     setBusy(true)
     try {
       if (webEditing.id) {
-        await web.updateSubscription(webEditing.id, { url: webEditing.url, name: webEditing.name.trim(), color: webEditing.color })
+        await web.updateSubscription(webEditing.id, { url: webEditing.url, name: webEditing.name.trim(), color: webEditing.color, reminders: !!webEditing.reminders })
         setWebEditing(null)
       } else {
-        const { sub, error } = await web.addSubscription({ url: webEditing.url, name: webEditing.name, color: webEditing.color })
+        const { sub, error } = await web.addSubscription({ url: webEditing.url, name: webEditing.name, color: webEditing.color, reminders: !!webEditing.reminders })
         if (error) {
           if (sub?.id) setWebEditing(prev => prev ? { ...prev, id: sub.id, name: sub.name ?? prev.name } : prev)
           setWebErr('Added, but the first download failed: ' + error + ' PearCal will keep trying.')
@@ -7754,6 +7754,13 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
                 style={{ width:32, height:32, borderRadius:16, background:c, cursor:'pointer',
                   border: webEditing.color === c ? `3px solid ${colors.text.primary}` : '3px solid transparent' }} />
             ))}
+          </div>
+          <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:14 }}>
+            <div style={{ flex:1 }}>
+              <div style={{ fontSize:14, color:colors.text.primary }}>Reminders</div>
+              <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.5 }}>Alerts for this calendar's events, using your default reminder.</div>
+            </div>
+            <Toggle val={!!webEditing.reminders} onChange={v => setWebEditing(x => ({ ...x, reminders: v }))} accent={colors.primary} />
           </div>
           {status && <div style={{ fontSize:12, color: feed?.error ? 'var(--color-destructive)' : colors.text.muted, marginBottom:10, lineHeight:1.5 }}>{status}</div>}
           {webErr && <div style={{ fontSize:12, color:'var(--color-destructive)', marginBottom:10, lineHeight:1.5 }}>{webErr}</div>}
@@ -7862,7 +7869,7 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
         </button>
         {web?.supported && <div style={label}>Web calendars</div>}
         {web?.supported && web.subscriptions.map(sb => switchRow('sub:' + sb.id, sb.name || 'Web calendar', sb.color, () =>
-          setWebEditing({ id: sb.id, url: sb.url, name: sb.name ?? '', color: sb.color ?? null }),
+          setWebEditing({ id: sb.id, url: sb.url, name: sb.name ?? '', color: sb.color ?? null, reminders: !!sb.reminders }),
           web.feeds[sb.id]?.error ? <span style={{ marginRight:6, color:'var(--color-destructive)' }}>!</span> : null))}
         {web?.supported && (
           <button onClick={() => setWebEditing({ url: '', name: '', color: GROUP_COLORS[(web.subscriptions.length + 5) % GROUP_COLORS.length] })}

@@ -62,6 +62,9 @@ function makeSubscriptionRecord (input, prev, now = Date.now()) {
     updatedAt: Math.max(now, (prev?.updatedAt ?? 0) + 1),
   }
   if (input.deleted) rec.deleted = true
+  // Alerts for this calendar's events, off unless switched on (proposal
+  // proposals/2026-12-24-web-calendar-reminders.md).
+  else if (input.reminders ?? prev?.reminders) rec.reminders = true
   return rec
 }
 

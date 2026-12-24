@@ -5,8 +5,9 @@ import { eventToLocal } from './timeZones.js'
 
 export const DEFAULT_FEED_COLOR = '#4BBDCC'
 
-// Read-only PearCal events from one feed's text, recurrences expanded.
-export function feedEvents (sub, text, today = new Date()) {
+// Read-only PearCal events from one feed's text, recurrences expanded. Times are
+// in `tzName`, or without it in this device's zone.
+export function feedEvents (sub, text, today = new Date(), tzName = undefined) {
   if (!sub || !text) return []
   let parsed
   try { parsed = parseIcs(text, today, { keepZone: true }) } catch { return [] }
@@ -42,7 +43,7 @@ export function feedEvents (sub, text, today = new Date()) {
       readOnly: true,
       zone: p.zone,
     }
-    for (const occ of expandRecurring(ev)) out.push(eventToLocal(occ))
+    for (const occ of expandRecurring(ev)) out.push(eventToLocal(occ, tzName))
   }
   return out
 }

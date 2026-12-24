@@ -82,7 +82,7 @@ const {
 const { TOMBSTONE_MS: PERSONAL_TOMBSTONE_MS } = require('./lib/personalKeyring.js')
 const { groupCoverage, summarise: summariseCoverage } = require('./lib/seederCoverage.js')
 const {
-  computeReminderFireTime,
+  webCalendarAlerts, computeReminderFireTime,
   computeStartFireTime,
   buildReminderBody,
   buildStartBody,
@@ -815,11 +815,13 @@ async function putSubscriptionFeed (id, feed) {
   return { ...value, text: undefined }
 }
 
-// The web calendars' events for the widget, read from the downloaded feeds. A
-// feed is only read again when it, its color or the day changed.
+// The web calendars' events for the widget and the alerts, read from the
+// downloaded feeds. A feed is only read again when it, its color, the day or the
+// time zone changed.
 const _feedEventsCache = new Map() // subscription id -> { key, events }
-async function listWebEvents () {
-  const subs = await listSubscriptions()
+let _uiTimeZone // the last zone the UI passed to computeUpcomingReminders
+async function listWebEvents ({ withReminders = false } = {}) {
+  const subs = (await listSubscriptions()).filter(s => !withReminders || s.reminders)
   if (!subs.length) return []
   const { feedEvents } = await import('./ui-shared/lib/feedEvents.js')
   const feeds = await getSubscriptionFeeds()
@@ -828,8 +830,8 @@ async function listWebEvents () {
   for (const sub of subs) {
     const feed = feeds[sub.id]
     if (!feed?.text) continue
-    const key = [feed.fetchedAt, sub.color, today.toDateString()].join('|')
-    if (_feedEventsCache.get(sub.id)?.key !== key) _feedEventsCache.set(sub.id, { key, events: feedEvents(sub, feed.text, today) })
+    const key = [feed.fetchedAt, sub.color, today.toDateString(), _uiTimeZone].join('|')
+    if (_feedEventsCache.get(sub.id)?.key !== key) _feedEventsCache.set(sub.id, { key, events: feedEvents(sub, feed.text, today, _uiTimeZone) })
     out.push(..._feedEventsCache.get(sub.id).events)
   }
   return out
@@ -2869,12 +2871,14 @@ async function scheduleMorningDigest () {
   const hour = Number.isFinite(Number(profile?.digestHour)) ? Number(profile.digestHour) : 9
   const minute = Number.isFinite(Number(profile?.digestMinute)) ? Number(profile.digestMinute) : 0
   const now = Date.now()
+  const webEvents = await listWebEvents({ withReminders: true }).catch(() => [])
   const items = []
   for (let i = 0; i < DIGEST_LOOKAHEAD_DAYS; i++) {
     const fireAt = _nthMorningMs(now, i, hour, minute)
     const dateStr = _isoDate(fireAt)
     const events = await listEvents({ from: dateStr, to: dateStr }).catch(() => [])
     const visible = events.filter(e => !e.isShadow)
+      .concat(webEvents.filter(e => e.date <= dateStr && (e.endDate || e.date) >= dateStr))
     items.push({
       slot: i,
       fireAt,
@@ -3045,6 +3049,14 @@ async function computeUpcomingReminders (K, tzName) {
         tab:     'calendar',
       })
     }
+  }
+
+  if (tzName) _uiTimeZone = tzName
+  const webEvents = await listWebEvents({ withReminders: true })
+    .catch(e => { console.warn('web calendar reminders:', e.message); return [] })
+  if (webEvents.length) {
+    const def = typeof profile?.defaultReminder === 'number' ? profile.defaultReminder : 15
+    triples.push(...webCalendarAlerts(webEvents, def, now, tzName))
   }
 
   triples.sort((a, b) => a.fireAt - b.fireAt)

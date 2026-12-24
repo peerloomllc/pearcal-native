@@ -987,7 +987,7 @@ function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport
   )
 }
 
-function ToggleSwitch ({ tokens, value, onChange }) {
+export function ToggleSwitch ({ tokens, value, onChange }) {
   return (
     <button
       onClick={() => onChange(!value)}

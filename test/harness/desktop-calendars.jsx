@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Sidebar } from '../../src/ui-desktop/components/Sidebar/index.jsx'
 import { EventModal } from '../../src/ui-desktop/components/EventModal.jsx'
+import { WebCalendarModal } from '../../src/ui-desktop/components/WebCalendarModal.jsx'
 import { useCalendars } from '../../src/ui-shared/hooks/useCalendars.js'
 import { useWebCalendars } from '../../src/ui-shared/hooks/useWebCalendars.js'
 
@@ -40,6 +41,8 @@ const db = {
   putSubscriptionFeed: async (id, f) => { feeds[id] = { ...f, fetchedAt: f.text ? Date.now() : undefined }; return feeds[id] },
   fetchCalendarUrl: async () => 'BEGIN:VCALENDAR\r\nX-WR-CALNAME:Jours feries\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART;VALUE=DATE:20261111\r\nSUMMARY:Armistice\r\nEND:VEVENT\r\nEND:VCALENDAR',
 }
+window.__reconciles = 0
+const notifs = { reconcile: () => { window.__reconciles++ } }
 const subs = []
 const feeds = {}
 
@@ -47,7 +50,9 @@ function Harness () {
   const [selectedDate, setSelectedDate] = useState('2026-11-04')
   const [miniCursor, setMiniCursor] = useState({ y: 2026, m: 10 })
   const cal = useCalendars(db, { activeHolidayCountries: [] })
-  const web = useWebCalendars(db)
+  const web = useWebCalendars(db, notifs, 15)
+  const [webEdit, setWebEdit] = useState(null)
+  window.__editWeb = () => setWebEdit(web.subscriptions[0])
   window.__web = web
   const visibleGroups = { isVisible: id => !cal.isHidden('group:' + id), toggle: id => cal.toggle('group:' + id) }
   window.__cal = cal
@@ -59,6 +64,7 @@ function Harness () {
         visibleGroups={visibleGroups} cal={cal} onNewCalendar={() => {}} pendingApprovalGroups={new Set()}
         web={web} onNewWebCalendar={() => {}}
         onOpenProfile={() => {}} onOpenSettings={() => {}} onOpenAbout={() => {}} />
+      {webEdit && <div id="webedit"><WebCalendarModal tokens={TOKENS} web={web} subscription={webEdit} onClose={() => setWebEdit(null)} /></div>}
       <div id="editor">
         <EventModal tokens={TOKENS} mode="create"
           initial={{ date: '2026-11-04', start: '', end: '', groups: [] }}
