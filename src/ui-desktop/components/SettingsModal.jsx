@@ -24,6 +24,7 @@ import { parseBirthday, birthdayEvent, listBirthdays } from '../../ui-shared/lib
 import { MORNING_OF } from '../lib/reminderOptions.js'
 import { defaultGroupsFor } from '../../ui-shared/lib/defaultGroup.js'
 import { defaultStartupView, STARTUP_VIEWS } from '../../ui-shared/lib/defaultView.js'
+import { FORM_FIELDS, hiddenFields, setFieldShown } from '../../ui-shared/lib/formFields.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark } from '../../ui-shared/lib/themeMode.js'
 
 // Injected by electron/scripts/bundle-ui.sh from electron/package.json#version
@@ -379,6 +380,20 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
               New events you create on this device start in this group.
             </div>
           </>)}
+        </div>
+
+        <div style={{ marginBottom: 18 }}>
+          <div style={label}>Event form</div>
+          {FORM_FIELDS.filter(f => !f.phoneOnly).map(f => (
+            <div key={f.key} style={row}>
+              <div style={{ flex: 1, fontSize: 13 }}>{f.label}</div>
+              <ToggleSwitch tokens={tokens} value={!hiddenFields(profile).includes(f.key)}
+                onChange={v => persist({ hiddenFields: setFieldShown(profile, f.key, v) })} />
+            </div>
+          ))}
+          <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 2 }}>
+            Turn off the parts of the event form you don't use, on this device. One with something in it still shows. New events keep your default reminder and group.
+          </div>
         </div>
 
         <div style={{ marginBottom: 18 }}>

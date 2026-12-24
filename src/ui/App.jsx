@@ -30,6 +30,8 @@ import { timedEndDate, isTimedMultiDay, timedSliceOn, endsBeforeStart, moveStart
 import { defaultStartupView, STARTUP_VIEWS } from '../ui-shared/lib/defaultView.js'
 import { duplicateEvent } from '../ui-shared/lib/duplicateEvent.js'
 import { useNow } from '../ui-shared/hooks/useNow.js'
+import { useFormFields } from '../ui-shared/hooks/useFormFields.js'
+import { FORM_FIELDS, hiddenFields, setFieldShown, remindersFilled } from '../ui-shared/lib/formFields.js'
 import { useHourHeight } from '../ui-shared/hooks/useHourHeight.js'
 import { SNAP_MIN, canDragEvent, dragModeAt, snapMinutes, dragResult, createResult } from '../ui-shared/lib/eventDrag.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
@@ -5226,12 +5228,14 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
   }, [ev.groups, groups, ev.calendarId, calendars])
 
   const [reminders, setReminders] = useState([])
+  const [remindersLoaded, setRemindersLoaded] = useState(false)
 
   useEffect(() => {
     if (!db) return
     const eventId = modal.event?.id
     if (!eventId) return
     db.getReminders(eventId).then(r => {
+      setRemindersLoaded(true)
       if (r && r.length > 0) {
         setReminders(r)
       } else if (modal.mode === 'create') {
@@ -5294,6 +5298,21 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
     } catch {}
   }
   const [privNotesOpen, setPrivNotesOpen] = useState(!!modal.event?.privateNote)
+  const otherGroups = ev.creatorId === 'system' ? [] : groups.filter(g => !(ev.groups ?? []).includes(g.id))
+  const canSetEditors = modal.mode === 'create' ||
+    (ev.creatorId !== 'system' && ev.creatorId && profile?.id && ev.creatorId === profile.id)
+  const fields = useFormFields(profile, {
+    ...((modal.mode === 'create' || !ev.recurrenceId) && { repeat: !!ev.recurrence && ev.recurrence !== 'none' }),
+    reminders: remindersLoaded && remindersFilled(reminders, profile),
+    groups: ev.groups.length > 0,
+    ...(otherGroups.length > 0 && { busyTime: myForwards.length > 0 }),
+    meetingLink: !!ev.meetingLink,
+    location: !!ev.location,
+    notes: !!ev.desc,
+    privateNote: !!ev.privateNote,
+    ...(canSetEditors && { whoCanEdit: ev.editPermission === 'everyone' }),
+  })
+  const hasMoreOptions = (canSetEditors && fields.shown('whoCanEdit')) || (ev.groups.length > 0 && isEventCreator) || allMembers.length > 0
   const [titleErr, setTitleErr] = useState('')
   // Map<title, mostRecentEvent> — used to prefill fields when a suggestion is picked
   const [pastEvents, setPastEvents] = useState(new Map())
@@ -5657,7 +5676,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   {timeErr && <div style={{ fontSize:12, color:'#D45F7A', marginTop:4 }}>{timeErr}</div>}
                 </div>
               )}
-              {(modal.mode === 'create' || !ev.recurrenceId) && (
+              {(modal.mode === 'create' || !ev.recurrenceId) && fields.shown('repeat') && (
                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                   <span style={{ fontSize:14, color: colors.text.primary }}>Recurring</span>
                   <Toggle val={!!ev.recurrence && ev.recurrence !== 'none'} accent={colors.primary}
@@ -5795,13 +5814,16 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
           )}
 
           {/* ── Section: Reminders ── */}
+          {fields.shown('reminders') && (
           <div style={{ borderTop:`1px solid ${colors.border}`, paddingTop:12, marginTop:2 }}>
             <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
               textTransform:'uppercase', marginBottom:12 }}>Reminders</div>
             <RemindersEditor reminders={reminders} setReminders={setReminders} />
           </div>
+          )}
 
           {/* ── Section: Invite ── */}
+          {fields.shown('groups') && (
           <div style={{ borderTop:`1px solid ${colors.border}`, paddingTop:12, marginTop:2 }}>
             <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
               textTransform:'uppercase', marginBottom:12 }}>Invite</div>
@@ -5831,13 +5853,13 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               </div>
             </div>
           </div>
+          )}
 
           </div>
           {/* Share Busy Time — per-viewer forwarding, always editable (stays interactive for non-creators). */}
           {(() => {
-            if (ev.creatorId === 'system') return null
-            const others = groups.filter(g => !(ev.groups ?? []).includes(g.id))
-            if (others.length === 0) return null
+            const others = otherGroups
+            if (others.length === 0 || !fields.shown('busyTime')) return null
             return (
               <div style={{ borderTop:`1px solid ${colors.border}`, paddingTop:12, marginTop:2,
                 display:'flex', flexDirection:'column', gap:6 }}>
@@ -5874,6 +5896,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
             pointerEvents: formLocked ? 'none' : 'auto' }}>
 
           {/* ── Section: Details (expanders) ── */}
+          {(shareLink || ['meetingLink', 'location', 'notes'].some(fields.shown)) && (
           <div style={{ borderTop:`1px solid ${colors.border}`, paddingTop:12, marginTop:2 }}>
             <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
               textTransform:'uppercase', marginBottom:12 }}>Details</div>
@@ -5892,7 +5915,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                 </button>
               )}
               {/* Meeting Link */}
-              {mlOpen ? (
+              {fields.shown('meetingLink') && (mlOpen ? (
                 <div>
                   <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
                     <Label>Meeting Link</Label>
@@ -5925,10 +5948,10 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                     color:colors.text.muted, fontSize:13, fontFamily:FONT, width:'100%' }}>
                   + Add Meeting Link
                 </button>
-              )}
+              ))}
 
               {/* Location */}
-              {locOpen ? (
+              {fields.shown('location') && (locOpen ? (
                 <div>
                   <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
                     <Label>Location</Label>
@@ -5949,10 +5972,10 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                     color:colors.text.muted, fontSize:13, fontFamily:FONT, width:'100%' }}>
                   + Add Location
                 </button>
-              )}
+              ))}
 
               {/* Notes (shared via sync for group events) */}
-              {notesOpen ? (
+              {fields.shown('notes') && (notesOpen ? (
                 <div>
                   <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
                     <Label>{ev.groups?.length ? 'Shared Notes' : 'Notes'}</Label>
@@ -5988,12 +6011,14 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                     color:colors.text.muted, fontSize:13, fontFamily:FONT, width:'100%' }}>
                   + Add {ev.groups?.length ? 'Shared ' : ''}Notes
                 </button>
-              )}
+              ))}
 
             </div>
           </div>
+          )}
 
           {/* ── More Options (collapsed by default) ── */}
+          {hasMoreOptions && (
           <div style={{ borderTop:`1px solid ${colors.border}`, paddingTop:10, marginTop:2 }}>
             <div onClick={() => setMoreOpen(o => !o)}
               style={{ display:'flex', alignItems:'center', justifyContent:'space-between',
@@ -6047,9 +6072,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                 )}
 
                 {/* Who can edit? (consolidated — shown in create mode or edit-mode-if-creator) */}
-                {(modal.mode === 'create' ||
-                  (modal.mode === 'edit' && ev.creatorId !== 'system' &&
-                   ev.creatorId && profile?.id && ev.creatorId === profile.id)) && (
+                {canSetEditors && fields.shown('whoCanEdit') && (
                   <div><Label>Who can edit?</Label>
                     <div style={{ display:'flex', gap:8 }}>
                       {[['everyone','Everyone'],['creator','Only me']].map(([val, label]) => (
@@ -6068,6 +6091,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               </div>
             </div>
           </div>
+          )}
 
           {/* Recurring series hint */}
           {modal.mode === 'edit' && ev.recurrenceId && (
@@ -6106,7 +6130,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
 
           {/* Private Notes — always editable, even when event is read-only */}
           <div style={{ padding:'0 20px 8px', display:'flex', flexDirection:'column', gap:6 }}>
-            {privNotesOpen ? (
+            {fields.shown('privateNote') && (privNotesOpen ? (
               <div>
                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
                   <Label>Private Notes</Label>
@@ -6136,6 +6160,9 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   color:colors.text.muted, fontSize:13, fontFamily:FONT, width:'100%' }}>
                 + Add Private Notes
               </button>
+            ))}
+            {fields.more && (
+              <button onClick={fields.showAll} style={{ ...LINKBTN, alignSelf:'center', padding:'8px 12px' }}>Show all fields</button>
             )}
           </div>
 
@@ -8362,7 +8389,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
     el.scrollTop = page ? 0 : listScrollRef.current
   }, [page])
   const openPage = p => { listScrollRef.current = scroller()?.scrollTop ?? 0; setPage(p) }
-  const PAGE_TITLES = { account:'Name and photo', holidays:'Holidays', birthdays:'Birthdays', devices:'Linked devices',
+  const PAGE_TITLES = { account:'Name and photo', holidays:'Holidays', birthdays:'Birthdays', eventForm:'Event form', devices:'Linked devices',
     importexport:'Import & export', connection:'Connection', seeders:'Seeders', storage:'Storage' }
   const settingsRow = ({ label, sub, value, onClick, right, danger }) => (
     <div key={label} onClick={onClick ? () => { window.__pearSync?.haptic('light'); onClick() } : undefined}
@@ -9052,6 +9079,14 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         )
       })()}
 
+        </>)}
+        {page === 'eventForm' && (<>
+          <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.5, margin:'0 4px 12px' }}>
+            Turn off the parts of the event form you don't use, on this device. One with something in it still shows. New events keep your default reminder and group.
+          </div>
+          {settingsGroup(null, FORM_FIELDS.map(f => settingsRow({ label: f.label,
+            right: <Toggle val={!hiddenFields(profile).includes(f.key)} accent={colors.primary}
+              onChange={v => onUpdateProfile({ hiddenFields: setFieldShown(profile, f.key, v) })} /> })))}
         </>)}
         {page === 'birthdays' && (<>
       <BirthdaysSection events={events} saveEvent={saveEvent} deleteEventSeries={deleteEventSeries} />
@@ -10025,12 +10060,14 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         const groupVal = defaultGroupsFor(profile, groups)[0] ?? ''
         const groupOpts = [{ label:'None (personal)', value:'' }, ...groups.map(g => ({ label:g.name, value:g.id }))]
         const nHol = (profile?.holidayCountries ?? []).length
+        const nHidden = FORM_FIELDS.filter(f => hiddenFields(profile).includes(f.key)).length
         const nBday = listBirthdays(events).length
         return settingsGroup('Events', [
           settingsRow({ label:'Default reminder', value: reminderOpts.find(r => r.value === remVal)?.label,
             onClick: () => setChoice({ title:'Default reminder', value: remVal, options: reminderOpts, onPick: v => onUpdateProfile({ defaultReminder: Number(v) }) }) }),
           groups.length > 0 && settingsRow({ label:'Default group', value: groupOpts.find(o => o.value === groupVal)?.label,
             onClick: () => setChoice({ title:'Default group', note:'New events you create on this device start in this group.', value: groupVal, options: groupOpts, onPick: v => onUpdateProfile({ defaultGroupId: v }) }) }),
+          settingsRow({ label:'Event form', value: nHidden > 0 ? nHidden + ' hidden' : undefined, onClick: () => openPage('eventForm') }),
           settingsRow({ label:'Holidays', value: nHol === 0 ? 'Off' : nHol === 1 ? '1 country' : nHol + ' countries', onClick: () => openPage('holidays') }),
           settingsRow({ label:'Birthdays', value: nBday > 0 ? String(nBday) : undefined, onClick: () => openPage('birthdays') }),
         ])

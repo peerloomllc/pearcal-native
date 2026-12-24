@@ -6,6 +6,8 @@
 // expose UI to change them yet).
 
 import { useEffect, useRef, useState } from 'react'
+import { useFormFields } from '../../ui-shared/hooks/useFormFields.js'
+import { remindersFilled } from '../../ui-shared/lib/formFields.js'
 import { REMINDER_OPTIONS } from '../lib/reminderOptions.js'
 import { DEFAULT_EVENT_COLOR } from '../../ui-shared/lib/colors.js'
 import { timedEndDate, endsBeforeStart, moveStartKeepLength } from '../../ui-shared/lib/timedSpan.js'
@@ -199,6 +201,16 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
   const [scopePrompt,  setScopePrompt]  = useState(null)  // pending {ev, opts} for a series edit
 
   const isRecurring = recurrence !== 'none'
+  const fields = useFormFields(profile, {
+    repeat: isRecurring,
+    reminders: loaded && remindersFilled(reminders, profile),
+    groups: groupIds.length > 0,
+    location: !!location,
+    meetingLink: !!meetingLink,
+    notes: !!notes,
+    privateNote: !!privateNote,
+    ...(groupIds.length > 0 && { whoCanEdit: editPermission === 'everyone' }),
+  })
   const showEndDate = !isRecurring
 
   function defaultRecEnd () {
@@ -448,6 +460,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
         )}
 
         {/* Recurrence (parity with mobile — TODO #102) */}
+        {fields.shown('repeat') && (
         <div style={{ marginBottom: 12 }}>
           <div style={label}>Repeat</div>
           <select value={customMode ? 'custom' : recurrence}
@@ -462,6 +475,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
             <option value="custom">Custom…</option>
           </select>
         </div>
+        )}
 
         {customMode && (
           <div style={{ marginBottom: 12 }}>
@@ -511,6 +525,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
         )}
 
         {/* Reminders (parity with mobile — TODO #108) */}
+        {fields.shown('reminders') && (
         <div style={{ marginBottom: 12 }}>
           <div style={label}>Reminders</div>
           {reminders.map((r, i) => (
@@ -533,6 +548,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
             </button>
           )}
         </div>
+        )}
 
         {groupIds.length === 0 && calendars.length > 1 && initial?.creatorId !== 'system' && (
           <div style={{ marginBottom: 12 }}>
@@ -556,6 +572,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
           </div>
         )}
 
+        {fields.shown('groups') && (
         <div style={{ marginBottom: 12 }}>
           <div style={label}>Groups</div>
           {groups.length === 0 && (
@@ -582,6 +599,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
             })}
           </div>
         </div>
+        )}
 
         {/* Invitees + edit permission — group events only (TODO #108) */}
         {groupIds.length > 0 && inviteCandidates.length > 0 && (
@@ -609,7 +627,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
           </div>
         )}
 
-        {groupIds.length > 0 && (
+        {groupIds.length > 0 && fields.shown('whoCanEdit') && (
           <div style={{ marginBottom: 12 }}>
             <div style={label}>Who can edit</div>
             <select value={editPermission} onChange={e => setEditPermission(e.target.value)} style={inputBase}>
@@ -628,24 +646,30 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
           </label>
         )}
 
+        {fields.shown('location') && (
         <div style={{ marginBottom: 12 }}>
           <div style={label}>Location</div>
           <input value={location} onChange={e => setLocation(e.target.value)}
                  placeholder="Optional" style={inputBase} />
         </div>
+        )}
 
+        {fields.shown('meetingLink') && (
         <div style={{ marginBottom: 12 }}>
           <div style={label}>Meeting link</div>
           <input value={meetingLink} onChange={e => setMeetingLink(e.target.value)}
                  placeholder="Optional (https://…)" style={inputBase} />
         </div>
+        )}
 
+        {fields.shown('notes') && (
         <div style={{ marginBottom: 12 }}>
           <div style={label}>Notes</div>
           <textarea value={notes} onChange={e => setNotes(e.target.value)}
                     rows={3} placeholder="Optional"
                     style={{ ...inputBase, resize: 'vertical', minHeight: 60 }} />
         </div>
+        )}
 
         </div>{/* end locked block */}
 
@@ -665,6 +689,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
             through on change for the same reason (src/ui/App.jsx:4882). The
             `loaded` guard stops a keystroke landing before the async read of
             the existing note and blanking it. */}
+        {fields.shown('privateNote') && (
         <div style={{ marginBottom: 16 }}>
           <div style={label}>Private note</div>
           <textarea value={privateNote}
@@ -678,6 +703,14 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
                     rows={2} placeholder="Only visible to you, on this device"
                     style={{ ...inputBase, resize: 'vertical', minHeight: 44 }} />
         </div>
+        )}
+
+        {fields.more && (
+          <div style={{ textAlign: 'center', marginBottom: 16 }}>
+            <button onClick={fields.showAll} style={{ background: 'none', border: 'none', cursor: 'pointer',
+              color: tokens.accent, fontSize: 12, fontFamily: tokens.font }}>Show all fields</button>
+          </div>
+        )}
 
         {/* Read-only viewers get Close only. Delete is withheld for the same
             reason Save is: it would append a group-wide deletion of an event
