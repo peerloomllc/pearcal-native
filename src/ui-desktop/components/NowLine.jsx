@@ -3,10 +3,19 @@
 
 import { useNow } from '../../ui-shared/hooks/useNow.js'
 
+export function localDate (d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+}
+
+// Where a view scrolls to when it opens: an hour above the line, or 7:00 when
+// today is not in view.
+export function openingScrollTop (showsToday, hourHeight) {
+  return (showsToday ? Math.max(0, new Date().getHours() - 1) : 7) * hourHeight
+}
+
 export function NowLine ({ day, hourHeight }) {
   const now = useNow()
-  const today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0')
-  if (day !== today) return null
+  if (day !== localDate(now)) return null
   return (
     <div data-now-line style={{
       position: 'absolute', left: 0, right: 0, top: (now.getHours() + now.getMinutes() / 60) * hourHeight,

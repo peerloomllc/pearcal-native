@@ -6,14 +6,14 @@
 // Drag-to-create / drag-to-move / drag-to-resize land in a follow-up
 // phase — D4 ships click + right-click only.
 
-import { useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { derivedEventColors, leftStripeStyle, formatTime, expandRecurring } from '../../ui-shared/index.js'
 import { isTimedMultiDay, timedSliceOn, timedEndDate } from '../../ui-shared/lib/timedSpan.js'
 import { sideBySide } from '../lib/sideBySide.js'
 import { useDragCreate, fromMinHHMM } from '../hooks/useDragCreate.js'
 import { useDragEvent } from '../hooks/useDragEvent.js'
 import { DragPreview } from './DragPreview.jsx'
-import { NowLine } from './NowLine.jsx'
+import { NowLine, localDate, openingScrollTop } from './NowLine.jsx'
 
 const HOUR_HEIGHT = 56
 const HOUR_PAD_LEFT = 56
@@ -69,6 +69,11 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
   const allDayEvents = dayEvents.filter(e => e.allDay)
   const timedEvents  = dayEvents.filter(e => !e.allDay && e.start && timedSliceOn(e, selectedDate))
   const timelineRef  = useRef(null)
+  const scrollRef    = useRef(null)
+  // Only when the view opens: going to another day keeps the scroll position.
+  useLayoutEffect(() => {
+    scrollRef.current.scrollTop = openingScrollTop(selectedDate === localDate(new Date()), HOUR_HEIGHT)
+  }, [])
 
   // Drag-to-create. Click (no movement) → top-of-hour, no end (modal
   // computes 1h default). Drag (≥ threshold) → snapped 30-min range,
@@ -122,7 +127,7 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
         </div>
       )}
 
-      <div style={{ flex: 1, overflowY: 'auto', position: 'relative' }}>
+      <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', position: 'relative' }}>
         <div ref={timelineRef}
              onMouseDown={handleTimelineMouseDown}
              onContextMenu={handleTimelineContextMenu}
