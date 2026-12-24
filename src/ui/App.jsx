@@ -444,6 +444,10 @@ const inputStyle = {
   transition: 'border-color var(--duration-fast) var(--easing)',
 }
 
+// With its own look, iOS adds the padding of a date or time box to its width,
+// so it runs past its column. Without it, an empty box collapses in height.
+const dateInputStyle = { ...inputStyle, appearance: 'none', minHeight: 44 }
+
 // `danger` keeps white text: white on our red clears AA at 4.68:1, where white
 // on the gold primary does not — primary takes dark ink via text.onPrimary.
 function Button ({ variant = 'primary', style, children, ...rest }) {
@@ -5584,14 +5588,14 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   ends the next morning, so they get no end date. */}
               <div><Label>Starts</Label>
                 <div style={{ display:'grid', gridTemplateColumns: ev.allDay ? '1fr' : '3fr 2fr', gap:10 }}>
-                  <input type="date" style={inputStyle} value={ev.date} onChange={e => {
+                  <input type="date" style={dateInputStyle} value={ev.date} onChange={e => {
                     const nextDate = e.target.value
                     setEv(prev => (!prev.allDay && prev.start && nextDate && !timedRepeats)
                       ? { ...prev, date: nextDate, ...moveStartKeepLength(prev, nextDate, prev.start) }
                       : { ...prev, date: nextDate, endDate: prev.endDate && nextDate && prev.endDate < nextDate ? '' : prev.endDate })
                   }} />
                   {!ev.allDay && (
-                    <input type="time" style={inputStyle} value={ev.start} onChange={e => {
+                    <input type="time" style={dateInputStyle} value={ev.start} onChange={e => {
                         const newStart = e.target.value
                         if (!/^\d{2}:\d{2}$/.test(newStart)) { set('start', newStart); return }
                         // Keep the event's length, so the end (and its date) moves too.
@@ -5607,11 +5611,11 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                 <div><Label>Ends</Label>
                   <div style={{ display:'grid', gridTemplateColumns: ev.allDay || timedRepeats ? '1fr' : '3fr 2fr', gap:10 }}>
                     {!timedRepeats && (
-                      <input type="date" style={inputStyle} value={ev.endDate || ev.date} min={ev.date}
+                      <input type="date" style={dateInputStyle} value={ev.endDate || ev.date} min={ev.date}
                         onChange={e => set('endDate', e.target.value === ev.date ? '' : e.target.value)} />
                     )}
                     {!ev.allDay && (
-                      <input type="time" style={inputStyle} value={ev.end} onChange={e => set('end', e.target.value)} />
+                      <input type="time" style={dateInputStyle} value={ev.end} onChange={e => set('end', e.target.value)} />
                     )}
                   </div>
                   {timeErr && <div style={{ fontSize:12, color:'#D45F7A', marginTop:4 }}>{timeErr}</div>}
@@ -5724,7 +5728,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   future/all regenerates occurrences via the endChanged path. */}
               {ev.recurrence && ev.recurrence !== 'none' && !ev.repeatForever && (
                 <div><Label>Repeat until</Label>
-                  <input type="date" style={inputStyle} value={ev.recurrenceEnd ?? ''}
+                  <input type="date" style={dateInputStyle} value={ev.recurrenceEnd ?? ''}
                     onChange={e => set('recurrenceEnd', e.target.value)} />
                 </div>
               )}
