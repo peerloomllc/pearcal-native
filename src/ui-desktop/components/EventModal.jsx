@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { REMINDER_OPTIONS } from '../lib/reminderOptions.js'
+import { DEFAULT_EVENT_COLOR } from '../../ui-shared/lib/colors.js'
 import { timedEndDate, endsBeforeStart, moveStartKeepLength } from '../../ui-shared/lib/timedSpan.js'
 import { canEditEvent, isHolidayEvent as isHoliday } from '../lib/eventPermissions.js'
 
@@ -266,7 +267,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
       desc: notes,
       location,
       meetingLink: meetingLink.trim(),
-      color:       (!groupIds.length && calendars.find(c => c.id === calendarId)?.color) || (initial?.color ?? ''),
+      color:       (!groupIds.length && calendars.find(c => c.id === calendarId)?.color) || initial?.color || DEFAULT_EVENT_COLOR,
       colors:      initial?.colors ?? [],
       calendarId,
       creatorId:   initial?.creatorId ?? profile?.id ?? 'unknown',

@@ -180,7 +180,7 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
               style={{
                 position: 'relative', borderLeft: `1px solid ${tokens.border}`, height: HOUR_HEIGHT * 24,
                 background: d === today ? tokens.surface : 'transparent',
-                cursor: 'crosshair',
+                cursor: 'crosshair', userSelect: 'none',
               }}>
               {Array.from({ length: 24 }, (_, h) => (
                 // Per-cell hover wash — matches Month view's clickable
