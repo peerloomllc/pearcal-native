@@ -1,0 +1,26 @@
+// TODO #254: pairing errors in plain words.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+
+const lib = import('../src/ui-shared/lib/pairError.js')
+
+test('each pairing error gets its own plain text', async () => {
+  const { pairErrorText } = await lib
+  const cases = [
+    [new Error('consumePairLink: link expired'), /has expired/],
+    [new Error('pair_expired'), /has expired/],
+    [{ reason: 'expired', handshake: 'ab' }, /has expired/],
+    [new Error('consumePairLink: wrong_scheme'), /not a PearCal pairing link/],
+    [new Error('consumePairLink: missing_params'), /not a PearCal pairing link/],
+    [new Error('consumePairLink: invalid_expires'), /not a PearCal pairing link/],
+    [new Error('startPairing: another pair session in progress (role=secondary)'), /already pairing/],
+    [new Error('consumePairLink: swarm not ready'), /still starting/],
+    [{ reason: 'primary_grant_error', message: 'no mnemonic on primary' }, /did not work/],
+    [undefined, /did not work/],
+  ]
+  for (const [e, want] of cases) {
+    const { title, text } = pairErrorText(e)
+    assert.match(title, want)
+    assert.ok(text)
+  }
+})
