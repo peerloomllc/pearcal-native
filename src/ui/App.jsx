@@ -4404,7 +4404,7 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
   const [slideDir, setSlideDir] = useState(1)
   const [restoreMode, setRestoreMode] = useState(null) // null | 'choose' | 'words' | 'pair' | 'pair-waiting'
   const [restored, setRestored] = useState(false)
-  const [restoreError, setRestoreError] = useState('')
+  const [restoreError, setRestoreError] = useState(null)   // { title, text }
   const [pairInput, setPairInput] = useState('')
 
   // Expose a back-unwind hook so the App-level back handler pops the pair
@@ -4416,7 +4416,7 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
       if (restoreMode === 'pair-waiting') return true  // swallow — mid-handshake
       if (restoreMode === 'pair') {
         db.cancelPairing?.().catch(() => {})
-        setRestoreMode('choose'); setRestoreError(''); setPairInput('')
+        setRestoreMode('choose'); setRestoreError(null); setPairInput('')
         return true
       }
       if (restoreMode === 'words') { setRestoreMode('choose'); return true }
@@ -4436,12 +4436,12 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
     function onPairingStarted (data) {
       if (!data || data.role !== 'secondary') return
       setRestoreMode('pair-waiting')
-      setRestoreError('')
+      setRestoreError(null)
     }
     function onPairingCompleted (data) {
       if (!data || data.role !== 'secondary') return
       setRestoreMode(null)
-      setRestoreError('')
+      setRestoreError(null)
       // Skip name + photo slides — both sync from the primary device via the
       // identityProfile keyspace (PR #134) within seconds of personal-base
       // open. Land on slide 4 ("Groups & Invites") which is informational for
@@ -4469,18 +4469,18 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
   // the UI would be stuck. The transition to pair-waiting happens only when
   // bare emits pairingStarted (secondary) above, after a valid URL is parsed.
   async function startPairScan () {
-    setRestoreError('')
+    setRestoreError(null)
     if (qrScanModeRef) qrScanModeRef.current = 'pair'
     try { await sync?.qrScan?.() } catch (e) {
       qrScanModeRef.current = null
-      setRestoreError(e?.message || 'Unable to open camera')
+      setRestoreError({ title: 'The camera did not open', text: e?.message })
     }
   }
 
   async function submitPairPaste () {
     const url = lowerScheme(pairInput.trim())
-    if (!url) { setRestoreError('Paste a pearcal://pair link'); return }
-    setRestoreError('')
+    if (!url) return
+    setRestoreError(null)
     try {
       // pairingStarted listener flips UI to 'pair-waiting' once the swarm joins.
       await db.consumePairLink(url)
@@ -4566,7 +4566,7 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
               </button>
             )}
             <div style={{ fontSize:12, color:colors.text.muted, marginTop:4 }}>{IS_DESKTOP ? 'Paste the pairing link' : 'or paste the link'}</div>
-            <textarea value={pairInput} onChange={e => { setPairInput(e.target.value); setRestoreError('') }}
+            <textarea value={pairInput} onChange={e => { setPairInput(e.target.value); setRestoreError(null) }}
               autoCapitalize="none" autoCorrect="off" spellCheck={false}
               placeholder="pearcal://pair?topic=…"
               rows={2}
@@ -4582,18 +4582,15 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
             </button>
           </>
         )}
-        {restoreError && (
-          <div style={{ fontSize:13, color:'#e67b7b', textAlign:'center', maxWidth:300 }}>
-            {restoreError}
-          </div>
-        )}
+        {restoreError && createPortal(
+          <SeederModal {...restoreError} onClose={() => setRestoreError(null)} closeLabel="OK" />, document.body)}
         <button onClick={() => {
             // Release the bare-side swarm topic immediately instead of waiting
             // for the 15-min link expiry. Without this, backing out and then
             // consuming a different link errors with "another pair session in
             // progress" until the timer fires.
             db.cancelPairing?.().catch(() => {})
-            setRestoreMode('choose'); setRestoreError(''); setPairInput('')
+            setRestoreMode('choose'); setRestoreError(null); setPairInput('')
           }}
           disabled={restoreMode === 'pair-waiting'}
           style={{ background:'none', border:'none', color:colors.text.muted, fontFamily:FONT,
@@ -4777,7 +4774,7 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
 //   { url, expiresAt }              - active, waiting for secondary
 //   { url, expiresAt, expired: true } - 15-min timer fired, needs regenerate
 //   { status: 'completed' }          - success flash before auto-dismiss
-function PairingHostModal ({ data, error, onRegenerate, onCancel }) {
+function PairingHostModal ({ data, onRegenerate, onCancel }) {
   const canvasRef = useRef(null)
   const [qrError, setQrError] = useState(null)
   const link = data?.url
@@ -4843,11 +4840,6 @@ function PairingHostModal ({ data, error, onRegenerate, onCancel }) {
               Copy link
             </button>
           </>
-        )}
-        {error && !isCompleted && (
-          <div style={{ fontSize:12, color:'#e67b7b', textAlign:'center', maxWidth:260 }}>
-            {error}
-          </div>
         )}
         {!isCompleted && (
           <button onClick={onCancel}
@@ -8787,6 +8779,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       setPairHost(h => h && !h.status ? { ...h, expired: true } : h)
     }
     function onPairingFailed (data) {
+      setPairHost(null)   // its link is spent
       setPairHostError(pairErrorText(data))
     }
     emitter.on('pairingCompleted', onPairingCompleted)
@@ -9185,11 +9178,6 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
               </div>
             </div>
           </button>
-          {pairHostError && !pairHost && (
-            <div style={{ fontSize:12, color:'#e67b7b', marginTop:8, textAlign:'center' }}>
-              {pairHostError}
-            </div>
-          )}
           {linkedDevices.length > 0 && (
             <div style={{ marginTop:12, display:'flex', flexDirection:'column', gap:8 }}>
               {linkedDevices.map(d => {
@@ -10326,10 +10314,12 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       )}
 
       {pairHost && (
-        <PairingHostModal data={pairHost} error={pairHostError}
+        <PairingHostModal data={pairHost}
           onRegenerate={async () => { await cancelDevicePairing(); startDevicePairing() }}
           onCancel={cancelDevicePairing} />
       )}
+      {pairHostError && createPortal(
+        <SeederModal {...pairHostError} onClose={() => setPairHostError(null)} closeLabel="OK" />, document.body)}
       {plModal && createPortal(<SeederModal {...plModal} />, document.body)}
     </div>
   )

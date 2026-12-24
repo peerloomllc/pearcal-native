@@ -15,6 +15,7 @@
 
 import { useEffect, useState } from 'react'
 import { emitter } from '../../ui-shared/index.js'
+import { PairErrorModal } from './PairErrorModal.jsx'
 import { pairErrorText } from '../../ui-shared/lib/pairError.js'
 import { QRCodeCanvas } from './QRCode.jsx'
 
@@ -50,7 +51,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
   const [pairExpiry, setPairExpiry] = useState(0)
   const [pairCopied, setPairCopied] = useState(false)
   const [pairBusy,   setPairBusy]   = useState(false)
-  const [pairErr,    setPairErr]    = useState('')
+  const [pairErr,    setPairErr]    = useState(null)   // { title, text }
   const [pairSuccess, setPairSuccess] = useState('')
   const [pasteUrl,   setPasteUrl]   = useState('')
   const [now,        setNow]        = useState(Date.now())
@@ -133,7 +134,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
     }
     function onExpired () {
       setPairBusy(false); setPairUrl(''); setPairExpiry(0); setPairMode(null)
-      setPairErr('Pair link expired before the other device used it.')
+      setPairErr({ title: 'This pairing link has expired', text: 'No device used it. Make a new one and try again.' })
     }
     function onLinkedDevicesChanged () { refresh() }
     emitter.on('pairingCompleted', onCompleted)
@@ -180,7 +181,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
   }
 
   async function startHostPairing () {
-    setPairMode('host'); setPairBusy(true); setPairErr(''); setPairSuccess('')
+    setPairMode('host'); setPairBusy(true); setPairErr(null); setPairSuccess('')
     try {
       await ensurePersonal()
       const session = await db.startPairing()
@@ -196,7 +197,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
   async function cancelPairing () {
     try { await db.cancelPairing() } catch {}
     setPairMode(null); setPairUrl(''); setPairExpiry(0)
-    setPairBusy(false); setPairErr(''); setPasteUrl('')
+    setPairBusy(false); setPairErr(null); setPasteUrl('')
   }
 
   async function copyPairUrl () {
@@ -207,8 +208,8 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
 
   async function startGuestPairing () {
     const url = pasteUrl.trim()
-    if (!url) { setPairErr('Paste a pairing link first.'); return }
-    setPairMode('guest'); setPairBusy(true); setPairErr(''); setPairSuccess('')
+    if (!url) return
+    setPairMode('guest'); setPairBusy(true); setPairErr(null); setPairSuccess('')
     try {
       // DO NOT enablePersonalSync first as a secondary. The pair flow's
       // _handlePairGranted overwrites personalMeta:bootstrap with the
@@ -356,7 +357,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
               <button onClick={startHostPairing} style={{ ...btnBase, flex: 1 }}>
                 Pair another device
               </button>
-              <button onClick={() => { setPairMode('guest'); setPairErr('') }} style={{ ...btnBase, flex: 1 }}>
+              <button onClick={() => { setPairMode('guest'); setPairErr(null) }} style={{ ...btnBase, flex: 1 }}>
                 Pair this device
               </button>
             </div>
@@ -412,7 +413,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
                   </div>
                   <textarea
                     value={pasteUrl}
-                    onChange={e => { setPasteUrl(e.target.value); setPairErr('') }}
+                    onChange={e => { setPasteUrl(e.target.value); setPairErr(null) }}
                     placeholder="pearcal://pair?topic=…"
                     rows={3}
                     style={{
@@ -420,7 +421,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
                       fontSize: 11, resize: 'none', marginBottom: 8,
                     }} />
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <button onClick={() => { setPairMode(null); setPasteUrl(''); setPairErr('') }}
+                    <button onClick={() => { setPairMode(null); setPasteUrl(''); setPairErr(null) }}
                             style={{ ...btnBase, flex: 1 }}>
                       Cancel
                     </button>
@@ -457,9 +458,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
             </div>
           )}
 
-          {pairErr && (
-            <div style={{ fontSize: 12, color: '#C0504A', marginTop: 8 }}>{pairErr}</div>
-          )}
+          {pairErr && <PairErrorModal tokens={tokens} error={pairErr} onClose={() => setPairErr(null)} />}
           {pairSuccess && (
             <div style={{ fontSize: 12, color: '#5DBF8A', marginTop: 8 }}>{pairSuccess}</div>
           )}

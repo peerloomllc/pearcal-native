@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import BIP39_WORDS from 'bip39-mnemonic/wordlist/english.json'
 import { phraseWordsFrom, pickWord, unknownWords } from '../../ui-shared/lib/phraseWords.js'
 import { emitter } from '../../ui-shared/index.js'
+import { PairErrorModal } from './PairErrorModal.jsx'
 import { pairErrorText } from '../../ui-shared/lib/pairError.js'
 
 const AVATAR_SUGGESTIONS = ['🍐', '🐝', '🌿', '🦊', '🌊', '🔥', '⭐', '🎯', '🍋', '🌸', '🐢', '🦋']
@@ -26,6 +27,7 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
   const [avatar,  setAvatar]  = useState(profile?.avatar ?? '')
   const [busy,    setBusy]    = useState(false)
   const [err,     setErr]     = useState('')
+  const [pairErr, setPairErr] = useState(null)   // { title, text }
   const [pasteUrl, setPasteUrl] = useState('')
   const [pairWaiting, setPairWaiting] = useState(false)
   const nameRef = useRef(null)
@@ -46,11 +48,11 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
     }
     function onFailed (data) {
       setPairWaiting(false); setBusy(false)
-      setErr(pairErrorText(data))
+      setPairErr(pairErrorText(data))
     }
     function onExpired () {
       setPairWaiting(false); setBusy(false)
-      setErr('Pair link expired before the other device used it.')
+      setPairErr({ title: 'This pairing link has expired', text: 'No device used it. Make a new one and try again.' })
     }
     emitter.on('pairingCompleted', onCompleted)
     emitter.on('pairingFailed',    onFailed)
@@ -79,8 +81,8 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
 
   async function handlePairConsume () {
     const url = pasteUrl.trim()
-    if (!url) { setErr('Paste a pairing link first.'); return }
-    setBusy(true); setErr('')
+    if (!url) return
+    setBusy(true); setPairErr(null)
     try {
       // DO NOT enablePersonalSync first as a secondary. consumePairLink's
       // _handlePairGranted overwrites personalMeta:bootstrap with the
@@ -97,7 +99,7 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
       await db.consumePairLink(url)
     } catch (e) {
       setBusy(false); setPairWaiting(false)
-      setErr(pairErrorText(e))
+      setPairErr(pairErrorText(e))
     }
   }
 
@@ -327,12 +329,12 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
                   <div style={label}>Pair link</div>
                   <textarea
                     value={pasteUrl}
-                    onChange={e => { setPasteUrl(e.target.value); setErr('') }}
+                    onChange={e => setPasteUrl(e.target.value)}
                     placeholder="pearcal://pair?topic=…"
                     rows={3}
                     style={{ ...inputBase, fontFamily: 'ui-monospace, monospace', fontSize: 11, resize: 'none' }} />
                 </div>
-                {err && <div style={{ fontSize: 12, color: '#C0504A', marginBottom: 10 }}>{err}</div>}
+                {pairErr && <PairErrorModal tokens={tokens} error={pairErr} onClose={() => setPairErr(null)} />}
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 18 }}>
                   <button onClick={() => { setMode(null); setPasteUrl(''); setErr('') }} disabled={busy}
                           style={{ ...btnBase, minWidth: 140, opacity: busy ? 0.5 : 1 }}>

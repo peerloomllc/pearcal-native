@@ -18,5 +18,9 @@ test('each pairing error gets its own plain text', async () => {
     [{ reason: 'primary_grant_error', message: 'no mnemonic on primary' }, /did not work/],
     [undefined, /did not work/],
   ]
-  for (const [e, want] of cases) assert.match(pairErrorText(e), want)
+  for (const [e, want] of cases) {
+    const { title, text } = pairErrorText(e)
+    assert.match(title, want)
+    assert.ok(text)
+  }
 })
