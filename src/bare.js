@@ -767,6 +767,7 @@ async function writeSubscription (input) {
     await db.put('cons:sub:' + rec.id, { updatedAt: rec.updatedAt }).catch(() => {})
   }
   pokePersonal()
+  scheduleWidgetCacheRefresh()
   return rec
 }
 
@@ -810,7 +811,28 @@ async function putSubscriptionFeed (id, feed) {
     value.error = String(feed?.error ?? 'Download failed')
   }
   await db.put(webCalLib.feedKey(id), value)
+  scheduleWidgetCacheRefresh()
   return { ...value, text: undefined }
+}
+
+// The web calendars' events for the widget, read from the downloaded feeds. A
+// feed is only read again when it, its color or the day changed.
+const _feedEventsCache = new Map() // subscription id -> { key, events }
+async function listWebEvents () {
+  const subs = await listSubscriptions()
+  if (!subs.length) return []
+  const { feedEvents } = await import('./ui-shared/lib/feedEvents.js')
+  const feeds = await getSubscriptionFeeds()
+  const today = new Date()
+  const out = []
+  for (const sub of subs) {
+    const feed = feeds[sub.id]
+    if (!feed?.text) continue
+    const key = [feed.fetchedAt, sub.color, today.toDateString()].join('|')
+    if (_feedEventsCache.get(sub.id)?.key !== key) _feedEventsCache.set(sub.id, { key, events: feedEvents(sub, feed.text, today) })
+    out.push(..._feedEventsCache.get(sub.id).events)
+  }
+  return out
 }
 
 async function personalBaseAppendSubscription (rec) {
@@ -2773,6 +2795,7 @@ async function refreshWidgetCache () {
     use24h: profile?.use24h,
     widgetShowUpcoming: profile?.widgetShowUpcoming,
     visibility: await getCalendarVisibility().catch(() => null),
+    webEvents: await listWebEvents().catch(e => { console.warn('widget web calendars:', e.message); return [] }),
   })
   send({ type: 'event', event: 'widgetCache', data: payload })
   scheduleMorningDigest().catch(e => console.warn('morning digest refresh:', e.message))
@@ -4643,6 +4666,7 @@ function makePersonalApply () {
         await db.put(val.key, val.value).catch(() => {})
         if (val.value.deleted) await db.del(webCalLib.feedKey(val.value.id)).catch(() => {})
         send({ type: 'event', event: 'subscriptionsChanged', data: {} })
+        scheduleWidgetCacheRefresh()
         continue
       }
       if (val.op === 'del' && val.type === 'note' && val.key) {

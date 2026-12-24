@@ -333,3 +333,20 @@ test('#198: a timed span is carried on its last day until it ends, listed once',
   assert.deepEqual(await idsAt(3, 0, ev), ['shift'])
   assert.deepEqual(await idsAt(8, 0, ev), [])
 })
+
+// Web calendar events are built from the downloaded feed, not stored (TODO #237).
+test('web calendar events are listed with the stored ones', async () => {
+  const web = (id, date, start, end) => ({ id, date, start, end, title: id, allDay: false, groups: [], invitees: [], color: '#4BBDCC', subscriptionId: 's1' })
+  const webEvents = [web('late', TODAY, '20:00', '21:00'), web('gone', TODAY, '08:00', '09:00'), web('soon', '2026-07-16', '10:00', '11:00'), web('night', YESTERDAY, '22:00', '13:00')]
+  const own = [{ id: 'mine', start: '15:00', end: '16:00' }, ...Array.from({ length: 60 }, (_, i) => ({ id: 'f' + i, date: '2026-08-' + String(i % 28 + 1).padStart(2, '0'), start: '09:00', end: '10:00' }))]
+  freezeAt(12, 0)
+  try {
+    const c = await computeTodayCache(dbWith(own), { webEvents, widgetShowUpcoming: true })
+    assert.deepEqual(c.events.map(e => e.id), ['night', 'mine', 'late'])
+    assert.equal(c.events[2].color, '#4BBDCC')
+    assert.equal(c.upcoming[0].id, 'soon')
+    assert.deepEqual(c.days[2].events.map(e => e.id), ['soon'])
+    const hidden = await computeTodayCache(dbWith(own), { webEvents, visibility: { hidden: ['sub:s1'], hiddenEventIds: [] } })
+    assert.deepEqual(hidden.events.map(e => e.id), ['mine'])
+  } finally { mock.timers.reset() }
+})
