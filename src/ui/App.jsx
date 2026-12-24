@@ -414,6 +414,9 @@ const MOBILE_TOUR_STEPS = [
     body: 'Edit your name and photo, change theme, notifications, and time format. Linked devices and recovery phrase live here too — pair another phone or computer under the same identity. About & help, at the bottom, explains how P2P works and can replay this tour.' },
 ]
 
+// A phone keyboard can start a typed link with a capital: Pearcal://
+const lowerScheme = url => url.replace(/^[a-z]+:/i, m => m.toLowerCase())
+
 // Shared style recipes. Components read the design tokens straight from
 // ./theme.js rather than receiving a `th` object as a prop: every token is a
 // var() string, so the palette is a constant and threading it through the tree
@@ -4477,7 +4480,7 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
   }
 
   async function submitPairPaste () {
-    const url = pairInput.trim()
+    const url = lowerScheme(pairInput.trim())
     if (!url) { setRestoreError('Paste a pearcal://pair link'); return }
     setRestoreError('')
     try {
@@ -4566,6 +4569,7 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
             )}
             <div style={{ fontSize:12, color:colors.text.muted, marginTop:4 }}>{IS_DESKTOP ? 'Paste the pairing link' : 'or paste the link'}</div>
             <textarea value={pairInput} onChange={e => { setPairInput(e.target.value); setRestoreError('') }}
+              autoCapitalize="none" autoCorrect="off" spellCheck={false}
               placeholder="pearcal://pair?topic=…"
               rows={2}
               style={{ background:colors.surface.input, border:`1px solid ${colors.border}`, borderRadius:10,
@@ -6228,7 +6232,7 @@ function JoinGroupModal ({ onClose, closeRef, db, sync, onJoined, onPendingJoin 
   }, [])
 
   function handlePasteJoin () {
-    const url = pasteUrl.trim()
+    const url = lowerScheme(pasteUrl.trim())
     if (!url.startsWith('https://peerloomllc.com/join') && !url.startsWith('pear://pearcal/join') && !url.startsWith('pearcal://join')) { setPasteErr('Not a valid PearCal invite link.'); return }
     const groupName = (() => { try { return new URL(url).searchParams.get('name') || 'a group' } catch { return 'a group' } })()
     bsCloseRef.current?.()
@@ -6260,6 +6264,7 @@ function JoinGroupModal ({ onClose, closeRef, db, sync, onJoined, onPendingJoin 
         ) : (
           <>
             <textarea value={pasteUrl} onChange={e => { setPasteUrl(e.target.value); setPasteErr('') }}
+              autoCapitalize="none" autoCorrect="off" spellCheck={false}
               placeholder='Paste invite link here…'
               style={{ width:'100%', minHeight:80, borderRadius:10, padding:'10px 12px',
                 fontSize:13, fontFamily:'inherit', resize:'none', boxSizing:'border-box',
