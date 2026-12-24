@@ -28,6 +28,7 @@ import { eventAddedByName } from '../ui-shared/lib/addedBy.js'
 import { defaultGroupsFor } from '../ui-shared/lib/defaultGroup.js'
 import { timedEndDate, isTimedMultiDay, timedSliceOn, endsBeforeStart, moveStartKeepLength } from '../ui-shared/lib/timedSpan.js'
 import { defaultStartupView, STARTUP_VIEWS } from '../ui-shared/lib/defaultView.js'
+import { useNow } from '../ui-shared/hooks/useNow.js'
 import { canDragEvent, dragModeAt, snapMinutes, dragResult } from '../ui-shared/lib/eventDrag.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
 import { FONT, colors, injectGlobalStyles, setTheme as applyTheme } from './theme.js'
@@ -2767,6 +2768,7 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
   }, [selectedDate, weekStart, dateStr])
 
   const weekScrollRef = useRef(null)
+  const now = useNow()
 
   useEffect(() => {
     if (!weekScrollRef.current) return
@@ -2863,7 +2865,6 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
             return { e, c0, c1, lane, cutL: e.date < weekDays[0], cutR: end > weekDays[6] }
           })
         const colW = `(100% - ${GUTTER}px) / 7`
-        const now = new Date()
         const nowMin = now.getHours() * 60 + now.getMinutes()
         const dragEv = dnd.drag ? weekDays.flatMap(filtered).find(e => e.id === dnd.drag.id) : null
         const ghost = dragEv ? dnd.preview(dragEv) : null
@@ -2950,7 +2951,7 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
                         </div>
                       )
                     })()}
-                    {ds === todayStr && (
+                    {ds === dateStr(now.getFullYear(), now.getMonth(), now.getDate()) && (
                       <div style={{ position:'absolute', left:0, right:0, top: nowMin / 60 * HOUR_H, height:2,
                         background:colors.error, pointerEvents:'none' }} />
                     )}
@@ -2972,6 +2973,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
   onTouchStart, onTouchEnd, slideDir, isSliding, myRsvps = {}, myProfileId, onMoveEvent }) {
 
   const HOUR_H = 60
+  const now = useNow()
   const hourGridRef = useRef(null)
   const dnd = useTouchEventDrag({ hourH: HOUR_H, myProfileId, onMoveEvent, allowDayShift: false })
 
@@ -3217,8 +3219,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
           })()}
 
           {/* Current time indicator */}
-          {selectedDate === todayStr && (() => {
-            const now = new Date()
+          {selectedDate === dateStr(now.getFullYear(), now.getMonth(), now.getDate()) && (() => {
             const y = (now.getHours() + now.getMinutes() / 60) * HOUR_H
             return (
               <div style={{ position:'absolute', top:y, left:48, right:0, height:2,

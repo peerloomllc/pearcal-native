@@ -9,6 +9,7 @@ import { sideBySide } from '../lib/sideBySide.js'
 import { useDragCreate, fromMinHHMM } from '../hooks/useDragCreate.js'
 import { useDragEvent } from '../hooks/useDragEvent.js'
 import { DragPreview } from './DragPreview.jsx'
+import { NowLine } from './NowLine.jsx'
 
 const HOUR_HEIGHT = 56
 const HOUR_PAD_LEFT = 56
@@ -202,6 +203,7 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
               {!drag.dragRange && pendingCreateRange && pendingCreateRange.date === d && (
                 <DragPreview tokens={tokens} fromMin={pendingCreateRange.from} toMin={pendingCreateRange.to} hourHeight={HOUR_HEIGHT} />
               )}
+              <NowLine day={d} hourHeight={HOUR_HEIGHT} />
             </div>
           ))}
         </div>
