@@ -9,6 +9,7 @@
 import { useMemo, useRef } from 'react'
 import { derivedEventColors, leftStripeStyle, formatTime, expandRecurring } from '../../ui-shared/index.js'
 import { isTimedMultiDay, timedSliceOn, timedEndDate } from '../../ui-shared/lib/timedSpan.js'
+import { sideBySide } from '../lib/sideBySide.js'
 import { useDragCreate, fromMinHHMM } from '../hooks/useDragCreate.js'
 import { useDragEvent } from '../hooks/useDragEvent.js'
 import { DragPreview } from './DragPreview.jsx'
@@ -65,7 +66,7 @@ function eventGroups (ev, groupsById) {
 export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, use24h, pendingCreateRange = null, interactions = {} }) {
   const dayEvents    = useMemo(() => eventsForDate(events, selectedDate), [events, selectedDate])
   const allDayEvents = dayEvents.filter(e => e.allDay)
-  const timedEvents  = dayEvents.filter(e => !e.allDay && e.start && (!isTimedMultiDay(e) || timedSliceOn(e, selectedDate)))
+  const timedEvents  = dayEvents.filter(e => !e.allDay && e.start && timedSliceOn(e, selectedDate))
   const timelineRef  = useRef(null)
 
   // Drag-to-create. Click (no movement) → top-of-hour, no end (modal
@@ -153,8 +154,8 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
               actual event cards still work. DragPreview is already
               pointer-events: none. */}
           <div style={{ position: 'absolute', top: 0, left: HOUR_PAD_LEFT, right: 24, bottom: 0, pointerEvents: 'none' }}>
-            {timedEvents.map(ev => (
-              <PositionedEvent key={ev.id} ev={ev} day={selectedDate} tokens={tokens} groupsById={groupsById} myRsvps={myRsvps}
+            {sideBySide(timedEvents, selectedDate).map(({ ev, col, cols }) => (
+              <PositionedEvent key={ev.id} ev={ev} col={col} cols={cols} day={selectedDate} tokens={tokens} groupsById={groupsById} myRsvps={myRsvps}
                                use24h={use24h} interactions={interactions}
                                dragState={dragEv.dragState} onDragStart={dragEv.start} />
             ))}
@@ -173,7 +174,7 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
   )
 }
 
-function PositionedEvent ({ ev, day, tokens, groupsById, myRsvps, use24h, interactions, dragState, onDragStart }) {
+function PositionedEvent ({ ev, col, cols, day, tokens, groupsById, myRsvps, use24h, interactions, dragState, onDragStart }) {
   // A timed event that ends on a later day (TODO #198) is drawn as the piece
   // that falls on `day`. It opens on click but does not drag: moving or
   // resizing works within one day only.
@@ -219,7 +220,8 @@ function PositionedEvent ({ ev, day, tokens, groupsById, myRsvps, use24h, intera
   return (
     <div data-event-id={ev.id} onMouseDown={onMouseDown} onClick={onClick} onContextMenu={onContextMenu}
       style={{
-        position: 'absolute', top, left: 8, right: 8, height,
+        position: 'absolute', top, height,
+        left: `calc(8px + ${col} * (100% - 12px) / ${cols})`, width: `calc((100% - 12px) / ${cols} - 4px)`,
         background: tokens.surface,
         border: `1px solid ${tokens.border}`,
         borderRadius: 6,
