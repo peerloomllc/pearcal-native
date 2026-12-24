@@ -18,7 +18,7 @@ function fmt (y, m, d) {
   return y + '-' + String(m + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0')
 }
 
-export function MiniMonth ({ tokens, selectedDate, setSelectedDate, cursor, setCursor }) {
+export function MiniMonth ({ tokens, selectedDate, setSelectedDate, cursor, setCursor, weekStart = 0 }) {
   const today = todayLocal()
   const todayStr = fmt(today.y, today.m, today.d)
 
@@ -39,7 +39,7 @@ export function MiniMonth ({ tokens, selectedDate, setSelectedDate, cursor, setC
 
   const cells = useMemo(() => {
     const first = new Date(cursor.y, cursor.m, 1)
-    const startWeekday = first.getDay()  // 0 = Sun
+    const startWeekday = (first.getDay() - weekStart + 7) % 7
     const daysInMonth = new Date(cursor.y, cursor.m + 1, 0).getDate()
     const out = []
     // Lead with empty slots for prev-month days
@@ -51,7 +51,7 @@ export function MiniMonth ({ tokens, selectedDate, setSelectedDate, cursor, setC
     // empty row keeps a consistent buffer.
     while (out.length < 49) out.push(null)
     return out
-  }, [cursor])
+  }, [cursor, weekStart])
 
   const monthLabel = MONTHS[cursor.m] + ' ' + cursor.y
 
@@ -81,8 +81,8 @@ export function MiniMonth ({ tokens, selectedDate, setSelectedDate, cursor, setC
         display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2,
         fontSize: 11, color: tokens.muted, marginBottom: 4,
       }}>
-        {DOW.map((d, i) => (
-          <div key={i} style={{ textAlign: 'center', fontWeight: 500, padding: '2px 0' }}>{d}</div>
+        {DOW.map((_, i) => (
+          <div key={i} style={{ textAlign: 'center', fontWeight: 500, padding: '2px 0' }}>{DOW[(weekStart + i) % 7]}</div>
         ))}
       </div>
 
