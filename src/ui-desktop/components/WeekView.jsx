@@ -5,6 +5,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { derivedEventColors, leftStripeStyle, formatTime, expandRecurring } from '../../ui-shared/index.js'
 import { buildRowItems, packLanes } from '../lib/multiDayLanes.js'
 import { isTimedMultiDay, timedSliceOn } from '../../ui-shared/lib/timedSpan.js'
+import { useHourHeight } from '../../ui-shared/hooks/useHourHeight.js'
 import { sideBySide } from '../lib/sideBySide.js'
 import { useDragCreate, fromMinHHMM } from '../hooks/useDragCreate.js'
 import { useDragEvent } from '../hooks/useDragEvent.js'
@@ -58,8 +59,8 @@ function parseTimeToMinutes (t) {
 
 // Click anywhere within an hour band → top of that hour. See DayView
 // for rationale; D4b drag-to-create will use a finer snap.
-function topOfHourAtY (y) {
-  const h = Math.max(0, Math.min(23, Math.floor(y / HOUR_HEIGHT)))
+function topOfHourAtY (y, hourH) {
+  const h = Math.max(0, Math.min(23, Math.floor(y / hourH)))
   return String(h).padStart(2, '0') + ':00'
 }
 
@@ -80,8 +81,9 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
   const today = todayLocal()
   const colRefs = useRef({})
   const scrollRef = useRef(null)
+  const hourH = useHourHeight(HOUR_HEIGHT, scrollRef)
   useLayoutEffect(() => {
-    scrollRef.current.scrollTop = openingScrollTop(days.includes(today), HOUR_HEIGHT)
+    scrollRef.current.scrollTop = openingScrollTop(days.includes(today), hourH)
   }, [startDate])
 
   // Drag-to-create. dragRange.date scopes the preview to the active
@@ -107,14 +109,14 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
 
   function handleColMouseDown (date, e) {
     const rect = colRefs.current[date]?.getBoundingClientRect()
-    drag.start(e, { rect, date, hourHeight: HOUR_HEIGHT })
+    drag.start(e, { rect, date, hourHeight: hourH })
   }
   function handleColContextMenu (date, e) {
     if (e.target.closest('[data-event-id]')) return
     e.preventDefault()
     const rect = colRefs.current[date]?.getBoundingClientRect()
     if (!rect) return
-    interactions.onSlotContextMenu?.(date, topOfHourAtY(e.clientY - rect.top), e.clientX, e.clientY)
+    interactions.onSlotContextMenu?.(date, topOfHourAtY(e.clientY - rect.top, hourH), e.clientX, e.clientY)
   }
 
   // Keyed wrapper so the toolbar arrows / keyboard arrows trigger a
@@ -164,12 +166,12 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
       <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', scrollbarGutter: 'stable' }}>
         <div style={{
           display: 'grid', gridTemplateColumns: HOUR_PAD_LEFT + 'px repeat(7, 1fr)',
-          height: HOUR_HEIGHT * 24, position: 'relative',
+          height: hourH * 24, position: 'relative',
         }}>
           <div style={{ position: 'relative' }}>
             {Array.from({ length: 24 }, (_, h) => (
               <div key={h} style={{
-                position: 'absolute', top: h * HOUR_HEIGHT, right: 8, fontSize: 11, color: tokens.muted,
+                position: 'absolute', top: h * hourH, right: 8, fontSize: 11, color: tokens.muted,
                 fontVariantNumeric: 'tabular-nums', paddingTop: 2,
               }}>
                 {formatHour(h, use24h)}
@@ -183,7 +185,7 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
               onMouseDown={(e) => handleColMouseDown(d, e)}
               onContextMenu={(e) => handleColContextMenu(d, e)}
               style={{
-                position: 'relative', borderLeft: `1px solid ${tokens.border}`, height: HOUR_HEIGHT * 24,
+                position: 'relative', borderLeft: `1px solid ${tokens.border}`, height: hourH * 24,
                 background: d === today ? tokens.surface : 'transparent',
                 cursor: 'crosshair', userSelect: 'none',
               }}>
@@ -191,23 +193,23 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
                 // Per-cell hover wash — matches Month view's clickable
                 // cells. mousedown bubbles to the column for drag-create.
                 <div key={h} data-clickable style={{
-                  position: 'absolute', top: h * HOUR_HEIGHT, left: 0, right: 0, height: HOUR_HEIGHT,
+                  position: 'absolute', top: h * hourH, left: 0, right: 0, height: hourH,
                   borderTop: `1px solid ${tokens.border}`,
                 }} />
               ))}
-              {sideBySide(eventsForDate(events, d).filter(e => !e.allDay && e.start && timedSliceOn(e, d)), d).map(({ ev, col, cols }) => (
-                <PositionedEvent key={ev.id} ev={ev} col={col} cols={cols} day={d} tokens={tokens} groupsById={groupsById} myRsvps={myRsvps}
+              {sideBySide(eventsForDate(events, d).filter(e => !e.allDay && e.start && timedSliceOn(e, d)), d, hourH).map(({ ev, col, cols }) => (
+                <PositionedEvent key={ev.id} ev={ev} col={col} cols={cols} day={d} hourH={hourH} tokens={tokens} groupsById={groupsById} myRsvps={myRsvps}
                                  use24h={use24h} interactions={interactions}
                                  dragState={dragEv.dragState} onDragStart={dragEv.start} />
               ))}
               {drag.dragRange && drag.dragRange.date === d && (
-                <DragPreview tokens={tokens} fromMin={drag.dragRange.from} toMin={drag.dragRange.to} hourHeight={HOUR_HEIGHT} />
+                <DragPreview tokens={tokens} fromMin={drag.dragRange.from} toMin={drag.dragRange.to} hourHeight={hourH} />
               )}
               {/* Ghost while a create-mode modal is open over this column. */}
               {!drag.dragRange && pendingCreateRange && pendingCreateRange.date === d && (
-                <DragPreview tokens={tokens} fromMin={pendingCreateRange.from} toMin={pendingCreateRange.to} hourHeight={HOUR_HEIGHT} />
+                <DragPreview tokens={tokens} fromMin={pendingCreateRange.from} toMin={pendingCreateRange.to} hourHeight={hourH} />
               )}
-              <NowLine day={d} hourHeight={HOUR_HEIGHT} />
+              <NowLine day={d} hourHeight={hourH} />
             </div>
           ))}
         </div>
@@ -285,7 +287,7 @@ function AllDayRow ({ tokens, days, today, events, groupsById, myRsvps, interact
   )
 }
 
-function PositionedEvent ({ ev, col, cols, day, tokens, groupsById, myRsvps, use24h, interactions, dragState, onDragStart }) {
+function PositionedEvent ({ ev, col, cols, day, hourH, tokens, groupsById, myRsvps, use24h, interactions, dragState, onDragStart }) {
   // A timed event that ends on a later day (TODO #198) is drawn as the piece
   // that falls on `day`. It opens on click but does not drag: moving or
   // resizing works within one day only.
@@ -305,13 +307,13 @@ function PositionedEvent ({ ev, col, cols, day, tokens, groupsById, myRsvps, use
       vEnd   = Math.max(startMin + 30, endMin + dragState.deltaMin)
     }
   }
-  const top    = (vStart / 60) * HOUR_HEIGHT
-  const height = Math.max(20, ((vEnd - vStart) / 60) * HOUR_HEIGHT)
+  const top    = (vStart / 60) * hourH
+  const height = Math.max(20, ((vEnd - vStart) / 60) * hourH)
   const colors = derivedEventColors(ev, eventGroups(ev, groupsById))
   const declined = myRsvps[ev.id] === 'declined'
   function onMouseDown (e) {
     if (spans) { e.stopPropagation(); return }
-    onDragStart?.(e, ev, HOUR_HEIGHT)
+    onDragStart?.(e, ev, hourH)
   }
   function onClick (e) {
     if (!spans) return

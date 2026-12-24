@@ -974,7 +974,7 @@ const DESKTOP_TOUR_STEPS = [
     body: 'Use + to start a new group, or ↘ to join one with an invite link or QR. Group settings show a QR + paste link to share.' },
   { anchor: 'toolbar-views', placement: 'bottom',
     title: 'Switch the view',
-    body: 'Day, Week, Month or Agenda - pick whichever fits what you\'re planning. Keyboard shortcuts: 1, 2, 3, 4.' },
+    body: 'Day, Week, Month or Agenda - pick whichever fits what you\'re planning. Keyboard shortcuts: 1, 2, 3, 4. In Day and Week, Ctrl + scroll or pinch the trackpad to make the hours taller or shorter.' },
   { anchor: 'toolbar-create', placement: 'bottom',
     title: 'Create an event',
     body: 'Click + to add an event, or drag across empty time in Day/Week to create one in place.' },
