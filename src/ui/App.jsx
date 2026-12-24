@@ -5359,20 +5359,23 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
     return (
       <BottomSheet onClose={() => setModal(null)} zIndex={100} closeRef={bsCloseRef}>
         <div style={{ position:'sticky', top:0, zIndex:10, background:'var(--color-bg)',
-          padding:'12px 20px', display:'flex', justifyContent:'flex-end', alignItems:'center', gap:10 }}>
-          {!isHolidayEv && (
-            <button onClick={() => setModal({ mode:'create', event: duplicateEvent(ev, 'e' + Date.now(), profile?.id) })}
-              style={{ ...pillBtn, padding:'7px 16px', fontSize:13, display:'flex', alignItems:'center', gap:6 }}>
-              <Copy size={14} weight="regular" /> Duplicate
-            </button>
-          )}
-          {!isHolidayEv && (
-            <button onClick={() => setViewing(false)}
-              style={{ ...pillBtn, padding:'7px 16px', fontSize:13, display:'flex', alignItems:'center', gap:6 }}>
-              <PencilSimple size={14} weight="regular" /> {formLocked ? 'More' : 'Edit'}
-            </button>
-          )}
-          <button onClick={() => bsCloseRef.current?.()} style={{ ...iconBtn, fontSize:20 }}>✕</button>
+          padding:'12px 20px', display:'grid', gridTemplateColumns:'1fr auto 1fr', alignItems:'center' }}>
+          <div />
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
+            {!isHolidayEv && (
+              <button onClick={() => setModal({ mode:'create', event: duplicateEvent(ev, 'e' + Date.now(), profile?.id) })}
+                style={{ ...pillBtn, padding:'7px 16px', fontSize:13, display:'flex', alignItems:'center', justifyContent:'center', gap:6 }}>
+                <Copy size={14} weight="regular" /> Duplicate
+              </button>
+            )}
+            {!isHolidayEv && (
+              <button onClick={() => setViewing(false)}
+                style={{ ...pillBtn, padding:'7px 16px', fontSize:13, display:'flex', alignItems:'center', justifyContent:'center', gap:6 }}>
+                <PencilSimple size={14} weight="regular" /> {formLocked ? 'More' : 'Edit'}
+              </button>
+            )}
+          </div>
+          <button onClick={() => bsCloseRef.current?.()} style={{ ...iconBtn, fontSize:20, justifySelf:'end' }}>✕</button>
         </div>
         <div style={{ padding:'0 20px 24px', display:'flex', flexDirection:'column', gap:14,
           animation: 'pearFadeUp 150ms var(--easing) both' }}>
