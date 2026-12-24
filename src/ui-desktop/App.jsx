@@ -17,6 +17,7 @@ import { Toolbar } from './components/Toolbar.jsx'
 import { DayView } from './components/DayView.jsx'
 import { WeekView } from './components/WeekView.jsx'
 import { MonthView } from './components/MonthView.jsx'
+import { AgendaView } from './components/AgendaView.jsx'
 import { EventModal } from './components/EventModal.jsx'
 import { EventInspector } from './components/EventInspector.jsx'
 import { ContextMenu } from './components/ContextMenu.jsx'
@@ -559,6 +560,7 @@ export default function App ({ db, notifs, sync }) {
       { id: 'view:day',   icon: '☷', label: 'View: Day',   hint: 'Switch to day view',   shortcut: '1',     action: () => view.setMode('day') },
       { id: 'view:week',  icon: '▥', label: 'View: Week',  hint: 'Switch to week view',  shortcut: '2',     action: () => view.setMode('week') },
       { id: 'view:month', icon: '▦', label: 'View: Month', hint: 'Switch to month view', shortcut: '3',     action: () => view.setMode('month') },
+      { id: 'view:agenda', icon: '☰', label: 'View: Agenda', hint: 'Switch to agenda view', shortcut: '4',   action: () => view.setMode('agenda') },
       { id: 'goto:today', icon: '◉', label: 'Today',       hint: 'Jump to today',        shortcut: 'T',     action: () => view.goToToday() },
       { id: 'create:new', icon: '+', label: 'New Event',   hint: 'Create an event on the selected date', shortcut: 'N', action: () => openCreateAt(view.selectedDate, '', '') },
       { id: 'open:profile',   icon: '◐', label: 'Profile…',   hint: 'Edit your name + avatar', action: openProfile  },
@@ -713,6 +715,7 @@ export default function App ({ db, notifs, sync }) {
         {view.mode === 'day'   && <DayView   {...viewProps} />}
         {view.mode === 'week'  && <WeekView  {...viewProps} navDir={view.navDir} />}
         {view.mode === 'month' && <MonthView {...viewProps} navDir={view.navDir} setMode={view.setMode} />}
+        {view.mode === 'agenda' && <AgendaView key={view.selectedDate} {...viewProps} />}
       </main>
 
       {modal && (
@@ -971,7 +974,7 @@ const DESKTOP_TOUR_STEPS = [
     body: 'Use + to start a new group, or ↘ to join one with an invite link or QR. Group settings show a QR + paste link to share.' },
   { anchor: 'toolbar-views', placement: 'bottom',
     title: 'Switch the view',
-    body: 'Day, Week, or Month — pick whichever fits what you\'re planning. Keyboard shortcuts: 1, 2, 3.' },
+    body: 'Day, Week, Month or Agenda - pick whichever fits what you\'re planning. Keyboard shortcuts: 1, 2, 3, 4.' },
   { anchor: 'toolbar-create', placement: 'bottom',
     title: 'Create an event',
     body: 'Click + to add an event, or drag across empty time in Day/Week to create one in place.' },

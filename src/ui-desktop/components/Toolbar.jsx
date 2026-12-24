@@ -68,6 +68,7 @@ export function Toolbar ({ tokens, selectedDate, setSelectedDate, mode, setMode,
         <button style={tabBtn(mode === 'day')}   onClick={() => setMode('day')}>Day</button>
         <button style={tabBtn(mode === 'week')}  onClick={() => setMode('week')}>Week</button>
         <button style={tabBtn(mode === 'month')} onClick={() => setMode('month')}>Month</button>
+        <button style={tabBtn(mode === 'agenda')} onClick={() => setMode('agenda')}>Agenda</button>
       </div>
 
       {onCreate && (

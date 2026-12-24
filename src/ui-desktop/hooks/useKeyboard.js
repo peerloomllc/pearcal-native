@@ -85,6 +85,10 @@ export function useKeyboard ({
           setMode('month')
           e.preventDefault()
           break
+        case '4':
+          setMode('agenda')
+          e.preventDefault()
+          break
         case 'n':
         case 'N':
           onCreate?.()
