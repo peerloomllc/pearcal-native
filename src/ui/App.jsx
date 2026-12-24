@@ -1742,8 +1742,13 @@ export default function App ({ db, notifs, sync }) {
         updates = { ...updates, avatar: (updates.name ?? '').trim().split(/\s+/).map(w => w[0]).join('').toUpperCase().slice(0,2) || '?' }
       }
       await db.updateProfile(updates)
-      // Update member record in all groups where we appear
       const updatedProfile = { ...profile, ...updates }
+      // Groups only hold the name and picture, so other settings end here.
+      if (updatedProfile.name === profile?.name && updatedProfile.avatar === profile?.avatar) {
+        setProfile(prev => ({ ...prev, ...updates }))
+        return
+      }
+      // Update member record in all groups where we appear
       for (const g of groups) {
         const isMember = g.members?.some(m => m.id === updatedProfile.id)
         if (isMember) {
