@@ -4160,6 +4160,7 @@ async function _joinGroupImpl (group) {
   // killing the bare runtime. The listener turns those into recoverable
   // events so the runtime stays alive and other groups keep working.
   base.on('error', e => console.error('[group] base error (joinGroup):', group.id, e?.message))
+  findCheckpointFromEnd(base)
   watchFastForward('viewCopied:' + group.id, base, fastForwarded => copyViewToLocal(group.id, base, fastForwarded))
 
   // Join the group's swarm topic BEFORE awaiting base.ready(). Autobase.ready()
@@ -5021,6 +5022,7 @@ async function ensurePersonalBase () {
     // events: the base closes itself, the runtime stays alive, the user
     // keeps their app session.
     base.on('error', e => console.error('[personal] base error:', e?.message))
+    findCheckpointFromEnd(base)
     watchFastForward('personalViewCopied:' + bootstrapHex, base, fastForwarded => copyPersonalViewToLocal(base, fastForwarded))
     _openingPersonalBase = base
     if (reusedCore) {
@@ -10446,7 +10448,7 @@ function resetInMemoryState () {
 
 // ── Storage retention (TODO #112; backport of @peerloom/core engine.retain) ──
 // Prune old blocks from each base's input (writer) cores to bound append-only
-// growth. For each writer we clear [KEEP_FIRST, consumed - keepRecent): blocks Autobase
+// growth. For each other writer we clear [KEEP_FIRST, consumed - keepRecent): blocks Autobase
 // has already consumed into its persisted view, minus a recent buffer. Safe
 // because Autobase reloads its persisted view + system on restart (it never
 // re-reads these old input blocks), and a lagging/new peer re-downloads from a
@@ -10456,10 +10458,30 @@ function resetInMemoryState () {
 // wire change. Removes the disk-bloat reason for routine group rekeys.
 const RETENTION_INTERVAL_MS = 30 * 60 * 1000
 const RETENTION_KEEP_RECENT = 256
-// A device that joins later finds the signed checkpoint through the first
-// blocks. Without them it gets nothing at all (TODO #233).
+// A device that joins later starts reading here (TODO #233).
 const RETENTION_KEEP_FIRST = 32
 let _retentionTimer = null
+
+// A new device reads the creator's log from the start. If those blocks are gone
+// (TODO #255), the end of the log also says where the signed checkpoint is.
+function findCheckpointFromEnd (base) {
+  base.ready().then(async () => {
+    if (base._applyState?.localCheckpoint?.digest?.lost) { console.log('[checkpoint] writing it again'); await base.append(null) }
+  }).catch(() => {})
+  const timer = setInterval(async () => {
+    if (base.closing || (base.opened && base.core.length > 0)) return clearInterval(timer)
+    if (!base.opened) return
+    try {
+      const core = [...base.activeWriters].find(w => b4a.equals(w.core.key, base.key))?.core
+      if (!core?.length || core === base.local) return
+      const last = await core.get(core.length - 1, { timeout: 4000 })
+      const at = core.length - 1 - (last?.digest?.pointer ?? NaN)
+      const digest = last?.digest?.pointer === 0 ? last.digest : at >= 0 ? (await core.get(at, { timeout: 4000 }))?.digest : null
+      if (digest?.key && base.core.length === 0) { console.log('[checkpoint] from the end of the log'); base._queueStaticFastForward(digest.key) }
+    } catch (e) {}
+  }, 5000)
+  if (typeof timer.unref === 'function') timer.unref()
+}
 
 async function retainBase (base, keepRecent = RETENTION_KEEP_RECENT) {
   if (!base) return 0
@@ -10474,6 +10496,9 @@ async function retainBase (base, keepRecent = RETENTION_KEEP_RECENT) {
   for (const w of writers) {
     const consumed = typeof w.length === 'number' ? w.length : 0
     const upto = consumed - keepRecent
+    // Never this device's own log. Nobody else is sure to have it, and without it
+    // the base does not open again (as in @peerloom/core).
+    if (w.core === base.local || b4a.equals(w.core.key, base.local.key)) continue
     if (upto <= RETENTION_KEEP_FIRST) continue
     try { await w.core.clear(RETENTION_KEEP_FIRST, upto); cleared += upto - RETENTION_KEEP_FIRST } catch (e) { /* best-effort per writer */ }
   }
