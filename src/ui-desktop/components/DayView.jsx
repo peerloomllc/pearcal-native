@@ -9,6 +9,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { derivedEventColors, leftStripeStyle, formatTime, expandRecurring } from '../../ui-shared/index.js'
 import { isTimedMultiDay, timedSliceOn, timedEndDate } from '../../ui-shared/lib/timedSpan.js'
+import { useHourHeight } from '../../ui-shared/hooks/useHourHeight.js'
 import { sideBySide } from '../lib/sideBySide.js'
 import { useDragCreate, fromMinHHMM } from '../hooks/useDragCreate.js'
 import { useDragEvent } from '../hooks/useDragEvent.js'
@@ -42,8 +43,8 @@ function parseTimeToMinutes (t) {
 // Click anywhere within an hour band → top of that hour. Drag-to-create
 // (D4b) will use a finer snap; for click only, top-of-hour matches what
 // users mean ("a 6am-7am event when I click in that band").
-function topOfHourAtY (y) {
-  const h = Math.max(0, Math.min(23, Math.floor(y / HOUR_HEIGHT)))
+function topOfHourAtY (y, hourH) {
+  const h = Math.max(0, Math.min(23, Math.floor(y / hourH)))
   return String(h).padStart(2, '0') + ':00'
 }
 
@@ -70,9 +71,10 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
   const timedEvents  = dayEvents.filter(e => !e.allDay && e.start && timedSliceOn(e, selectedDate))
   const timelineRef  = useRef(null)
   const scrollRef    = useRef(null)
+  const hourH = useHourHeight(HOUR_HEIGHT, scrollRef)
   // Only when the view opens: going to another day keeps the scroll position.
   useLayoutEffect(() => {
-    scrollRef.current.scrollTop = openingScrollTop(selectedDate === localDate(new Date()), HOUR_HEIGHT)
+    scrollRef.current.scrollTop = openingScrollTop(selectedDate === localDate(new Date()), hourH)
   }, [])
 
   // Drag-to-create. Click (no movement) → top-of-hour, no end (modal
@@ -100,7 +102,7 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
 
   function handleTimelineMouseDown (e) {
     const rect = timelineRef.current?.getBoundingClientRect()
-    drag.start(e, { rect, date: selectedDate, hourHeight: HOUR_HEIGHT })
+    drag.start(e, { rect, date: selectedDate, hourHeight: hourH })
   }
 
   function handleTimelineContextMenu (e) {
@@ -108,7 +110,7 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
     e.preventDefault()
     const rect = timelineRef.current?.getBoundingClientRect()
     if (!rect) return
-    interactions.onSlotContextMenu?.(selectedDate, topOfHourAtY(e.clientY - rect.top), e.clientX, e.clientY)
+    interactions.onSlotContextMenu?.(selectedDate, topOfHourAtY(e.clientY - rect.top, hourH), e.clientX, e.clientY)
   }
 
   return (
@@ -131,14 +133,14 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
         <div ref={timelineRef}
              onMouseDown={handleTimelineMouseDown}
              onContextMenu={handleTimelineContextMenu}
-             style={{ position: 'relative', height: HOUR_HEIGHT * 24, minHeight: HOUR_HEIGHT * 24, cursor: 'crosshair', userSelect: 'none' }}>
+             style={{ position: 'relative', height: hourH * 24, minHeight: hourH * 24, cursor: 'crosshair', userSelect: 'none' }}>
           {Array.from({ length: 24 }, (_, h) => (
             // Whole hour band gets the hover wash. The time label sits on
             // top with pointer-events:none so it doesn't intercept the
             // hover or block drag-create mousedown.
             <div key={h} data-clickable style={{
-              position: 'absolute', top: h * HOUR_HEIGHT, left: 0, right: 0,
-              height: HOUR_HEIGHT, borderTop: `1px solid ${tokens.border}`,
+              position: 'absolute', top: h * hourH, left: 0, right: 0,
+              height: hourH, borderTop: `1px solid ${tokens.border}`,
             }}>
               <div style={{
                 position: 'absolute', top: 0, left: 0,
@@ -160,20 +162,20 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
               actual event cards still work. DragPreview is already
               pointer-events: none. */}
           <div style={{ position: 'absolute', top: 0, left: HOUR_PAD_LEFT, right: 24, bottom: 0, pointerEvents: 'none' }}>
-            {sideBySide(timedEvents, selectedDate).map(({ ev, col, cols }) => (
-              <PositionedEvent key={ev.id} ev={ev} col={col} cols={cols} day={selectedDate} tokens={tokens} groupsById={groupsById} myRsvps={myRsvps}
+            {sideBySide(timedEvents, selectedDate, hourH).map(({ ev, col, cols }) => (
+              <PositionedEvent key={ev.id} ev={ev} col={col} cols={cols} day={selectedDate} hourH={hourH} tokens={tokens} groupsById={groupsById} myRsvps={myRsvps}
                                use24h={use24h} interactions={interactions}
                                dragState={dragEv.dragState} onDragStart={dragEv.start} />
             ))}
             {drag.dragRange && drag.dragRange.date === selectedDate && (
-              <DragPreview tokens={tokens} fromMin={drag.dragRange.from} toMin={drag.dragRange.to} hourHeight={HOUR_HEIGHT} />
+              <DragPreview tokens={tokens} fromMin={drag.dragRange.from} toMin={drag.dragRange.to} hourHeight={hourH} />
             )}
             {/* Ghost while a create-mode modal is open over this date —
                 drag is gone but the visual context stays. */}
             {!drag.dragRange && pendingCreateRange && pendingCreateRange.date === selectedDate && (
-              <DragPreview tokens={tokens} fromMin={pendingCreateRange.from} toMin={pendingCreateRange.to} hourHeight={HOUR_HEIGHT} />
+              <DragPreview tokens={tokens} fromMin={pendingCreateRange.from} toMin={pendingCreateRange.to} hourHeight={hourH} />
             )}
-            <NowLine day={selectedDate} hourHeight={HOUR_HEIGHT} />
+            <NowLine day={selectedDate} hourHeight={hourH} />
           </div>
         </div>
       </div>
@@ -181,7 +183,7 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
   )
 }
 
-function PositionedEvent ({ ev, col, cols, day, tokens, groupsById, myRsvps, use24h, interactions, dragState, onDragStart }) {
+function PositionedEvent ({ ev, col, cols, day, hourH, tokens, groupsById, myRsvps, use24h, interactions, dragState, onDragStart }) {
   // A timed event that ends on a later day (TODO #198) is drawn as the piece
   // that falls on `day`. It opens on click but does not drag: moving or
   // resizing works within one day only.
@@ -204,14 +206,14 @@ function PositionedEvent ({ ev, col, cols, day, tokens, groupsById, myRsvps, use
       vEnd   = Math.max(startMin + 30, endMin + dragState.deltaMin)
     }
   }
-  const top    = (vStart / 60) * HOUR_HEIGHT
-  const height = Math.max(20, ((vEnd - vStart) / 60) * HOUR_HEIGHT)
+  const top    = (vStart / 60) * hourH
+  const height = Math.max(20, ((vEnd - vStart) / 60) * hourH)
   const colors = derivedEventColors(ev, eventGroups(ev, groupsById))
   const declined = myRsvps[ev.id] === 'declined'
 
   function onMouseDown (e) {
     if (spans) { e.stopPropagation(); return }
-    onDragStart?.(e, ev, HOUR_HEIGHT)
+    onDragStart?.(e, ev, hourH)
   }
   function onClick (e) {
     if (!spans) return

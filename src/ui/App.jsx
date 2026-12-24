@@ -30,6 +30,7 @@ import { timedEndDate, isTimedMultiDay, timedSliceOn, endsBeforeStart, moveStart
 import { defaultStartupView, STARTUP_VIEWS } from '../ui-shared/lib/defaultView.js'
 import { duplicateEvent } from '../ui-shared/lib/duplicateEvent.js'
 import { useNow } from '../ui-shared/hooks/useNow.js'
+import { useHourHeight } from '../ui-shared/hooks/useHourHeight.js'
 import { canDragEvent, dragModeAt, snapMinutes, dragResult } from '../ui-shared/lib/eventDrag.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
 import { FONT, colors, injectGlobalStyles, setTheme as applyTheme } from './theme.js'
@@ -398,7 +399,7 @@ const REMINDER_OPTIONS = [
 const MOBILE_TOUR_STEPS = [
   { anchor: 'mobile-create', placement: 'top',
     title: 'Create an event',
-    body: 'Tap + to add an event. Or tap any day on the calendar and start filling it in.' },
+    body: 'Tap + to add an event. Or tap any day on the calendar and start filling it in. In Day and Week, pinch to make the hours taller or shorter.' },
   { anchor: 'nav-groups', placement: 'top',
     title: 'Groups & invites',
     body: 'Share a calendar with others. Tap Groups to create a new one, or scan/paste an invite link to join. Each group surfaces a QR + paste link to invite more people.' },
@@ -2707,6 +2708,7 @@ function useTouchEventDrag ({ hourH, myProfileId, onMoveEvent, allowDayShift }) 
       const p = me.touches[0]
       const dx = p.clientX - st.x0
       const dy = p.clientY - st.y0
+      if (me.touches.length > 1) { finish(false); return } // a pinch
       if (!st.active) { if (Math.hypot(dx, dy) > 8) finish(false); return }
       const deltaMin = snapMinutes(dy, hourH)
       const dayShift = allowDayShift && st.mode === 'move' && range
@@ -2757,7 +2759,9 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
   openCreate, setModal, use24h, events, groups, filterGroupIds, setFilterGroupIds,
   onTouchStart, onTouchEnd, slideDir, isSliding, myRsvps = {}, myProfileId, onMoveEvent }) {
 
-  const dnd = useTouchEventDrag({ hourH: 44, myProfileId, onMoveEvent, allowDayShift: true })
+  const weekScrollRef = useRef(null)
+  const HOUR_H = useHourHeight(44, weekScrollRef)
+  const dnd = useTouchEventDrag({ hourH: HOUR_H, myProfileId, onMoveEvent, allowDayShift: true })
 
   const weekDays = useMemo(() => {
     const d = new Date(selectedDate + 'T12:00:00')
@@ -2772,7 +2776,6 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
     })
   }, [selectedDate, weekStart, dateStr])
 
-  const weekScrollRef = useRef(null)
   const now = useNow()
 
   useEffect(() => {
@@ -2848,7 +2851,6 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
           sit in a bar row above the hours. */}
       {(() => {
         const GUTTER = 36
-        const HOUR_H = 44
         const formatHour = h => use24h ? String(h).padStart(2, '0') : (h === 12 ? '12p' : h > 12 ? (h - 12) + 'p' : h + 'a')
         const filtered = ds => {
           let evs = eventsOnDate(ds)
@@ -2977,9 +2979,9 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
   openCreate, setModal, use24h, groups, filterGroupIds, setFilterGroupIds,
   onTouchStart, onTouchEnd, slideDir, isSliding, myRsvps = {}, myProfileId, onMoveEvent }) {
 
-  const HOUR_H = 60
   const now = useNow()
   const hourGridRef = useRef(null)
+  const HOUR_H = useHourHeight(60, hourGridRef)
   const dnd = useTouchEventDrag({ hourH: HOUR_H, myProfileId, onMoveEvent, allowDayShift: false })
 
   const adjacentDays = useMemo(() => {
@@ -3026,7 +3028,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
       const totalCols = cols.length
       return { ev, top, height, col, totalCols }
     })
-  }, [dayEvents])
+  }, [dayEvents, HOUR_H])
 
   useEffect(() => {
     if (!hourGridRef.current) return
