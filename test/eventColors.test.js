@@ -1,0 +1,10 @@
+// Desktop events were saved without a color and drawn without a color line.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+
+test('an event without a color gets the default one', async () => {
+  const { eventColors, DEFAULT_EVENT_COLOR } = await import('../src/ui-shared/lib/colors.js')
+  assert.deepEqual(eventColors({ color: '' }), [DEFAULT_EVENT_COLOR])
+  assert.deepEqual(eventColors({ color: '#111111' }), ['#111111'])
+  assert.deepEqual(eventColors({ color: '', colors: ['#111111', '#222222'] }), ['#111111', '#222222'])
+})

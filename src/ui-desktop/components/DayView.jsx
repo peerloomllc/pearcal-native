@@ -125,7 +125,7 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
         <div ref={timelineRef}
              onMouseDown={handleTimelineMouseDown}
              onContextMenu={handleTimelineContextMenu}
-             style={{ position: 'relative', height: HOUR_HEIGHT * 24, minHeight: HOUR_HEIGHT * 24, cursor: 'crosshair' }}>
+             style={{ position: 'relative', height: HOUR_HEIGHT * 24, minHeight: HOUR_HEIGHT * 24, cursor: 'crosshair', userSelect: 'none' }}>
           {Array.from({ length: 24 }, (_, h) => (
             // Whole hour band gets the hover wash. The time label sits on
             // top with pointer-events:none so it doesn't intercept the

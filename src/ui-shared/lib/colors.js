@@ -4,8 +4,11 @@
 
 export const MAX_COLOR_SEGMENTS = 3
 
+// For events saved without a color; the one phones give a new event.
+export const DEFAULT_EVENT_COLOR = '#6C9BF5'
+
 export function eventColors (ev) {
-  const cs = Array.isArray(ev?.colors) && ev.colors.length ? ev.colors : (ev?.color ? [ev.color] : [])
+  const cs = Array.isArray(ev?.colors) && ev.colors.length ? ev.colors : [ev?.color || DEFAULT_EVENT_COLOR]
   return cs.slice(0, MAX_COLOR_SEGMENTS)
 }
 
