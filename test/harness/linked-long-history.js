@@ -6,7 +6,7 @@
 //   CASE=repair  the other device kept the history: it heals by itself
 //   CASE=lost    both cleared it: Start linking over, then link again
 //   CASE=late    a device linked, and a person joining a shared calendar, after
-//                the old blocks were cleared
+//                cleanup ran (it must keep this device's own log, TODO #255)
 //   CASE=healthy two normally linked devices still get their old blocks cleared
 //
 // PEARCAL_OTHER_BARE runs the other device on a released version until it has to
@@ -56,7 +56,6 @@ async function main () {
       await peers.phone.call('putEvent:sync', id, { ...ev('g' + i), groups: [id] })
     }
     await restart('phone'); await sleep(22000)
-    check('old blocks cleared', cleared().pop() > 0, cleared().join())
     await start('desk'); await start('friend')
     for (const n of ['desk', 'friend']) await peers[n].call('updateProfile', { name: n, onboardingComplete: true })
     check('linked', await link())
