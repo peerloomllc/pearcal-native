@@ -10,7 +10,8 @@ import { useFormFields } from '../../ui-shared/hooks/useFormFields.js'
 import { remindersFilled } from '../../ui-shared/lib/formFields.js'
 import { REMINDER_OPTIONS } from '../lib/reminderOptions.js'
 import { DEFAULT_EVENT_COLOR } from '../../ui-shared/lib/colors.js'
-import { timedEndDate, endsBeforeStart, moveStartKeepLength } from '../../ui-shared/lib/timedSpan.js'
+import { addDays, timedEndDate, endsBeforeStart, moveStartKeepLength } from '../../ui-shared/lib/timedSpan.js'
+import { TitleInput } from './TitleInput.jsx'
 import { canEditEvent, isHolidayEvent as isHoliday } from '../lib/eventPermissions.js'
 
 function makeEventId () {
@@ -254,6 +255,19 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  // A suggested title was picked: take over what that event had, as on phones.
+  function fillFrom (e) {
+    setTitle(e.title)
+    setAllDay(!!e.allDay)
+    if (!e.allDay && e.start) { setStart(e.start); setEnd(e.end || e.start) }
+    if (e.location) setLocation(e.location)
+    if (e.meetingLink) setMeetingLink(e.meetingLink)
+    const last = e.allDay ? e.endDate : timedEndDate(e)
+    const days = last > e.date ? Math.round((Date.parse(last) - Date.parse(e.date)) / 86400000) : 0
+    setEndDate(days ? addDays(date, days) : '')
+    setTimeErr('')
+  }
+
   function toggleGroup (id) {
     setGroupIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
   }
@@ -365,8 +379,8 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
 
         <div style={{ marginBottom: 12, ...lockedFields }}>
           <div style={label}>Title</div>
-          <input ref={titleRef} value={title} onChange={e => setTitle(e.target.value)}
-                 placeholder="Event title" style={inputBase} />
+          <TitleInput tokens={tokens} inputRef={titleRef} value={title} onChange={setTitle}
+                      onPick={fillFrom} db={db} use24h={use24h} style={inputBase} />
         </div>
 
         {/* RSVP — roster for the creator, response control for invitees (TODO #108) */}
