@@ -257,7 +257,30 @@ async function computeDay (db, date, prevDate, spans, opts) {
   return { date, events, slots: buildSlots(events) }
 }
 
-async function computeTodayCache (db, { profileId, isInvitedToEvent, ownedGroupIds, use24h, widgetShowUpcoming, visibility } = {}) {
+// The stored events plus the web calendars' ones, which are not stored, in key
+// order.
+function withWebEvents (db, webEvents) {
+  if (!webEvents || !webEvents.length) return db
+  const rows = webEvents
+    .map(value => ({ key: 'events:' + value.date + ':' + value.id, value }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  return {
+    createReadStream ({ gt, lt }) {
+      const web = rows.filter(r => r.key > gt && r.key < lt)
+      return (async function * () {
+        let i = 0
+        for await (const row of db.createReadStream({ gt, lt })) {
+          while (i < web.length && web[i].key < row.key) yield web[i++]
+          yield row
+        }
+        while (i < web.length) yield web[i++]
+      })()
+    },
+  }
+}
+
+async function computeTodayCache (db, { profileId, isInvitedToEvent, ownedGroupIds, use24h, widgetShowUpcoming, visibility, webEvents } = {}) {
+  db = withWebEvents(db, webEvents)
   const date = todayDateString()
   const now = new Date()
   const nowHHMM = `${pad(now.getHours())}:${pad(now.getMinutes())}`

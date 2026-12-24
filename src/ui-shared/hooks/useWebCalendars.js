@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { parseIcs, icsCalendarName } from '../lib/ics.js'
-import { expandRecurring } from '../lib/recurring.js'
-import { eventToLocal } from '../lib/timeZones.js'
+import { icsCalendarName } from '../lib/ics.js'
+import { feedEvents, DEFAULT_FEED_COLOR } from '../lib/feedEvents.js'
 import webCalLib from '../../lib/webCalendars.js'
 
 const { isFeedDue, normalizeFeedUrl } = webCalLib
+export { feedEvents }
 
 // Web calendar subscriptions (TODO #189 phase 2). Shared by the mobile and
 // desktop UIs.
@@ -14,54 +14,12 @@ const { isFeedDue, normalizeFeedUrl } = webCalLib
 // the text locally. `events` are built from that text in memory: read-only,
 // never saved, never shared with a group.
 const CHECK_EVERY_MS = 15 * 60 * 1000
-const COLORS = ['#4BBDCC', '#A97FD4', '#F5C842', '#E07B54', '#6C9BF5', '#5DBF8A', '#E5864A', '#D45F7A']
+const COLORS = [DEFAULT_FEED_COLOR, '#A97FD4', '#F5C842', '#E07B54', '#6C9BF5', '#5DBF8A', '#E5864A', '#D45F7A']
 
 // Ipc errors from Electron arrive wrapped; show only the reason.
 function cleanError (e) {
   return String(e?.message ?? e ?? 'Download failed')
     .replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-}
-
-// Read-only PearCal events from one feed's text, recurrences expanded.
-export function feedEvents (sub, text, today = new Date()) {
-  if (!sub || !text) return []
-  let parsed
-  try { parsed = parseIcs(text, today, { keepZone: true }) } catch { return [] }
-  const out = []
-  for (let i = 0; i < parsed.length; i++) {
-    const p = parsed[i]
-    const base = 'web-' + sub.id + '-' + String(p.uid || i).replace(/[^A-Za-z0-9_.@-]/g, '') + '-' + p.date
-    const ev = {
-      id: base,
-      title: p.title,
-      date: p.date,
-      endDate: p.endDate ?? '',
-      allDay: p.allDay ?? true,
-      start: p.start ?? '',
-      end: p.end ?? '',
-      desc: p.desc ?? '',
-      location: p.location ?? '',
-      meetingLink: p.meetingLink ?? '',
-      groups: [],
-      invitees: [],
-      color: sub.color || COLORS[0],
-      colors: [],
-      recurrence: p.recurrence ?? 'none',
-      recurrenceEnd: p.recurrenceEnd ?? '',
-      repeatForever: !!p.repeatForever,
-      recurrenceNth: p.recurrenceNth ?? 0,
-      recurrenceWeekday: p.recurrenceWeekday ?? 0,
-      recurrenceInterval: p.recurrenceInterval ?? 1,
-      recurrenceId: '',
-      creatorId: 'web-calendar',
-      editPermission: 'creator',
-      subscriptionId: sub.id,
-      readOnly: true,
-      zone: p.zone,
-    }
-    for (const occ of expandRecurring(ev)) out.push(eventToLocal(occ))
-  }
-  return out
 }
 
 export function useWebCalendars (db) {
