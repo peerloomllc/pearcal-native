@@ -30,6 +30,7 @@ import { timedEndDate, isTimedMultiDay, timedSliceOn, endsBeforeStart, moveStart
 import { defaultStartupView, STARTUP_VIEWS } from '../ui-shared/lib/defaultView.js'
 import { duplicateEvent } from '../ui-shared/lib/duplicateEvent.js'
 import { useNow } from '../ui-shared/hooks/useNow.js'
+import { useOpenSection } from '../ui-shared/hooks/useOpenSection.js'
 import { useFormFields } from '../ui-shared/hooks/useFormFields.js'
 import { FORM_FIELDS, hiddenFields, setFieldShown, remindersFilled } from '../ui-shared/lib/formFields.js'
 import { useHourHeight } from '../ui-shared/hooks/useHourHeight.js'
@@ -63,6 +64,7 @@ import {
   Image, ArrowsClockwise, CurrencyDollar,
   ShieldCheck, Crown, UploadSimple, DownloadSimple,
   FunnelSimple, GridFour, PencilSimple, Broadcast, Cake, FolderSimple, FileText, LinkSimple,
+  Bell, DeviceMobile, Wrench,
 } from '@phosphor-icons/react'
 
 // ─── Theme ────────────────────────────────────────────────────────────────────
@@ -473,10 +475,12 @@ function Button ({ variant = 'primary', style, children, ...rest }) {
 //
 // Sits on surface.elevated so an expanded row reads as lifted off the page —
 // that layer exists for exactly this and had no consumer until now.
-function Collapsible ({ title, icon: Icon, open, onToggle, maxHeight = 600, children }) {
+// `flush` is for the Settings groups: their rows have their own padding and
+// dividers, and sit on the plain card like the rest of that page.
+function Collapsible ({ title, icon: Icon, open, onToggle, maxHeight = 600, flush = false, children }) {
   return (
     <div style={{
-      background: colors.surface.elevated, borderRadius: 'var(--radius-xl)',
+      background: flush ? colors.surface.card : colors.surface.elevated, borderRadius: flush ? 12 : 'var(--radius-xl)',
       marginBottom: 10, overflow: 'hidden',
     }}>
       <button onClick={onToggle} aria-expanded={open}
@@ -496,11 +500,12 @@ function Collapsible ({ title, icon: Icon, open, onToggle, maxHeight = 600, chil
             transform: open ? 'rotate(90deg)' : 'rotate(0deg)',
           }} />
       </button>
-      <div style={{
+      {/* Closed: out of reach of screen readers and the keyboard too. */}
+      <div inert={!open} style={{
         maxHeight: open ? maxHeight : 0, overflow: 'hidden',
         transition: 'max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1)',
       }}>
-        <div style={{ padding: '0 16px 16px' }}>{children}</div>
+        <div style={{ padding: flush ? 0 : '0 16px 16px' }}>{children}</div>
       </div>
     </div>
   )
@@ -8391,9 +8396,10 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   const openPage = p => { listScrollRef.current = scroller()?.scrollTop ?? 0; setPage(p) }
   const PAGE_TITLES = { account:'Name and photo', holidays:'Holidays', birthdays:'Birthdays', eventForm:'Event form', devices:'Linked devices',
     importexport:'Import & export', connection:'Connection', seeders:'Seeders', storage:'Storage' }
-  const settingsRow = ({ label, sub, value, onClick, right, danger }) => (
+  const settingsRow = ({ label, sub, value, onClick, right, danger, icon: Icon }) => (
     <div key={label} onClick={onClick ? () => { window.__pearSync?.haptic('light'); onClick() } : undefined}
       style={{ display:'flex', alignItems:'center', gap:12, padding:'13px 16px', minHeight:24, cursor: onClick ? 'pointer' : 'default' }}>
+      {Icon && <Icon size={18} weight="regular" color={colors.text.secondary} style={{ flexShrink:0, marginRight:-2 }} />}
       <div style={{ flex:1, minWidth:0 }}>
         <div style={{ fontSize:15, color: danger ? 'var(--color-destructive)' : colors.text.primary }}>{label}</div>
         {sub && <div style={{ fontSize:12, color:colors.text.muted, marginTop:2, lineHeight:1.4 }}>{sub}</div>}
@@ -8403,15 +8409,21 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       {onClick && !right && <CaretRight size={16} weight="regular" color="var(--color-muted)" style={{ flexShrink:0 }} />}
     </div>
   )
-  const settingsGroup = (title, rows) => (
-    <div style={{ marginBottom:24 }}>
-      {title && <div style={{ fontSize:13, fontWeight:500, color:colors.text.muted, margin:'0 4px 8px' }}>{title}</div>}
-      <div style={{ background:colors.surface.card, borderRadius:12, overflow:'hidden' }}>
-        {rows.filter(Boolean).map((r, i) => (
-          <div key={i} style={{ borderTop: i ? `1px solid ${colors.divider}` : 'none' }}>{r}</div>
-        ))}
-      </div>
+  const settingsGroup = rows => (
+    <div style={{ background:colors.surface.card, borderRadius:12, overflow:'hidden', marginBottom:24 }}>
+      {rows.filter(Boolean).map((r, i) => (
+        <div key={i} style={{ borderTop: i ? `1px solid ${colors.divider}` : 'none' }}>{r}</div>
+      ))}
     </div>
+  )
+  // The groups on the main Settings page fold.
+  const section = useOpenSection('general')
+  const settingsSection = (id, title, icon, rows) => (
+    <Collapsible title={title} icon={icon} flush {...section(id)}>
+      {rows.filter(Boolean).map((r, i) => (
+        <div key={i} style={{ borderTop: `1px solid ${colors.divider}` }}>{r}</div>
+      ))}
+    </Collapsible>
   )
   const [appearanceOpen,    setAppearanceOpen]    = useState(false)
   const [timeFormatOpen,    setTimeFormatOpen]    = useState(false)
@@ -9084,7 +9096,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
           <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.5, margin:'0 4px 12px' }}>
             Turn off the parts of the event form you don't use, on this device. One with something in it still shows. New events keep your default reminder and group.
           </div>
-          {settingsGroup(null, FORM_FIELDS.map(f => settingsRow({ label: f.label,
+          {settingsGroup(FORM_FIELDS.map(f => settingsRow({ label: f.label,
             right: <Toggle val={!hiddenFields(profile).includes(f.key)} accent={colors.primary}
               onChange={v => onUpdateProfile({ hiddenFields: setFieldShown(profile, f.key, v) })} /> })))}
         </>)}
@@ -10029,7 +10041,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       </>) : (<>
       {/* Account row */}
       <div onClick={() => openPage('account')} style={{ display:'flex', alignItems:'center', gap:14, cursor:'pointer',
-        background:colors.surface.card, borderRadius:12, padding:'12px 16px', marginBottom:24 }}>
+        background:colors.surface.card, borderRadius:12, padding:'12px 16px', marginBottom:10 }}>
         <div style={{ width:52, height:52, borderRadius:'50%', background:profile?.color ?? '#6C9BF5', flexShrink:0,
           display:'flex', alignItems:'center', justifyContent:'center', fontSize:22, color:'#fff', overflow:'hidden' }}>
           {hasPhoto
@@ -10043,7 +10055,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         <CaretRight size={16} weight="regular" color="var(--color-muted)" />
       </div>
 
-      {settingsGroup('General', [
+      {settingsSection('general', 'General', GearSix, [
         settingsRow({ label:'Appearance', value: THEME_MODES.find(m => m.value === themeMode)?.label,
           onClick: () => setChoice({ title:'Appearance', value: themeMode, options: THEME_MODES, onPick: v => onChangeThemeMode(v) }) }),
         settingsRow({ label:'Start week on', value: weekStart === 1 ? 'Monday' : 'Sunday',
@@ -10062,7 +10074,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         const nHol = (profile?.holidayCountries ?? []).length
         const nHidden = FORM_FIELDS.filter(f => hiddenFields(profile).includes(f.key)).length
         const nBday = listBirthdays(events).length
-        return settingsGroup('Events', [
+        return settingsSection('events', 'Events', CalendarBlank, [
           settingsRow({ label:'Default reminder', value: reminderOpts.find(r => r.value === remVal)?.label,
             onClick: () => setChoice({ title:'Default reminder', value: remVal, options: reminderOpts, onPick: v => onUpdateProfile({ defaultReminder: Number(v) }) }) }),
           groups.length > 0 && settingsRow({ label:'Default group', value: groupOpts.find(o => o.value === groupVal)?.label,
@@ -10078,7 +10090,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         const digestHour    = Number.isFinite(Number(profile?.digestHour))   ? Number(profile.digestHour)   : 9
         const digestMinute  = Number.isFinite(Number(profile?.digestMinute)) ? Number(profile.digestMinute) : 0
         const hhmm = String(digestHour).padStart(2, '0') + ':' + String(digestMinute).padStart(2, '0')
-        return settingsGroup('Notifications', [
+        return settingsSection('notifications', 'Notifications', Bell, [
           settingsRow({ label:'Morning summary', sub:"A notification each morning with the day's events. It also lets the app sync while you're not using it.",
             right: <Toggle val={digestEnabled} onChange={v => { onUpdateProfile({ digestEnabled: v }) }} accent={colors.primary} /> }),
           digestEnabled && settingsRow({ label:'Summary time',
@@ -10095,14 +10107,14 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         ])
       })()}
 
-      {settingsGroup('Devices & backup', [
+      {settingsSection('devices', 'Devices & backup', DeviceMobile, [
         settingsRow({ label:'Linked devices', onClick: () => openPage('devices') }),
         settingsRow({ label:'Recovery phrase', onClick: () => setShowPhrase(true) }),
         settingsRow({ label:'Seeders', onClick: () => openPage('seeders') }),
         settingsRow({ label:'Import & export', onClick: () => openPage('importexport') }),
       ])}
 
-      {settingsGroup('Advanced', [
+      {settingsSection('advanced', 'Advanced', Wrench, [
         relayStatus?.configured && settingsRow({ label:'Connection', value: relayStatus.useRelay === false ? 'Direct only' : 'Relay on', onClick: () => openPage('connection') }),
         settingsRow({ label:'Storage', onClick: () => openPage('storage') }),
         // TODO #152: the app's recent log, for sending with a problem report.
@@ -10114,8 +10126,8 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         settingsRow({ label:'Reset app data', danger:true, onClick: () => { setResetMode(null); setResetTyped(''); setResetError(null); setResetSheet(true) } }),
       ])}
 
-      {settingsGroup(null, [
-        settingsRow({ label:'About & help', onClick: () => { window.__pearSync?.haptic('light'); onOpenAbout?.() } }),
+      {settingsGroup([
+        settingsRow({ label:'About & help', icon: Info, onClick: () => { window.__pearSync?.haptic('light'); onOpenAbout?.() } }),
       ])}
       </>)}
 

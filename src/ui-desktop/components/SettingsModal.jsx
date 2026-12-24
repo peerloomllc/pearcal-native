@@ -24,6 +24,7 @@ import { parseBirthday, birthdayEvent, listBirthdays } from '../../ui-shared/lib
 import { MORNING_OF } from '../lib/reminderOptions.js'
 import { defaultGroupsFor } from '../../ui-shared/lib/defaultGroup.js'
 import { defaultStartupView, STARTUP_VIEWS } from '../../ui-shared/lib/defaultView.js'
+import { useOpenSection } from '../../ui-shared/hooks/useOpenSection.js'
 import { FORM_FIELDS, hiddenFields, setFieldShown } from '../../ui-shared/lib/formFields.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark } from '../../ui-shared/lib/themeMode.js'
 
@@ -232,10 +233,8 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
     }
   }
 
-  const label = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
-    textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 7,
-  }
+  const section = useOpenSection('general')
+  const nHidden = FORM_FIELDS.filter(f => !f.phoneOnly && hiddenFields(profile).includes(f.key)).length
   const row = {
     display: 'flex', alignItems: 'center', gap: 10,
     padding: '9px 0',
@@ -256,7 +255,8 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
   return (
     <div onClick={onClose} style={{
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
+      // Not centered vertically: it would jump each time a section opens.
+      display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: '7.5vh', zIndex: 100,
     }}>
       <div onClick={e => e.stopPropagation()} style={{
         background: tokens.surface, border: `1px solid ${tokens.border}`,
@@ -280,8 +280,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           }}>✕</button>
         </div>
 
-        <div style={{ marginBottom: 18 }}>
-          <div style={label}>General</div>
+        <Section tokens={tokens} title="General" {...section('general')}>
           <div style={row}>
             <div style={{ flex: 1, fontSize: 13 }}>Theme</div>
             <div style={{ display: 'flex', gap: 4 }}>
@@ -344,10 +343,9 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 2 }}>
             Opens PearCal to the tray when you log in, so reminders still fire after a restart.
           </div>
-        </div>
+        </Section>
 
-        <div style={{ marginBottom: 18 }}>
-          <div style={label}>Events</div>
+        <Section tokens={tokens} title="Events" {...section('events')}>
           <div style={row}>
             <div style={{ flex: 1, fontSize: 13 }}>Default reminder</div>
             <select
@@ -380,10 +378,9 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
               New events you create on this device start in this group.
             </div>
           </>)}
-        </div>
+        </Section>
 
-        <div style={{ marginBottom: 18 }}>
-          <div style={label}>Event form</div>
+        <Section tokens={tokens} title="Event form" value={nHidden > 0 ? nHidden + ' hidden' : ''} {...section('eventForm')}>
           {FORM_FIELDS.filter(f => !f.phoneOnly).map(f => (
             <div key={f.key} style={row}>
               <div style={{ flex: 1, fontSize: 13 }}>{f.label}</div>
@@ -394,10 +391,9 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 2 }}>
             Turn off the parts of the event form you don't use, on this device. One with something in it still shows. New events keep your default reminder and group.
           </div>
-        </div>
+        </Section>
 
-        <div style={{ marginBottom: 18 }}>
-          <div style={label}>Holidays{activeCountries.size > 0 ? ` (${activeCountries.size} on)` : ''}</div>
+        <Section tokens={tokens} title="Holidays" value={activeCountries.size > 0 ? activeCountries.size + ' on' : ''} {...section('holidays')}>
           <input
             type="text"
             value={holidayQuery}
@@ -445,27 +441,25 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
               Added to your personal calendar. Toggle off to remove.
             </div>
           )}
-        </div>
+        </Section>
 
         {onSaveEvent && (
-          <BirthdaysSection tokens={tokens} events={events} label={label} btnBase={btnBase}
+          <BirthdaysSection tokens={tokens} events={events} section={section('birthdays')} btnBase={btnBase}
             onSaveEvent={onSaveEvent} onDeleteEvent={onDeleteEvent} />
         )}
 
         {onOpenLinkedDevices && (
-          <div style={{ marginBottom: 18 }}>
-            <div style={label}>Linked devices</div>
+          <Section tokens={tokens} title="Linked devices" {...section('devices')}>
             <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, padding: '4px 0 8px' }}>
               Pair another phone or computer so the same calendar identity follows you across devices.
             </div>
             <button onClick={onOpenLinkedDevices} style={{ ...btnBase, width: '100%' }}>
               Manage linked devices
             </button>
-          </div>
+          </Section>
         )}
 
-        <div style={{ marginBottom: 18 }}>
-          <div style={label}>Recovery phrase</div>
+        <Section tokens={tokens} title="Recovery phrase" {...section('phrase')}>
           <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, padding: '4px 0 8px' }}>
             12 words that bring back who you are on a new device, and your calendars if you use a seeder.
           </div>
@@ -473,14 +467,13 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
             Show my recovery phrase
           </button>
           {phraseOpen && <RecoveryPhraseModal tokens={tokens} onClose={() => setPhraseOpen(false)} />}
-        </div>
+        </Section>
 
-        <SeederSection tokens={tokens} db={db} sync={sync} label={label} btnBase={btnBase} />
+        <SeederSection tokens={tokens} db={db} sync={sync} section={section('seeder')} btnBase={btnBase} />
 
         {/* Import & Export (TODO #170, #197) - the picked file is handed up to
             App.jsx, which owns the destination prompt and the saveEvent path. */}
-        <div style={{ marginBottom: 18 }}>
-          <div style={label}>Import &amp; export</div>
+        <Section tokens={tokens} title="Import & export" {...section('importExport')}>
           <input ref={icsFileRef} type="file" accept=".ics,.ical,.enc,text/calendar,application/octet-stream"
             style={{ display: 'none' }} onChange={e => {
               const file = e.target.files?.[0]
@@ -554,18 +547,17 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
             {icsError || 'Importing asks whether the events stay personal or go to one of your groups. Exporting saves every event except holidays.'}
           </div>
-        </div>
+        </Section>
 
         {autoExport?.config && (
           <AutoExportSection tokens={tokens} groups={groups} personalCalendars={personalCalendars} autoExport={autoExport}
-            label={label} row={row} btnBase={btnBase} />
+            section={section('autoExport')} row={row} btnBase={btnBase} />
         )}
 
         {/* Connection — the off-LAN relay backstop (TODO #130 engine, #134 control).
             Wording deliberately mirrors mobile's: same feature, same promise. */}
         {relayStatus?.configured && (
-          <div style={{ marginBottom: 18 }}>
-            <div style={label}>Connection</div>
+          <Section tokens={tokens} title="Connection" value={relayStatus.useRelay === false ? 'Direct only' : 'Relay on'} {...section('connection')}>
             <div style={row}>
               <div style={{ flex: 1, fontSize: 13 }}>Use a relay when direct fails</div>
               <ToggleSwitch tokens={tokens} value={relayStatus.useRelay !== false}
@@ -588,12 +580,11 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
                 blocks them, syncing may not work at all.
               </div>
             )}
-          </div>
+          </Section>
         )}
 
         {sync?.storageBreakdown && (
-          <div style={{ marginBottom: 18 }}>
-            <div style={label}>Storage</div>
+          <Section tokens={tokens} title="Storage" {...section('storage')}>
             <div style={{ display: 'flex', gap: 8 }}>
               <button disabled={!!storageBusy} onClick={() => runReport('breakdown')}
                 style={{ ...btnBase, flex: 1, cursor: storageBusy ? 'wait' : 'pointer', opacity: storageBusy ? 0.6 : 1 }}>
@@ -608,23 +599,21 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
               See where this computer's disk space went, and how much of it is old history.
               Both reports only look; neither changes or deletes anything.
             </div>
-          </div>
+          </Section>
         )}
 
         {sync?.resetAppData && (
-          <div style={{ marginBottom: 18 }}>
-            <div style={label}>Reset</div>
+          <Section tokens={tokens} title="Reset app data" {...section('reset')}>
             <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, padding: '4px 0 8px' }}>
               Clear this computer's calendar and groups, and optionally start over as a new user.
             </div>
             <button onClick={() => setResetOpen(true)} style={{ ...btnBase, width: '100%', color: '#C0504A', borderColor: '#C0504A' }}>
               Reset app data
             </button>
-          </div>
+          </Section>
         )}
 
-        <div style={{ marginBottom: 4 }}>
-          <div style={label}>About</div>
+        <div style={{ marginTop: 6 }}>
           <div style={{ ...row, fontSize: 13, color: tokens.text }}>
             <div style={{ flex: 1 }}>PearCal Desktop</div>
             <div style={{ color: tokens.muted, fontVariantNumeric: 'tabular-nums' }}>v{APP_VERSION}</div>
@@ -649,7 +638,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
 // personal event (src/ui-shared/lib/birthdays.js) with a reminder on the
 // morning of the day; removing one deletes every stored year of it.
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-function BirthdaysSection ({ tokens, events, label, btnBase, onSaveEvent, onDeleteEvent }) {
+function BirthdaysSection ({ tokens, events, section, btnBase, onSaveEvent, onDeleteEvent }) {
   const list = listBirthdays(events)
   const [name, setName] = useState('')
   const [month, setMonth] = useState('')
@@ -674,8 +663,7 @@ function BirthdaysSection ({ tokens, events, label, btnBase, onSaveEvent, onDele
   }
 
   return (
-    <div style={{ marginBottom: 18 }}>
-      <div style={label}>Birthdays</div>
+    <Section tokens={tokens} title="Birthdays" value={list.length > 0 ? String(list.length) : ''} {...section}>
       <div style={{ ...small, padding: '4px 0 8px' }}>
         Birthdays show on your calendar every year, with a reminder that morning. Only you see them unless you
         share one into a group. The year is optional; with it, the calendar shows the age.
@@ -713,7 +701,7 @@ function BirthdaysSection ({ tokens, events, label, btnBase, onSaveEvent, onDele
         <button onClick={add} style={btnBase}>Add</button>
       </div>
       {err && <div style={{ ...small, color: '#C0504A', paddingTop: 6 }}>{err}</div>}
-    </div>
+    </Section>
   )
 }
 
@@ -721,7 +709,7 @@ function BirthdaysSection ({ tokens, events, label, btnBase, onSaveEvent, onDele
 // (src/ui/App.jsx). Desktop has no camera for the QR code, so the link from the
 // seeder's dashboard is pasted. Without this a desktop-only user had no seeder,
 // so no backup of the calendar list and no recovery from the 12 words.
-function SeederSection ({ tokens, db, sync, label, btnBase }) {
+function SeederSection ({ tokens, db, sync, section, btnBase }) {
   const [seeders, setSeeders] = useState([])
   const [st, setSt] = useState(null)
   const [link, setLink] = useState('')
@@ -784,8 +772,7 @@ function SeederSection ({ tokens, db, sync, label, btnBase }) {
   const calLine = calendarsLine(st)
   const persLine = personalLine(st)
   return (
-    <div style={{ marginBottom: 18 }}>
-      <div style={label}>PeerLoom Seeder</div>
+    <Section tokens={tokens} title="PeerLoom Seeder" {...section}>
       <div style={{ ...small, padding: '4px 0 8px' }}>
         An always-on box that keeps your groups available when your devices are off, and keeps your
         calendar list so your 12 words can bring your calendars back. It only ever holds scrambled data.
@@ -862,14 +849,14 @@ function SeederSection ({ tokens, db, sync, label, btnBase }) {
         style={{ background: 'none', border: 'none', padding: '8px 0 0', fontSize: 12, color: tokens.accent, cursor: 'pointer', fontFamily: tokens.font }}>
         Get PeerLoom Seeder
       </button>
-    </div>
+    </Section>
   )
 }
 
 // Automatic .ics export to a folder (TODO #186). Settings and the folder live
 // in Electron main; useAutoExport in App.jsx does the writing, so this section
 // only edits the settings.
-function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport, label, row, btnBase }) {
+function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport, section, row, btnBase }) {
   const { config, update, pickFolder } = autoExport
   const [encFormOpen, setEncFormOpen] = useState(false)
   const [encPw, setEncPw] = useState('')
@@ -937,8 +924,7 @@ function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport
   else if (config.enabled && config.lastWrite) status = 'Last updated ' + new Date(config.lastWrite).toLocaleString() + '.'
 
   return (
-    <div style={{ marginBottom: 18 }}>
-      <div style={label}>Automatic export</div>
+    <Section tokens={tokens} title="Automatic export" value={config.enabled && config.folder ? 'On' : ''} {...section}>
       <div style={row}>
         <div style={{ flex: 1, fontSize: 13 }}>Keep a copy in a folder</div>
         <ToggleSwitch tokens={tokens} value={!!(config.enabled && config.folder)} onChange={handleEnable} />
@@ -998,6 +984,33 @@ function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport
       <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
         {status}
       </div>
+    </Section>
+  )
+}
+
+// A part of Settings that folds. Its content stays mounted, so folding it does
+// not lose a half-typed pairing link. `value` sums it up on the closed line.
+function Section ({ tokens, title, value, open, onToggle, children }) {
+  const ref = useRef(null)
+  const wasOpen = useRef(open)
+  // Opening one closes another, which may push this one out of view.
+  useEffect(() => {
+    if (open && !wasOpen.current) ref.current.scrollIntoView({ block: 'nearest' })
+    wasOpen.current = open
+  }, [open])
+  return (
+    <div ref={ref} style={{ borderBottom: `1px solid ${tokens.border}` }}>
+      <button onClick={onToggle} aria-expanded={open} style={{
+        width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '11px 0',
+        background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left',
+        color: tokens.text, fontFamily: tokens.font, fontSize: 13, fontWeight: 600,
+      }}>
+        <span style={{ flex: 1 }}>{title}</span>
+        {value && <span style={{ fontSize: 12, fontWeight: 400, color: tokens.muted }}>{value}</span>}
+        <span aria-hidden style={{ width: 12, textAlign: 'center', fontSize: 16, lineHeight: 1, color: tokens.muted,
+          transition: 'transform 0.15s', transform: open ? 'rotate(90deg)' : 'none' }}>›</span>
+      </button>
+      <div style={{ display: open ? 'block' : 'none', paddingBottom: 14 }}>{children}</div>
     </div>
   )
 }
