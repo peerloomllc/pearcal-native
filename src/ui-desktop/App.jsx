@@ -43,6 +43,7 @@ import { parsePearLink, findLinkedEvent, MISSING_EVENT_MESSAGE } from '../ui-sha
 import { defaultReminders } from '../lib/reminders.js'
 import { defaultGroupsFor } from '../ui-shared/lib/defaultGroup.js'
 import { defaultStartupView } from '../ui-shared/lib/defaultView.js'
+import { desktopColorTokens } from '../ui-shared/lib/appColors.js'
 import { themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
 
 const FONT = "'Manrope', -apple-system, BlinkMacSystemFont, sans-serif"
@@ -74,7 +75,8 @@ export default function App ({ db, notifs, sync }) {
   const [systemDark, setSystemDark] = useState(() => readSystemDark())
   useEffect(() => subscribeSystemDark(setSystemDark), [])
   const isDark = resolveIsDark(themeModeFromProfile(profile), systemDark)
-  const tokens = isDark ? DARK_TOKENS : LIGHT_TOKENS
+  const tokens = useMemo(() => ({ ...(isDark ? DARK_TOKENS : LIGHT_TOKENS), ...desktopColorTokens(profile, isDark) }),
+    [isDark, profile?.accent, profile?.background])
   // Stamp the theme onto <body> so the global hover-wash CSS var (in
   // electron/src/renderer/index.html) picks the right tint - white wash
   // for dark surfaces, black wash for light. Without this, light-mode
@@ -83,8 +85,9 @@ export default function App ({ db, notifs, sync }) {
     if (typeof document === 'undefined') return
     const theme = isDark ? 'dark' : 'light'
     document.body.setAttribute('data-theme', theme)
+    document.body.style.setProperty('--focus-ring', tokens.accent)
     document.documentElement.style.colorScheme = theme
-  }, [isDark])
+  }, [isDark, tokens.accent])
   const [groups, setGroups] = useGroups(db)
   // #163 - desktop already bridged `pendingApproval` in main.jsx and already had
   // the `listPendingApprovals` proxy entry; nothing ever consumed either, so a
