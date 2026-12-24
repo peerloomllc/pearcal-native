@@ -22,7 +22,7 @@ function cleanError (e) {
     .replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 }
 
-export function useWebCalendars (db, notifs, defaultReminder) {
+export function useWebCalendars (db, notifs, defaultReminders) {
   const [subs, setSubs] = useState([])
   const [feeds, setFeeds] = useState({}) // id -> { url, text, fetchedAt, attemptedAt, error }
   const [busy, setBusy] = useState({})   // id -> true while downloading
@@ -107,7 +107,7 @@ export function useWebCalendars (db, notifs, defaultReminder) {
     const has = subs.some(s => s.reminders)
     if (has || hadReminders.current) notifs?.reconcile?.()
     hadReminders.current = has
-  }, [subs, feeds, defaultReminder, notifs])
+  }, [subs, feeds, defaultReminders, notifs])
 
   // Adds the subscription, downloads it once, and names it from the file when
   // no name was given. Returns { sub, error }.

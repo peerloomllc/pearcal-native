@@ -8,7 +8,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useFormFields } from '../../ui-shared/hooks/useFormFields.js'
 import { remindersFilled } from '../../ui-shared/lib/formFields.js'
-import { REMINDER_OPTIONS } from '../lib/reminderOptions.js'
+import { defaultReminders } from '../../lib/reminders.js'
+import { ReminderRows } from './ReminderRows.jsx'
 import { DEFAULT_EVENT_COLOR } from '../../ui-shared/lib/colors.js'
 import { addDays, timedEndDate, endsBeforeStart, moveStartKeepLength } from '../../ui-shared/lib/timedSpan.js'
 import { TitleInput } from './TitleInput.jsx'
@@ -112,11 +113,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
   const [reminders,      setReminders]      = useState(() => {
     // New events seed the profile default (matches mobile); editing loads the
     // saved reminders via db below.
-    if (mode === 'create') {
-      const dr = typeof profile?.defaultReminder === 'number' ? profile.defaultReminder : 15
-      return dr > 0 ? [dr] : []
-    }
-    return []
+    return mode === 'create' ? defaultReminders(profile) : []
   })
   // Guards against saving the async-loaded reminders/private-note before they
   // arrive — otherwise a quick save would wipe existing values.
@@ -542,25 +539,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
         {fields.shown('reminders') && (
         <div style={{ marginBottom: 12 }}>
           <div style={label}>Reminders</div>
-          {reminders.map((r, i) => (
-            <div key={i} style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
-              <select value={r}
-                      onChange={e => { const v = Number(e.target.value); setReminders(reminders.map((x, j) => j === i ? v : x)) }}
-                      style={{ ...inputBase, flex: 1 }}>
-                {REMINDER_OPTIONS.map(o => (
-                  <option key={o.value} value={o.value} disabled={reminders.includes(o.value) && o.value !== r}>{o.label}</option>
-                ))}
-              </select>
-              <button onClick={() => setReminders(reminders.filter((_, j) => j !== i))}
-                      style={{ ...btnBase, padding: '0 12px' }}>×</button>
-            </div>
-          ))}
-          {reminders.length < 3 && REMINDER_OPTIONS.some(o => !reminders.includes(o.value)) && (
-            <button onClick={() => { const next = REMINDER_OPTIONS.find(o => !reminders.includes(o.value)); if (next) setReminders([...reminders, next.value]) }}
-                    style={{ ...btnBase, fontSize: 12, padding: '5px 10px' }}>
-              + Add reminder
-            </button>
-          )}
+          <ReminderRows reminders={reminders} setReminders={setReminders} inputBase={inputBase} btnBase={btnBase} />
         </div>
         )}
 

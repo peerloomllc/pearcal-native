@@ -32,6 +32,7 @@ import { duplicateEvent } from '../ui-shared/lib/duplicateEvent.js'
 import { useNow } from '../ui-shared/hooks/useNow.js'
 import { useOpenSection } from '../ui-shared/hooks/useOpenSection.js'
 import { useFormFields } from '../ui-shared/hooks/useFormFields.js'
+import { defaultReminders, defaultRemindersUpdate, deriveReminderLabel } from '../lib/reminders.js'
 import { FORM_FIELDS, hiddenFields, setFieldShown, remindersFilled } from '../ui-shared/lib/formFields.js'
 import { useHourHeight } from '../ui-shared/hooks/useHourHeight.js'
 import { SNAP_MIN, canDragEvent, dragModeAt, snapMinutes, dragResult, createResult } from '../ui-shared/lib/eventDrag.js'
@@ -558,7 +559,7 @@ export default function App ({ db, notifs, sync }) {
   const cal = useCalendars(db, { activeHolidayCountries: profile?.holidayCountries ?? [] })
   // Web calendar subscriptions (TODO #189 phase 2): read-only events built in
   // memory from each downloaded feed. Never saved, never shared.
-  const web = useWebCalendars(db, notifs, profile?.defaultReminder)
+  const web = useWebCalendars(db, notifs, defaultReminders(profile).join())
   const viewEvents = useMemo(() => cal.filterEvents(web.events.length ? events.concat(web.events) : events),
     [events, web.events, cal.filterEvents])
   // A web calendar event opens a read-only card, not the editor.
@@ -798,15 +799,14 @@ export default function App ({ db, notifs, sync }) {
       if (!newEvents || newEvents.length === 0) return
       ;(async () => {
         const prof = await db.getProfile().catch(() => null)
-        const defaultReminder = typeof prof?.defaultReminder === 'number'
-          ? prof.defaultReminder : 15
-        if (defaultReminder <= 0) return
+        const reminders = defaultReminders(prof)
+        if (reminders.length === 0) return
         // Await each write so reconcile sees the latest state. Sequential
         // is fine here — small N (newly-synced events in one delta).
         for (const ev of newEvents) {
           const existing = await db.getReminders(ev.id).catch(() => [])
           if (!existing || existing.length === 0) {
-            await db.putReminders(ev.id, [defaultReminder]).catch(() => {})
+            await db.putReminders(ev.id, reminders).catch(() => {})
           }
         }
         notifs?.reconcile?.()
@@ -4993,6 +4993,14 @@ function deriveCustomUnitFromMinutes (m) {
   return 'minutes'
 }
 
+// The editor on a Settings page. It keeps its own copy, because the profile
+// only changes once the save is done.
+function DefaultReminders ({ profile, onUpdateProfile }) {
+  const [list, setList] = useState(() => defaultReminders(profile))
+  return <RemindersEditor reminders={list}
+    setReminders={next => { setList(next); onUpdateProfile(defaultRemindersUpdate(next)) }} />
+}
+
 function RemindersEditor ({ reminders, setReminders }) {
   // A compact variant of the shared field recipe. It keeps inputStyle's 16px on
   // purpose: below 16px iOS zooms the whole page when the field takes focus, and
@@ -5244,10 +5252,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
       if (r && r.length > 0) {
         setReminders(r)
       } else if (modal.mode === 'create') {
-        const profileDefault = typeof profile?.defaultReminder === 'number'
-          ? profile.defaultReminder : 15
-        if (profileDefault > 0) setReminders([profileDefault])
-        else setReminders([])
+        setReminders(defaultReminders(profile))
       }
     }).catch(() => {})
   }, [modal.event?.id])
@@ -8394,7 +8399,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
     el.scrollTop = page ? 0 : listScrollRef.current
   }, [page])
   const openPage = p => { listScrollRef.current = scroller()?.scrollTop ?? 0; setPage(p) }
-  const PAGE_TITLES = { account:'Name and photo', holidays:'Holidays', birthdays:'Birthdays', eventForm:'Event form', devices:'Linked devices',
+  const PAGE_TITLES = { account:'Name and photo', holidays:'Holidays', birthdays:'Birthdays', reminders:'Default reminders', eventForm:'Event form', devices:'Linked devices',
     importexport:'Import & export', connection:'Connection', seeders:'Seeders', storage:'Storage' }
   const settingsRow = ({ label, sub, value, onClick, right, danger, icon: Icon }) => (
     <div key={label} onClick={onClick ? () => { window.__pearSync?.haptic('light'); onClick() } : undefined}
@@ -9099,6 +9104,12 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
           {settingsGroup(FORM_FIELDS.map(f => settingsRow({ label: f.label,
             right: <Toggle val={!hiddenFields(profile).includes(f.key)} accent={colors.primary}
               onChange={v => onUpdateProfile({ hiddenFields: setFieldShown(profile, f.key, v) })} /> })))}
+        </>)}
+        {page === 'reminders' && (<>
+          <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.5, margin:'0 4px 12px' }}>
+            New events on this device start with these reminders, up to three. Events you already have do not change.
+          </div>
+          <DefaultReminders profile={profile} onUpdateProfile={onUpdateProfile} />
         </>)}
         {page === 'birthdays' && (<>
       <BirthdaysSection events={events} saveEvent={saveEvent} deleteEventSeries={deleteEventSeries} />
@@ -10067,16 +10078,16 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       ])}
 
       {(() => {
-        const reminderOpts = [{ label:'None', value:0 }, ...REMINDER_OPTIONS]
-        const remVal = profile?.defaultReminder ?? 15
+        const rems = defaultReminders(profile)
+        const remLabel = rems.length === 0 ? 'None' : rems.length > 1 ? rems.length + ' reminders'
+          : REMINDER_OPTIONS.find(o => o.value === rems[0])?.label ?? deriveReminderLabel(rems[0]) + ' before'
         const groupVal = defaultGroupsFor(profile, groups)[0] ?? ''
         const groupOpts = [{ label:'None (personal)', value:'' }, ...groups.map(g => ({ label:g.name, value:g.id }))]
         const nHol = (profile?.holidayCountries ?? []).length
         const nHidden = FORM_FIELDS.filter(f => hiddenFields(profile).includes(f.key)).length
         const nBday = listBirthdays(events).length
         return settingsSection('events', 'Events', CalendarBlank, [
-          settingsRow({ label:'Default reminder', value: reminderOpts.find(r => r.value === remVal)?.label,
-            onClick: () => setChoice({ title:'Default reminder', value: remVal, options: reminderOpts, onPick: v => onUpdateProfile({ defaultReminder: Number(v) }) }) }),
+          settingsRow({ label:'Default reminders', value: remLabel, onClick: () => openPage('reminders') }),
           groups.length > 0 && settingsRow({ label:'Default group', value: groupOpts.find(o => o.value === groupVal)?.label,
             onClick: () => setChoice({ title:'Default group', note:'New events you create on this device start in this group.', value: groupVal, options: groupOpts, onPick: v => onUpdateProfile({ defaultGroupId: v }) }) }),
           settingsRow({ label:'Event form', value: nHidden > 0 ? nHidden + ' hidden' : undefined, onClick: () => openPage('eventForm') }),

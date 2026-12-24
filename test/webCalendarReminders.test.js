@@ -21,19 +21,24 @@ test('the switch is off by default, survives other edits and can be turned off',
 
 test('default reminder plus the start, past ones left out', () => {
   const evs = [ev('soon', '2026-12-24', '12:10'), ev('late', '2026-12-24', '15:00'), ev('past', '2026-12-24', '11:00')]
-  assert.deepEqual(at(webCalendarAlerts(evs, 15, NOW, CHI)), [
+  assert.deepEqual(at(webCalendarAlerts(evs, [15], NOW, CHI)), [
     '12-24T18:10 soon is starting now', '12-24T20:45 late', '12-24T21:00 late is starting now'])
 })
 
 test('with the default set to none, only the start', () => {
-  assert.deepEqual(at(webCalendarAlerts([ev('a', '2026-12-25', '09:00'), ev('day', '2026-12-25')], 0, NOW, CHI)), ['12-25T15:00 a is starting now'])
+  assert.deepEqual(at(webCalendarAlerts([ev('a', '2026-12-25', '09:00'), ev('day', '2026-12-25')], [], NOW, CHI)), ['12-25T15:00 a is starting now'])
 })
 
 test('all-day events, "morning of" and "day before"', () => {
-  assert.deepEqual(at(webCalendarAlerts([ev('day', '2026-12-26')], 60, NOW, CHI)), ['12-26T14:00 day'])
+  assert.deepEqual(at(webCalendarAlerts([ev('day', '2026-12-26')], [60], NOW, CHI)), ['12-26T14:00 day'])
   const evs = [ev('a', '2026-12-26', '20:00'), ev('b', '2026-12-26', '07:00')]
-  assert.deepEqual(at(webCalendarAlerts(evs, -1, NOW, CHI)).filter(x => !x.includes('starting')), ['12-26T15:00 a', '12-26T15:00 b'])
-  assert.deepEqual(at(webCalendarAlerts(evs, -2, NOW, CHI)).filter(x => !x.includes('starting')), ['12-25T15:00 a', '12-25T15:00 b'])
+  assert.deepEqual(at(webCalendarAlerts(evs, [-1], NOW, CHI)).filter(x => !x.includes('starting')), ['12-26T15:00 a', '12-26T15:00 b'])
+  assert.deepEqual(at(webCalendarAlerts(evs, [-2], NOW, CHI)).filter(x => !x.includes('starting')), ['12-25T15:00 a', '12-25T15:00 b'])
+})
+
+test('every default reminder', () => {
+  assert.deepEqual(at(webCalendarAlerts([ev('a', '2026-12-26', '20:00')], [1440, 30], NOW, CHI)),
+    ['12-26T02:00 a', '12-27T01:30 a', '12-27T02:00 a is starting now'])
 })
 
 test('at most the limit, the soonest, whatever the zone or order', () => {
@@ -42,7 +47,7 @@ test('at most the limit, the soonest, whatever the zone or order', () => {
     return ev('e' + i, d.slice(0, 10), d.slice(11, 16))
   }).reverse()
   for (const tz of [CHI, 'Asia/Tokyo', 'Pacific/Honolulu', 'Pacific/Kiritimati']) {
-    for (const rem of [15, 10080]) {
+    for (const rem of [[15], [10080], [1440, 30]]) {
       const got = webCalendarAlerts(many, rem, NOW, tz)
       const all = webCalendarAlerts(many, rem, NOW, tz, 1e9)
       assert.equal(got.length, WEB_ALERT_LIMIT)

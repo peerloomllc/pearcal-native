@@ -40,6 +40,7 @@ import { useKeyboard } from './hooks/useKeyboard.js'
 import { canEditEvent } from './lib/eventPermissions.js'
 import { RecoveryPhraseModal } from './components/RecoveryPhraseModal.jsx'
 import { parsePearLink, findLinkedEvent, MISSING_EVENT_MESSAGE } from '../ui-shared/lib/pearLinks.js'
+import { defaultReminders } from '../lib/reminders.js'
 import { defaultGroupsFor } from '../ui-shared/lib/defaultGroup.js'
 import { defaultStartupView } from '../ui-shared/lib/defaultView.js'
 import { themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
@@ -112,7 +113,7 @@ export default function App ({ db, notifs, sync }) {
   const [calendarEdit, setCalendarEdit] = useState(null) // null | {} (new) | calendar
   // Web calendar subscriptions (TODO #189 phase 2): read-only events built in
   // memory from each downloaded feed.
-  const web = useWebCalendars(db, notifs, profile?.defaultReminder)
+  const web = useWebCalendars(db, notifs, defaultReminders(profile).join())
   const [webEdit, setWebEdit] = useState(null) // null | {} (new) | subscription
   const autoExport = useAutoExport(db, events, groups, eventsReady, cal.calendars)
   const { saveEvent, deleteEvent } = useEventActions({

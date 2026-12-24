@@ -82,7 +82,7 @@ const {
 const { TOMBSTONE_MS: PERSONAL_TOMBSTONE_MS } = require('./lib/personalKeyring.js')
 const { groupCoverage, summarise: summariseCoverage } = require('./lib/seederCoverage.js')
 const {
-  webCalendarAlerts, computeReminderFireTime,
+  webCalendarAlerts, defaultReminders, computeReminderFireTime,
   computeStartFireTime,
   buildReminderBody,
   buildStartBody,
@@ -3055,8 +3055,7 @@ async function computeUpcomingReminders (K, tzName) {
   const webEvents = await listWebEvents({ withReminders: true })
     .catch(e => { console.warn('web calendar reminders:', e.message); return [] })
   if (webEvents.length) {
-    const def = typeof profile?.defaultReminder === 'number' ? profile.defaultReminder : 15
-    triples.push(...webCalendarAlerts(webEvents, def, now, tzName))
+    triples.push(...webCalendarAlerts(webEvents, defaultReminders(profile), now, tzName))
   }
 
   triples.sort((a, b) => a.fireAt - b.fireAt)
