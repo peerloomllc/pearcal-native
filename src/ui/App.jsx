@@ -35,6 +35,7 @@ import { useFormFields } from '../ui-shared/hooks/useFormFields.js'
 import { defaultReminders, defaultRemindersUpdate, deriveReminderLabel } from '../lib/reminders.js'
 import { FORM_FIELDS, hiddenFields, setFieldShown, remindersFilled } from '../ui-shared/lib/formFields.js'
 import { pairErrorText } from '../ui-shared/lib/pairError.js'
+import { START_OVER_LABEL, START_OVER_QUESTION, START_OVER_FAILED } from '../ui-shared/lib/startLinkingOver.js'
 import { useHourHeight } from '../ui-shared/hooks/useHourHeight.js'
 import { SNAP_MIN, canDragEvent, dragModeAt, snapMinutes, dragResult, createResult } from '../ui-shared/lib/eventDrag.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
@@ -4828,7 +4829,7 @@ function PairingHostModal ({ data, onRegenerate, onCancel }) {
         ) : (
           <>
             <div style={{ fontSize:12, color:colors.text.muted, textAlign:'center', maxWidth:260 }}>
-              On the other device, open PearCal and tap <b>I already use PearCal → Pair with another device</b>.
+              On the other device, open PearCal and tap <b>I already use PearCal → Pair with another device</b>. If it is already set up: <b>Settings → Linked devices → Scan a pairing code</b>.
             </div>
             {qrError
               ? <div style={{ fontSize:11, color:'red' }}>QR error: {qrError}</div>
@@ -8720,6 +8721,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   const [pairHostError,    setPairHostError]    = useState(null)
   const [linkedDevices,    setLinkedDevices]    = useState([])
   const [personalReadOnly, setPersonalReadOnly] = useState(false)   // TODO #209
+  const [linkModal, setLinkModal] = useState(null) // SeederModal's props, or null
   const [renamingKey,      setRenamingKey]      = useState(null)
   const [renameDraft,      setRenameDraft]      = useState('')
   const [renameSaving,     setRenameSaving]     = useState(false)
@@ -8806,6 +8808,51 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       setPairHostError(pairErrorText(e))
     }
     setPairHostBusy(false)
+  }
+
+  // The other side: this device takes the code another device shows. Covers a
+  // tapped pairing link too. Onboarding has its own.
+  useEffect(() => {
+    if (pairHost) return
+    const close = () => setLinkModal(null)
+    const secondary = fn => data => { if (data?.role === 'secondary') fn() }
+    const onStarted = secondary(() => setLinkModal({ title: 'Linking...', text: 'Keep PearCal open on both devices.',
+      onClose: () => { db.cancelPairing().catch(() => {}); close() } }))
+    const onCompleted = secondary(() => setLinkModal({ title: 'Devices linked', onClose: close, closeLabel: 'OK' }))
+    const onFailed = data => setLinkModal({ ...pairErrorText(data), onClose: close, closeLabel: 'OK' })
+    emitter.on('pairingStarted', onStarted)
+    emitter.on('pairingCompleted', onCompleted)
+    emitter.on('pairingFailed', onFailed)
+    emitter.on('pairingExpired', onFailed)
+    return () => {
+      emitter.off('pairingStarted', onStarted)
+      emitter.off('pairingCompleted', onCompleted)
+      emitter.off('pairingFailed', onFailed)
+      emitter.off('pairingExpired', onFailed)
+    }
+  }, [db, pairHost])
+
+  async function scanPairingCode () {
+    qrScanModeRef.current = 'pair'
+    try { await sync.qrScan() } catch (e) {
+      qrScanModeRef.current = null
+      setLinkModal({ title: 'The camera did not open', text: e?.message, onClose: () => setLinkModal(null), closeLabel: 'OK' })
+    }
+  }
+
+  function askStartLinkingOver () {
+    const close = () => setLinkModal(null)
+    setLinkModal({ ...START_OVER_QUESTION, onClose: close, onConfirm: async () => {
+      setLinkModal({ busy: true, title: 'Starting over...' })
+      try {
+        await db.startLinkingOver()
+        close()
+        startDevicePairing()
+      } catch (e) {
+        console.error('startLinkingOver failed', e)
+        setLinkModal({ ...START_OVER_FAILED, onClose: close, closeLabel: 'OK' })
+      }
+    } })
   }
 
   // Linked devices list (TODO #95). Loads on mount + refreshes on the
@@ -9158,7 +9205,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         {personalReadOnly && (
           <div style={{ margin:'0 16px 12px', padding:'10px 12px', borderRadius:10, textAlign:'center',
             fontSize:13, lineHeight:1.4, color:colors.error, border:`1px solid ${colors.error}` }}>
-            This device can't send changes yet. Open PearCal on another linked device to finish linking.
+            This device can't send changes yet. Open PearCal on another linked device to finish linking. If that does not help, start linking over.
           </div>
         )}
         <div style={{ padding:'0 16px 14px' }}>
@@ -9176,6 +9223,16 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
               <div style={{ fontSize:11, color:colors.text.muted }}>
                 Pair your phone, tablet, or desktop under the same identity
               </div>
+            </div>
+          </button>
+          <button onClick={scanPairingCode} disabled={pairHostBusy || !!pairHost}
+            style={{ display:'flex', alignItems:'center', gap:12, width:'100%', marginTop:8,
+              padding:'12px 14px', borderRadius:10, cursor:'pointer',
+              border:`1px solid ${colors.border}`, background:'transparent', fontFamily:FONT }}>
+            <QrCode size={18} weight="regular" color="var(--color-accent)" />
+            <div style={{ flex:1, textAlign:'left' }}>
+              <div style={{ fontSize:14, fontWeight:500, color:colors.text.primary }}>Scan a pairing code</div>
+              <div style={{ fontSize:11, color:colors.text.muted }}>Link this device to one that shows a code</div>
             </div>
           </button>
           {linkedDevices.length > 0 && (
@@ -9285,6 +9342,13 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 Tap your device to rename it.
               </div>
             </div>
+          )}
+          {(personalReadOnly || linkedDevices.length > 1) && (
+            <button onClick={askStartLinkingOver} disabled={pairHostBusy || !!pairHost}
+              style={{ width:'100%', marginTop:12, padding:'11px', fontSize:14, borderRadius:10, cursor:'pointer', fontFamily:FONT,
+                border:`1px solid ${colors.border}`, background:'transparent', color:colors.text.primary }}>
+              {START_OVER_LABEL}
+            </button>
           )}
         </div>
       </div>
@@ -10320,6 +10384,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       )}
       {pairHostError && createPortal(
         <SeederModal {...pairHostError} onClose={() => setPairHostError(null)} closeLabel="OK" />, document.body)}
+      {linkModal && createPortal(<SeederModal {...linkModal} />, document.body)}
       {plModal && createPortal(<SeederModal {...plModal} />, document.body)}
     </div>
   )

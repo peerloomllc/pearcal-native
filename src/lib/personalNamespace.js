@@ -29,13 +29,22 @@ function joinedMeta (prev, baseKeyHex, now = Date.now()) {
   }
 }
 
-// `firstNode` is block 0 of the local core, null when it is empty. A core that
-// started its own base has no heads there; one that joined points at the base.
-// The device that created the joined base also has no heads, and pairing again
-// marks it adoptedFromPair, so its core is recognised by its key.
-function reusedOwnCore (meta, localKeyHex, firstNode) {
+// Whether the local core once started a base of its own. `ownLocalHex` is the
+// 'autobase/local' record on it: Autobase writes it on the core a base starts
+// from, and unlike the first blocks it is never cleared by retention.
+// The device that created the joined base has it too, and pairing again marks
+// it adoptedFromPair, so its core is recognised by its key.
+function reusedOwnCore (meta, localKeyHex, ownLocalHex) {
   if (!meta?.adoptedFromPair || meta.ns || localKeyHex === meta.key) return false
-  return Array.isArray(firstNode?.heads) && firstNode.heads.length === 0
+  return ownLocalHex === localKeyHex
 }
 
-module.exports = { personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore }
+// Whether a sibling holds the grant that ends at `grantedAt`, or anything after
+// it. Not its contiguous length: retention clears the oldest blocks there too.
+function holdsGrant (peer, grantedAt, length) {
+  if (peer.remoteContiguousLength >= grantedAt) return true
+  for (let i = grantedAt - 1; i < length; i++) if (peer.remoteBitfield?.get(i)) return true
+  return false
+}
+
+module.exports = { personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore, holdsGrant }

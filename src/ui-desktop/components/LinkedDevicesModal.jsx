@@ -17,6 +17,7 @@ import { useEffect, useState } from 'react'
 import { emitter } from '../../ui-shared/index.js'
 import { PairErrorModal } from './PairErrorModal.jsx'
 import { pairErrorText } from '../../ui-shared/lib/pairError.js'
+import { START_OVER_LABEL, START_OVER_QUESTION, START_OVER_FAILED } from '../../ui-shared/lib/startLinkingOver.js'
 import { QRCodeCanvas } from './QRCode.jsx'
 
 function formatDate (ts) {
@@ -52,6 +53,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
   const [pairCopied, setPairCopied] = useState(false)
   const [pairBusy,   setPairBusy]   = useState(false)
   const [pairErr,    setPairErr]    = useState(null)   // { title, text }
+  const [startOver,  setStartOver]  = useState(null)   // null | 'ask' | 'busy'
   const [pairSuccess, setPairSuccess] = useState('')
   const [pasteUrl,   setPasteUrl]   = useState('')
   const [now,        setNow]        = useState(Date.now())
@@ -192,6 +194,19 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
       setPairMode(null); setPairBusy(false)
       setPairErr(pairErrorText(e))
     }
+  }
+
+  async function startLinkingOver () {
+    setStartOver('busy')
+    try {
+      await db.startLinkingOver()
+      startHostPairing()
+      refresh()
+    } catch (e) {
+      console.error('startLinkingOver failed', e)
+      setPairErr(START_OVER_FAILED)
+    }
+    setStartOver(null)
   }
 
   async function cancelPairing () {
@@ -343,7 +358,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
 
         {readOnly && (
           <div style={{ fontSize: 12, color: '#C0504A', lineHeight: 1.5, marginBottom: 10 }}>
-            This device can't send changes yet. Open PearCal on another linked device to finish linking.
+            This device can't send changes yet. Open PearCal on another linked device to finish linking. If that does not help, start linking over.
           </div>
         )}
 
@@ -458,6 +473,12 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
             </div>
           )}
 
+          {!pairMode && (readOnly || devices.length > 1) && (
+            <button onClick={() => setStartOver('ask')} disabled={startOver === 'busy'} style={{ ...btnBase, width: '100%', marginTop: 6 }}>
+              {startOver === 'busy' ? 'Starting over…' : START_OVER_LABEL}
+            </button>
+          )}
+          {startOver === 'ask' && <PairErrorModal tokens={tokens} error={START_OVER_QUESTION} onClose={() => setStartOver(null)} onConfirm={startLinkingOver} />}
           {pairErr && <PairErrorModal tokens={tokens} error={pairErr} onClose={() => setPairErr(null)} />}
           {pairSuccess && (
             <div style={{ fontSize: 12, color: '#5DBF8A', marginTop: 8 }}>{pairSuccess}</div>
