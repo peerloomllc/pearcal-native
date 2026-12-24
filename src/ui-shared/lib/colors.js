@@ -46,7 +46,8 @@ export function derivedEventColors (ev, groups) {
   // Shadow events: author-color regardless of group count (collapses #56).
   if (ev?.isShadow && authored) return [memberColorFor(cid)]
   // Single-group case: distinct per-member color instead of the group color.
-  if (Array.isArray(groups) && groups.length === 1 && authored) {
+  // Phones pass every group, so check that the event is in it.
+  if (Array.isArray(groups) && groups.length === 1 && authored && ev.groups?.includes(groups[0].id)) {
     return [memberColorIndexed(groups[0], cid)]
   }
   return eventColors(ev)
