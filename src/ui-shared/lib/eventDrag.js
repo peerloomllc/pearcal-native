@@ -65,3 +65,12 @@ export function dragResult (ev, mode, deltaMin, dayShift = 0) {
   if (date === ev.date && start === ev.start && end === (ev.end || '')) return null
   return { date, start, end }
 }
+
+// The { start, end } of a new event drawn by holding an empty spot at `spotMin`
+// and dragging `deltaMin` (TODO #244). An hour until the finger moves, then
+// from the spot to the finger, up or down.
+export function createResult (spotMin, deltaMin) {
+  let to = Math.max(0, Math.min(DAY, spotMin + (deltaMin || 60)))
+  if (to === spotMin) to += MIN_LEN // dragged up from midnight
+  return { start: fromMin(Math.min(spotMin, to)), end: fromMin(Math.min(Math.max(spotMin, to), DAY - 1)) }
+}
