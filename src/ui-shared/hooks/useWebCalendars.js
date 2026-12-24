@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { parseIcs, icsCalendarName } from '../lib/ics.js'
 import { expandRecurring } from '../lib/recurring.js'
+import { eventToLocal } from '../lib/timeZones.js'
 import webCalLib from '../../lib/webCalendars.js'
 
 const { isFeedDue, normalizeFeedUrl } = webCalLib
@@ -25,7 +26,7 @@ function cleanError (e) {
 export function feedEvents (sub, text, today = new Date()) {
   if (!sub || !text) return []
   let parsed
-  try { parsed = parseIcs(text, today) } catch { return [] }
+  try { parsed = parseIcs(text, today, { keepZone: true }) } catch { return [] }
   const out = []
   for (let i = 0; i < parsed.length; i++) {
     const p = parsed[i]
@@ -56,8 +57,9 @@ export function feedEvents (sub, text, today = new Date()) {
       editPermission: 'creator',
       subscriptionId: sub.id,
       readOnly: true,
+      zone: p.zone,
     }
-    for (const occ of expandRecurring(ev)) out.push(occ)
+    for (const occ of expandRecurring(ev)) out.push(eventToLocal(occ))
   }
   return out
 }

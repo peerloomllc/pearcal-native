@@ -4,7 +4,8 @@
 
 import { expandRecurring, stepRecurrenceDate, fmtDate, parseDate } from './recurring.js'
 import { withBirthdayTitle, birthdayTitle } from './birthdays.js'
-import { timedEndDate } from './timedSpan.js'
+import { timedEndDate, addDays } from './timedSpan.js'
+import { resolveZone, convertTime, eventToLocal } from './timeZones.js'
 
 function _icsUnescape (s) {
   return s.replace(/\\n/g, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\')
@@ -16,9 +17,11 @@ function _icsParseDate (s) {
   return d.slice(0,4) + '-' + d.slice(4,6) + '-' + d.slice(6,8)
 }
 
-function _icsParseDateTime (s) {
+function _icsParseDateTime (s, params = '') {
   // YYYYMMDDTHHMMSS[Z]
+  const tzid = params.match(/(?:^|;)TZID=("[^"]*"|[^;]*)/i)
   return {
+    zone: /Z$/i.test(s.trim()) ? 'UTC' : tzid ? resolveZone(tzid[1]) : null,
     date: s.slice(0,4) + '-' + s.slice(4,6) + '-' + s.slice(6,8),
     time: s.slice(9,11) + ':' + s.slice(11,13),
   }
@@ -105,7 +108,24 @@ export function icsCalendarName (text) {
   return name || null
 }
 
-export function parseIcs (text, today = new Date()) {
+// A series read in another zone, as a series in this device's zone.
+function _seriesToLocal (ev) {
+  const out = eventToLocal(ev)
+  const days = Math.round((parseDate(out.date) - parseDate(ev.date)) / 86400000)
+  if (!days) return out
+  if (out.recurrenceEnd) out.recurrenceEnd = addDays(out.recurrenceEnd, days)
+  if (out.recurrence === 'monthly-nth') {
+    const d = parseDate(out.date)
+    out.recurrenceNth = Math.min(4, Math.ceil(d.getDate() / 7))
+    out.recurrenceWeekday = d.getDay()
+  }
+  return out
+}
+
+// Times written in another time zone come back in this device's, unless
+// `keepZone` is set: then they stay as written, with the event's `zone`, for a
+// caller that repeats the event first and converts each date (eventToLocal).
+export function parseIcs (text, today = new Date(), { keepZone = false } = {}) {
   // Unfold folded lines (continuation lines begin with space or tab)
   const unfolded = text.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '')
   const lines = unfolded.split(/\r\n|\r|\n/)
@@ -118,10 +138,23 @@ export function parseIcs (text, today = new Date()) {
     if (raw.trim() === 'END:VEVENT') {
       inEvent = false
       if (cur && cur.title && cur.date) {
-        const { rrule, _endDay, ...ev } = cur
+        const { rrule, _endDay: endDay, _endZone, ...ev } = cur
+        let _endDay = endDay
+        if (ev.zone && _endZone && _endZone !== ev.zone && ev.end) {
+          const e = convertTime(_endDay, ev.end, _endZone, ev.zone)
+          _endDay = e.date
+          ev.end = e.time
+        }
         // A one-off timed event that ends on a later day (TODO #198).
         if (!rrule && !ev.allDay && _endDay && _endDay > ev.date) ev.endDate = _endDay
-        const rec = rrule ? rruleToRecurrence(rrule, ev.date, today) : null
+        // UNTIL is in UTC; its day counts in the event's own zone.
+        const rule = ev.zone && rrule
+          ? rrule.replace(/UNTIL=(\d{8}T\d{6})Z/i, (_, u) => {
+            const w = _icsParseDateTime(u)
+            return 'UNTIL=' + _icsDate(convertTime(w.date, w.time, 'UTC', ev.zone).date)
+          })
+          : rrule
+        const rec = rule ? rruleToRecurrence(rule, ev.date, today) : null
         if (rec && ev.endDate && rec.date !== ev.date) {
           // A forever series moved its start up to this year; keep the span.
           const days = Math.round((parseDate(rec.date) - parseDate(ev.date)) / 86400000)
@@ -129,7 +162,8 @@ export function parseIcs (text, today = new Date()) {
           end.setDate(end.getDate() + days)
           rec.endDate = fmtDate(end)
         }
-        events.push(rec ? { ...ev, ...rec } : ev)
+        const full = rec ? { ...ev, ...rec } : ev
+        events.push(keepZone || !full.zone ? full : rec ? _seriesToLocal(full) : eventToLocal(full))
       }
       cur = null
       continue
@@ -159,9 +193,10 @@ export function parseIcs (text, today = new Date()) {
         cur.date   = _icsParseDate(value)
         cur.allDay = true
       } else {
-        const { date, time } = _icsParseDateTime(value)
+        const { date, time, zone } = _icsParseDateTime(value, params)
         cur.date   = date
         cur.start  = time
+        if (zone) cur.zone = zone
         cur.allDay = false
       }
     } else if (key === 'DTEND') {
@@ -174,9 +209,10 @@ export function parseIcs (text, today = new Date()) {
         const incl = d.toISOString().slice(0, 10)
         if (incl !== cur.date) cur.endDate = incl
       } else {
-        const p = _icsParseDateTime(value)
+        const p = _icsParseDateTime(value, params)
         cur.end = p.time
         cur._endDay = p.date
+        cur._endZone = p.zone
       }
     }
   }
