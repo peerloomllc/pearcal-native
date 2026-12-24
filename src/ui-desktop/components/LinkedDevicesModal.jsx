@@ -15,6 +15,7 @@
 
 import { useEffect, useState } from 'react'
 import { emitter } from '../../ui-shared/index.js'
+import { pairErrorText } from '../../ui-shared/lib/pairError.js'
 import { QRCodeCanvas } from './QRCode.jsx'
 
 function formatDate (ts) {
@@ -128,9 +129,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
     }
     function onFailed (data) {
       setPairBusy(false)
-      const reason = data?.reason ?? 'unknown'
-      const message = data?.message ? ': ' + data.message : ''
-      setPairErr('Pairing failed (' + reason + ')' + message)
+      setPairErr(pairErrorText(data))
     }
     function onExpired () {
       setPairBusy(false); setPairUrl(''); setPairExpiry(0); setPairMode(null)
@@ -190,7 +189,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
       setPairExpiry(session.expiresAt ?? 0)
     } catch (e) {
       setPairMode(null); setPairBusy(false)
-      setPairErr('Could not start pairing: ' + (e?.message ?? 'unknown error'))
+      setPairErr(pairErrorText(e))
     }
   }
 
@@ -219,9 +218,8 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
       // note in OnboardingScreen.handlePairConsume.
       await db.consumePairLink(url)
     } catch (e) {
-      const msg = e?.message ?? 'unknown error'
       setPairMode(null); setPairBusy(false)
-      setPairErr('Could not redeem pair link: ' + msg.replace(/^consumePairLink: /, ''))
+      setPairErr(pairErrorText(e))
     }
   }
 

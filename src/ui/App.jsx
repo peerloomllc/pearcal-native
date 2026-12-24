@@ -34,6 +34,7 @@ import { useOpenSection } from '../ui-shared/hooks/useOpenSection.js'
 import { useFormFields } from '../ui-shared/hooks/useFormFields.js'
 import { defaultReminders, defaultRemindersUpdate, deriveReminderLabel } from '../lib/reminders.js'
 import { FORM_FIELDS, hiddenFields, setFieldShown, remindersFilled } from '../ui-shared/lib/formFields.js'
+import { pairErrorText } from '../ui-shared/lib/pairError.js'
 import { useHourHeight } from '../ui-shared/hooks/useHourHeight.js'
 import { SNAP_MIN, canDragEvent, dragModeAt, snapMinutes, dragResult, createResult } from '../ui-shared/lib/eventDrag.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
@@ -1091,7 +1092,7 @@ export default function App ({ db, notifs, sync }) {
         // emits pairingCompleted / pairingFailed. The OnboardingModal is the
         // caller in this PR; it subscribes to those events to advance slides.
         db.consumePairLink(url).catch(e => {
-          console.warn('[pair] consumePairLink error:', e?.message)
+          emitter.emit('pairingFailed', { message: e?.message })
         })
         return
       }
@@ -4448,11 +4449,8 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
       setSlideDir(1); setStep(4)
     }
     function onPairingFailed (data) {
-      const msg = (data?.reason === 'expired')
-        ? 'Pairing link expired. Ask the other device to generate a new one.'
-        : (data?.message || data?.reason || 'Pairing failed. Try again.')
       setRestoreMode('pair')
-      setRestoreError(msg)
+      setRestoreError(pairErrorText(data))
     }
     emitter.on('pairingStarted', onPairingStarted)
     emitter.on('pairingCompleted', onPairingCompleted)
@@ -4489,7 +4487,7 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
       // Success flows through pairingCompleted listener above.
     } catch (e) {
       setRestoreMode('pair')
-      setRestoreError(e?.message || 'Invalid pairing link')
+      setRestoreError(pairErrorText(e))
     }
   }
 
@@ -8789,7 +8787,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       setPairHost(h => h && !h.status ? { ...h, expired: true } : h)
     }
     function onPairingFailed (data) {
-      setPairHostError(data?.message || data?.reason || 'Pairing failed')
+      setPairHostError(pairErrorText(data))
     }
     emitter.on('pairingCompleted', onPairingCompleted)
     emitter.on('pairingExpired', onPairingExpired)
@@ -8812,7 +8810,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       if (!res?.url) throw new Error('Could not generate pairing link')
       setPairHost({ url: res.url, expiresAt: res.expiresAt })
     } catch (e) {
-      setPairHostError(e?.message || 'Failed to start pairing')
+      setPairHostError(pairErrorText(e))
     }
     setPairHostBusy(false)
   }

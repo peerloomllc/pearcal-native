@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import BIP39_WORDS from 'bip39-mnemonic/wordlist/english.json'
 import { phraseWordsFrom, pickWord, unknownWords } from '../../ui-shared/lib/phraseWords.js'
 import { emitter } from '../../ui-shared/index.js'
+import { pairErrorText } from '../../ui-shared/lib/pairError.js'
 
 const AVATAR_SUGGESTIONS = ['🍐', '🐝', '🌿', '🦊', '🌊', '🔥', '⭐', '🎯', '🍋', '🌸', '🐢', '🦋']
 
@@ -44,10 +45,8 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
       setPairWaiting(false)
     }
     function onFailed (data) {
-      const reason = data?.reason ?? 'unknown'
-      const message = data?.message ? ': ' + data.message : ''
       setPairWaiting(false); setBusy(false)
-      setErr('Pairing failed (' + reason + ')' + message)
+      setErr(pairErrorText(data))
     }
     function onExpired () {
       setPairWaiting(false); setBusy(false)
@@ -97,9 +96,8 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
       // onboardingComplete and exits the screen.
       await db.consumePairLink(url)
     } catch (e) {
-      const msg = e?.message ?? 'unknown error'
       setBusy(false); setPairWaiting(false)
-      setErr('Could not redeem pair link: ' + msg.replace(/^consumePairLink: /, ''))
+      setErr(pairErrorText(e))
     }
   }
 
