@@ -37,6 +37,7 @@ import { FORM_FIELDS, hiddenFields, setFieldShown, remindersFilled } from '../ui
 import { useHourHeight } from '../ui-shared/hooks/useHourHeight.js'
 import { SNAP_MIN, canDragEvent, dragModeAt, snapMinutes, dragResult, createResult } from '../ui-shared/lib/eventDrag.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
+import { ACCENTS, BACKGROUNDS, accentOf, backgroundOf, phoneColorVars } from '../ui-shared/lib/appColors.js'
 import { FONT, colors, injectGlobalStyles, setTheme as applyTheme } from './theme.js'
 import { NoServersPicture } from './OnboardingPicture.jsx'
 import {
@@ -162,8 +163,8 @@ function CopyField ({ sync, value, hint }) {
   )
 }
 
-function setTheme (dark) {
-  applyTheme(dark ? 'dark' : 'light')
+function setTheme (dark, profile) {
+  applyTheme(dark ? 'dark' : 'light', phoneColorVars(profile, dark))
 }
 
 // ─── Back-gesture stack ───────────────────────────────────────────────────────
@@ -541,13 +542,13 @@ export default function App ({ db, notifs, sync }) {
   })
   const [systemDark, setSystemDark] = useState(() => readSystemDark())
   const dark = resolveIsDark(themeMode, systemDark)
-  useEffect(() => { setTheme(dark) }, [dark])
   useEffect(() => subscribeSystemDark(setSystemDark), [])
   const [tab,   setTab]   = useState('calendar')
   const [ready, setReady] = useState(false)
   const [error, setError] = useState(null)
 
   const [profile,       setProfile]       = useProfile(db, emitter)
+  useEffect(() => { setTheme(dark, profile) }, [dark, profile?.accent, profile?.background])
   const [groups,        setGroups]        = useGroups(db)
   const [events,        setEvents,       eventsReady] = useEvents(db)
   const [myRsvps,       setMyRsvps]       = useRsvps(db)
@@ -2008,7 +2009,7 @@ export default function App ({ db, notifs, sync }) {
           {tab === 'profile' && (
             <ProfileTab profile={profile} groups={groups} personalCalendars={cal.calendars} onUpdateProfile={updateProfile}
               db={db} events={events} setEvents={setEvents} themeMode={themeMode} sync={sync} saveEvent={saveEvent}
-              deleteEventSeries={deleteEventSeries}
+              deleteEventSeries={deleteEventSeries} dark={dark}
               blindPeerKey={blindPeerKey} setBlindPeerKey={setBlindPeerKey}
               qrScanModeRef={qrScanModeRef} onIcsFile={openIcsFile}
               onOpenAbout={() => goTab('about')}
@@ -8381,7 +8382,24 @@ function AboutTab ({ sync, closeSheetRef, onReplayTour, onBack }) {
   )
 }
 
-function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile, db, events, setEvents, themeMode, onChangeThemeMode, sync, saveEvent, deleteEventSeries, blindPeerKey, setBlindPeerKey, qrScanModeRef, onIcsFile, onOpenAbout }) {
+// A few choices side by side, with a heading.
+function Segments ({ label, options, value, onPick }) {
+  return (<>
+    <div style={{ fontSize:13, color:colors.text.muted, textAlign:'center', margin:'24px 0 10px' }}>{label}</div>
+    <div role="group" aria-label={label} style={{ display:'flex', border:`1px solid ${colors.border}`, borderRadius:10, overflow:'hidden' }}>
+      {options.map(o => (
+        <button key={o.value} aria-pressed={o.value === value} onClick={() => onPick(o.value)}
+          style={{ flex:1, padding:'12px 0', border:'none', cursor:'pointer', fontFamily:FONT, fontSize:14, fontWeight:500,
+            background: o.value === value ? colors.primary : 'transparent',
+            color: o.value === value ? colors.text.onPrimary : colors.text.primary }}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  </>)
+}
+
+function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile, db, events, setEvents, themeMode, onChangeThemeMode, dark, sync, saveEvent, deleteEventSeries, blindPeerKey, setBlindPeerKey, qrScanModeRef, onIcsFile, onOpenAbout }) {
   const [name,       setName]       = useState(profile?.name ?? '')
   const [editing,    setEditing]    = useState(false)
   const [saving,     setSaving]     = useState(false)
@@ -8404,7 +8422,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
     el.scrollTop = page ? 0 : listScrollRef.current
   }, [page])
   const openPage = p => { listScrollRef.current = scroller()?.scrollTop ?? 0; setPage(p) }
-  const PAGE_TITLES = { account:'Name and photo', holidays:'Holidays', birthdays:'Birthdays', reminders:'Default reminders', eventForm:'Event form', devices:'Linked devices',
+  const PAGE_TITLES = { account:'Name and photo', appearance:'Appearance', holidays:'Holidays', birthdays:'Birthdays', reminders:'Default reminders', eventForm:'Event form', devices:'Linked devices',
     importexport:'Import & export', connection:'Connection', seeders:'Seeders', storage:'Storage' }
   const settingsRow = ({ label, sub, value, onClick, right, danger, icon: Icon }) => (
     <div key={label} onClick={onClick ? () => { window.__pearSync?.haptic('light'); onClick() } : undefined}
@@ -9109,6 +9127,24 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
           {settingsGroup(FORM_FIELDS.map(f => settingsRow({ label: f.label,
             right: <Toggle val={!hiddenFields(profile).includes(f.key)} accent={colors.primary}
               onChange={v => onUpdateProfile({ hiddenFields: setFieldShown(profile, f.key, v) })} /> })))}
+        </>)}
+        {page === 'appearance' && (<>
+          <Segments label="Mode" options={THEME_MODES} value={themeMode} onPick={onChangeThemeMode} />
+          <div style={{ fontSize:13, color:colors.text.muted, textAlign:'center', margin:'24px 0 10px' }}>Color</div>
+          <div style={{ display:'flex', justifyContent:'space-between' }}>
+            {ACCENTS.map(a => {
+              const on = accentOf(profile) === a
+              return (
+                <button key={a.value} aria-label={a.label} aria-pressed={on} onClick={() => onUpdateProfile({ accent: a.value })}
+                  style={{ width:40, height:40, padding:0, borderRadius:'50%', cursor:'pointer', background: a[dark ? 'dark' : 'light'],
+                    border:`3px solid ${colors.surface.base}`, outline: on ? `2px solid ${colors.text.primary}` : 'none',
+                    display:'flex', alignItems:'center', justifyContent:'center' }}>
+                  {on && <Check size={18} weight="bold" color={colors.text.onPrimary} />}
+                </button>
+              )
+            })}
+          </div>
+          <Segments label="Background" options={BACKGROUNDS} value={backgroundOf(profile).value} onPick={v => onUpdateProfile({ background: v })} />
         </>)}
         {page === 'reminders' && (<>
           <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.5, margin:'0 4px 12px' }}>
@@ -10072,8 +10108,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       </div>
 
       {settingsSection('general', 'General', GearSix, [
-        settingsRow({ label:'Appearance', value: THEME_MODES.find(m => m.value === themeMode)?.label,
-          onClick: () => setChoice({ title:'Appearance', value: themeMode, options: THEME_MODES, onPick: v => onChangeThemeMode(v) }) }),
+        settingsRow({ label:'Appearance', value: THEME_MODES.find(m => m.value === themeMode)?.label, onClick: () => openPage('appearance') }),
         settingsRow({ label:'Start week on', value: weekStart === 1 ? 'Monday' : 'Sunday',
           onClick: () => setChoice({ title:'Start week on', value: weekStart, options: [{ label:'Sunday', value:0 }, { label:'Monday', value:1 }], onPick: v => onUpdateProfile({ weekStart: v }) }) }),
         settingsRow({ label:'Opens in', value: STARTUP_VIEWS.find(v => v.value === defaultStartupView(profile, 'month'))?.label,

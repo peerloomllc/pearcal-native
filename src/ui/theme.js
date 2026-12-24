@@ -120,9 +120,11 @@ export function injectGlobalStyles () {
   document.head.appendChild(el)
 }
 
-export function setTheme (mode) {
+// `vars` are the CSS variables of a chosen color; '' goes back to the ones above.
+export function setTheme (mode, vars = {}) {
   if (typeof document === 'undefined') return
   const m = mode === 'light' ? 'light' : 'dark'
+  for (const [k, val] of Object.entries(vars)) document.documentElement.style.setProperty(k, val)
   document.documentElement.setAttribute('data-theme', m)
   document.documentElement.style.colorScheme = m
 }

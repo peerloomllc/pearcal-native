@@ -25,6 +25,7 @@ import { parseBirthday, birthdayEvent, listBirthdays } from '../../ui-shared/lib
 import { MORNING_OF } from '../lib/reminderOptions.js'
 import { defaultGroupsFor } from '../../ui-shared/lib/defaultGroup.js'
 import { defaultStartupView, STARTUP_VIEWS } from '../../ui-shared/lib/defaultView.js'
+import { ACCENTS, BACKGROUNDS, accentOf, backgroundOf } from '../../ui-shared/lib/appColors.js'
 import { useOpenSection } from '../../ui-shared/hooks/useOpenSection.js'
 import { FORM_FIELDS, hiddenFields, setFieldShown } from '../../ui-shared/lib/formFields.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark } from '../../ui-shared/lib/themeMode.js'
@@ -238,6 +239,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
   }
 
   const section = useOpenSection('general')
+  const dark = resolveIsDark(themeMode, readSystemDark())
   const nHidden = FORM_FIELDS.filter(f => !f.phoneOnly && hiddenFields(profile).includes(f.key)).length
   const row = {
     display: 'flex', alignItems: 'center', gap: 10,
@@ -300,6 +302,40 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
                   {t.label}
                 </button>
               ))}
+            </div>
+          </div>
+          <div style={row}>
+            <div style={{ flex: 1, fontSize: 13 }}>Color</div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {ACCENTS.map(a => {
+                const on = accentOf(profile) === a
+                return (
+                  <button key={a.value} title={a.label} aria-label={a.label} aria-pressed={on} onClick={() => persist({ accent: a.value })}
+                    style={{
+                      width: 24, height: 24, padding: 0, borderRadius: '50%', cursor: 'pointer', background: a[dark ? 'dark' : 'desktopLight'],
+                      border: `2px solid ${tokens.surface}`, boxShadow: on ? `0 0 0 2px ${tokens.text}` : 'none',
+                    }} />
+                )
+              })}
+            </div>
+          </div>
+          <div style={row}>
+            <div style={{ flex: 1, fontSize: 13 }}>Background</div>
+            <div style={{ display: 'flex', gap: 4 }}>
+              {BACKGROUNDS.map(b => {
+                const on = backgroundOf(profile) === b
+                return (
+                  <button key={b.value} aria-pressed={on} onClick={() => persist({ background: b.value })}
+                    style={{
+                      ...btnBase, padding: '4px 10px',
+                      background: on ? tokens.accent : tokens.bg,
+                      color:      on ? tokens.bg     : tokens.text,
+                      borderColor: on ? tokens.accent : tokens.border,
+                    }}>
+                    {b.label}
+                  </button>
+                )
+              })}
             </div>
           </div>
           <div style={row}>
