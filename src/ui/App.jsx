@@ -3132,7 +3132,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
       )}
 
       {/* Hour grid */}
-      <div ref={hourGridRef} style={{ flex:1, overflowY:'auto', position:'relative', minHeight:0 }}>
+      <div ref={hourGridRef} style={{ flex:1, overflowY:'auto', position:'relative', minHeight:0, paddingBottom:'calc(72px + var(--safe-area-bottom))' }}>
         <div style={{ position:'relative', height: 24 * HOUR_H }}>
           {Array.from({ length: 24 }, (_, h) => (
             <div key={h} onClick={() => openCreate(selectedDate, String(h).padStart(2, '0') + ':00')}
@@ -3474,7 +3474,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
   const [showYearPicker,  setShowYearPicker]  = useState(false)
   const [slideDir,        setSlideDir]        = useState(0)
   const [isSliding,       setIsSliding]       = useState(false)
-  const touchStartX = useRef(null)
+  const touchStart = useRef(null)
   const scrollRef = useRef(null)
   const isProgrammaticScroll = useRef(false)
   const isUserScrolling = useRef(false)
@@ -3580,12 +3580,14 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
   function prev () { navigate(1) }
   function next () { navigate(-1) }
 
-  function onTouchStart (e) { touchStartX.current = e.touches[0].clientX }
+  function onTouchStart (e) { touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }
   function onTouchEnd (e) {
-    if (touchStartX.current === null) return
-    const dx = e.changedTouches[0].clientX - touchStartX.current
-    touchStartX.current = null
-    if (Math.abs(dx) < 40) return
+    if (touchStart.current === null) return
+    const dx = e.changedTouches[0].clientX - touchStart.current.x
+    const dy = e.changedTouches[0].clientY - touchStart.current.y
+    touchStart.current = null
+    // A slanted scroll is not a swipe to the next day.
+    if (Math.abs(dx) < 40 || Math.abs(dx) < 1.5 * Math.abs(dy)) return
     if (dx < 0) next(); else prev()
   }
 
