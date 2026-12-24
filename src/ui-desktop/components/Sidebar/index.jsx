@@ -41,7 +41,7 @@ export function Sidebar ({
       display: 'flex', flexDirection: 'column',
     }}>
       <div data-tour="sidebar-mini-month">
-        <MiniMonth tokens={tokens}
+        <MiniMonth tokens={tokens} weekStart={profile?.weekStart ?? 0}
                    selectedDate={selectedDate} setSelectedDate={setSelectedDate}
                    cursor={miniCursor} setCursor={setMiniCursor} />
       </div>
