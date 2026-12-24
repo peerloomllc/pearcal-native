@@ -1,7 +1,7 @@
 // Week view — 7-day grid sharing the DayView's hour gutter on the
 // left. Click handlers identical to DayView except date is per-column.
 
-import { useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { derivedEventColors, leftStripeStyle, formatTime, expandRecurring } from '../../ui-shared/index.js'
 import { buildRowItems, packLanes } from '../lib/multiDayLanes.js'
 import { isTimedMultiDay, timedSliceOn } from '../../ui-shared/lib/timedSpan.js'
@@ -9,7 +9,7 @@ import { sideBySide } from '../lib/sideBySide.js'
 import { useDragCreate, fromMinHHMM } from '../hooks/useDragCreate.js'
 import { useDragEvent } from '../hooks/useDragEvent.js'
 import { DragPreview } from './DragPreview.jsx'
-import { NowLine } from './NowLine.jsx'
+import { NowLine, openingScrollTop } from './NowLine.jsx'
 
 const HOUR_HEIGHT = 56
 const HOUR_PAD_LEFT = 56
@@ -79,6 +79,10 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => shiftDate(startDate, i)), [startDate])
   const today = todayLocal()
   const colRefs = useRef({})
+  const scrollRef = useRef(null)
+  useLayoutEffect(() => {
+    scrollRef.current.scrollTop = openingScrollTop(days.includes(today), HOUR_HEIGHT)
+  }, [startDate])
 
   // Drag-to-create. dragRange.date scopes the preview to the active
   // column so other columns don't render a stale ghost.
@@ -157,7 +161,7 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
       <AllDayRow tokens={tokens} days={days} today={today} events={events} groupsById={groupsById} myRsvps={myRsvps}
                  interactions={interactions} />
 
-      <div style={{ flex: 1, overflowY: 'auto', scrollbarGutter: 'stable' }}>
+      <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', scrollbarGutter: 'stable' }}>
         <div style={{
           display: 'grid', gridTemplateColumns: HOUR_PAD_LEFT + 'px repeat(7, 1fr)',
           height: HOUR_HEIGHT * 24, position: 'relative',
