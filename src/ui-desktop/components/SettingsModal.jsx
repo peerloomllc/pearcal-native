@@ -113,6 +113,9 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
     }
   }
 
+  // Own copy: the profile only changes once a save is done, too late for typing.
+  const [reminders, setReminders] = useState(() => defaultReminders(profile))
+
   // Save-on-change so the modal feels native — same pattern as macOS
   // System Settings. The "Saved" pill flashes for 1.5s after each write.
   async function persist (updates) {
@@ -348,8 +351,8 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
 
         <Section tokens={tokens} title="Events" {...section('events')}>
           <div style={{ fontSize: 13, padding: '9px 0' }}>Default reminders</div>
-          <ReminderRows reminders={defaultReminders(profile)} inputBase={selectStyle} btnBase={btnBase}
-            setReminders={list => persist(defaultRemindersUpdate(list))} />
+          <ReminderRows reminders={reminders} inputBase={selectStyle} btnBase={btnBase}
+            setReminders={list => { setReminders(list); persist(defaultRemindersUpdate(list)) }} />
           <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
             Applied to new events you create on this device.
           </div>
