@@ -69,7 +69,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.pearcal",
-      "buildNumber": "72",
+      "buildNumber": "73",
       "infoPlist": {
         "NSCameraUsageDescription": "Used to set your profile photo",
         "NSPhotoLibraryUsageDescription": "Used to set your profile photo",

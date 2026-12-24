@@ -1019,9 +1019,7 @@ export default function Root () {
       setHtml(buildHtml(appBundleJs))
 
       const bareModule = Platform.OS === 'ios'
-        ? (Constants.isDevice
-            ? require('../assets/bare-ios.bundle')
-            : require('../assets/bare-ios-sim.bundle'))
+        ? require('../assets/bare-ios.bundle')
         : require('../assets/bare-universal.bundle')
       const bundleAsset = Asset.fromModule(bareModule)
       await bundleAsset.downloadAsync()

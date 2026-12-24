@@ -43,9 +43,8 @@ done
 echo "==> Bundling bare + UI"
 node_modules/.bin/bare-pack --linked --defer fs --defer path src/bare.js -o assets/bare-universal.bundle
 node_modules/.bin/bare-pack --host ios-arm64 --linked --defer fs --defer path src/bare.js -o assets/bare-ios.bundle
-# The simulator slice differs only in which native addons get linked in, which
-# happens on the Mac at pod-install time, so the bundle itself is the same bytes.
-cp assets/bare-ios.bundle assets/bare-ios-sim.bundle
+# The Simulator uses the same bundle: only the native addons differ, and those get
+# linked on the Mac at pod-install time.
 npx esbuild src/ui/main.jsx --bundle --format=iife --jsx=automatic \
   --define:process.env.NODE_ENV=\"production\" --outfile=assets/app-ui.bundle 2>&1 | tail -2
 
