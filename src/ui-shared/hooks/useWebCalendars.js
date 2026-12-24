@@ -22,7 +22,7 @@ function cleanError (e) {
     .replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 }
 
-export function useWebCalendars (db) {
+export function useWebCalendars (db, notifs, defaultReminder) {
   const [subs, setSubs] = useState([])
   const [feeds, setFeeds] = useState({}) // id -> { url, text, fetchedAt, attemptedAt, error }
   const [busy, setBusy] = useState({})   // id -> true while downloading
@@ -100,13 +100,23 @@ export function useWebCalendars (db) {
     return out
   }, [subs, feeds])
 
+  // Schedule the alerts again when anything they are built from changes, and
+  // once more when the last calendar with reminders is switched off.
+  const hadReminders = useRef(false)
+  useEffect(() => {
+    const has = subs.some(s => s.reminders)
+    if (has || hadReminders.current) notifs?.reconcile?.()
+    hadReminders.current = has
+  }, [subs, feeds, defaultReminder, notifs])
+
   // Adds the subscription, downloads it once, and names it from the file when
   // no name was given. Returns { sub, error }.
-  const addSubscription = useCallback(async ({ url, name, color }) => {
+  const addSubscription = useCallback(async ({ url, name, color, reminders }) => {
     const clean = normalizeFeedUrl(url)
     let sub = await db.putSubscription({
       url: clean, name: (name ?? '').trim(),
       color: color || COLORS[subsRef.current.length % COLORS.length],
+      reminders,
     })
     setSubs(prev => [...prev, sub])
     const feed = await refresh(sub)

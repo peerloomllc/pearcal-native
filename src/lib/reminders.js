@@ -119,7 +119,46 @@ function buildStartBody (ev) {
   return formatTime12h(ev.start) + ' to ' + formatTime12h(ev.end)
 }
 
+// Phones schedule 50 alerts at most, so web calendars get a share of them and
+// cannot push out the user's own.
+const WEB_ALERT_LIMIT = 20
+
+// The soonest alerts for web calendar events: the default reminder (0 is none)
+// and, for timed events, the start. Finding the exact time is slow, so events
+// are first put in order by a rough one that ignores the time zone.
+function webCalendarAlerts (events, defaultReminder, now, tzName, limit = WEB_ALERT_LIMIT) {
+  const HOUR = 3600 * 1000
+  const soonest = (list, shiftMs, fireTime, build) => {
+    const rough = list
+      .map(ev => ({ ev, at: Date.parse(ev.date + 'T' + ((!ev.allDay && ev.start) || '09:00') + ':00Z') + shiftMs(ev) }))
+      .filter(x => x.at > now - 26 * HOUR)
+      .sort((a, b) => a.at - b.at)
+    const out = []
+    for (const { ev } of rough) {
+      if (out.length >= limit) break
+      const fireAt = fireTime(ev)
+      if (fireAt > now) out.push({ eventId: ev.id, fireAt, tab: 'calendar', ...build(ev) })
+    }
+    return out
+  }
+  const out = soonest(events.filter(ev => !ev.allDay && ev.start), () => 0,
+    ev => computeStartFireTime(ev, tzName),
+    ev => ({ title: (ev.title || 'Event') + ' is starting now', body: buildStartBody(ev) }))
+  if (defaultReminder) {
+    // "Morning of" and "day before" are at 9:00, whatever time the event starts.
+    const atNine = defaultReminder === MORNING_OF || defaultReminder === DAY_BEFORE
+    const list = atNine ? events.map(ev => ({ ...ev, _ev: ev, start: '09:00' })) : events
+    out.push(...soonest(list,
+      () => defaultReminder === MORNING_OF ? 0 : defaultReminder === DAY_BEFORE ? -24 * HOUR : -defaultReminder * 60000,
+      ev => computeReminderFireTime(ev, defaultReminder, tzName),
+      ev => ({ title: ev.title, body: buildReminderBody(ev._ev ?? ev, defaultReminder) })))
+  }
+  return out.sort((a, b) => a.fireAt - b.fireAt).slice(0, limit)
+}
+
 module.exports = {
+  WEB_ALERT_LIMIT,
+  webCalendarAlerts,
   MORNING_OF,
   DAY_BEFORE,
   OPTION_LABELS,

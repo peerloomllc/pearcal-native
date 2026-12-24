@@ -111,7 +111,7 @@ export default function App ({ db, notifs, sync }) {
   const [calendarEdit, setCalendarEdit] = useState(null) // null | {} (new) | calendar
   // Web calendar subscriptions (TODO #189 phase 2): read-only events built in
   // memory from each downloaded feed.
-  const web = useWebCalendars(db)
+  const web = useWebCalendars(db, notifs, profile?.defaultReminder)
   const [webEdit, setWebEdit] = useState(null) // null | {} (new) | subscription
   const autoExport = useAutoExport(db, events, groups, eventsReady, cal.calendars)
   const { saveEvent, deleteEvent } = useEventActions({

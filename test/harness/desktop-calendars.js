@@ -105,6 +105,23 @@ function driver () {
     await sleep(200)
     check((await vis()).hidden.includes('sub:' + id), 'web calendar switch stored')
 
+    // Reminders switch in the web calendar's window.
+    const reminders = () => js('window.__web.subscriptions[0]?.reminders === true')
+    const flip = async () => {
+      await js('window.__editWeb()'); await sleep(200)
+      const was = await js(`document.querySelector('#webedit [role=switch]')?.getAttribute('aria-checked')`)
+      await js(`document.querySelector('#webedit [role=switch]').click()`); await sleep(100)
+      check(await clickIn('#webedit', 'Save'), 'saved the web calendar')
+      await sleep(300)
+      return was
+    }
+    check(await js('window.__reconciles') === 0, 'no alerts scheduled while the switch is off')
+    check(await flip() === 'false' && await reminders(), 'reminders are off by default and can be switched on')
+    const n1 = await js('window.__reconciles')
+    check(n1 > 0, 'switching on schedules the alerts', String(n1))
+    check(await flip() === 'true' && !(await reminders()), 'and off again')
+    check(await js('window.__reconciles') > n1, 'switching off schedules again')
+
     console.log(out.join('\n'))
     app.exit(failed ? 1 : 0)
   }).catch(e => { console.error(e); app.exit(1) })

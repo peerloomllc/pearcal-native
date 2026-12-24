@@ -1,6 +1,7 @@
 // Add or edit a web calendar subscription (TODO #189 phase 2).
 
 import { useEffect, useState } from 'react'
+import { ToggleSwitch } from './SettingsModal.jsx'
 
 const COLORS = ['#4BBDCC','#A97FD4','#F5C842','#E07B54','#6C9BF5','#5DBF8A','#E5864A','#D45F7A']
 
@@ -9,6 +10,7 @@ export function WebCalendarModal ({ tokens, web, subscription, onClose }) {
   const [url, setUrl] = useState(subscription?.url ?? '')
   const [name, setName] = useState(subscription?.name ?? '')
   const [color, setColor] = useState(subscription?.color ?? COLORS[(web.subscriptions.length) % COLORS.length])
+  const [reminders, setReminders] = useState(!!subscription?.reminders)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
@@ -30,10 +32,10 @@ export function WebCalendarModal ({ tokens, web, subscription, onClose }) {
     setErr(''); setBusy(true)
     try {
       if (isNew) {
-        const { error } = await web.addSubscription({ url, name, color })
+        const { error } = await web.addSubscription({ url, name, color, reminders })
         if (error) { setErr('Added, but the first download failed: ' + error + ' PearCal will keep trying.'); return }
       } else {
-        await web.updateSubscription(subscription.id, { url, name: name.trim(), color })
+        await web.updateSubscription(subscription.id, { url, name: name.trim(), color, reminders })
       }
       onClose()
     } catch (e) { setErr(e?.message ?? String(e)) } finally { setBusy(false) }
@@ -98,6 +100,13 @@ export function WebCalendarModal ({ tokens, web, subscription, onClose }) {
               }} />
             ))}
           </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 13 }}>Reminders</div>
+            <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5 }}>Alerts for this calendar's events, using your default reminder.</div>
+          </div>
+          <ToggleSwitch tokens={tokens} value={reminders} onChange={setReminders} />
         </div>
         {status && <div style={{ fontSize: 12, color: feed?.error ? '#E5484D' : tokens.muted, marginBottom: 10, lineHeight: 1.5 }}>{status}</div>}
         {err && <div style={{ fontSize: 12, color: '#E5484D', marginBottom: 10, lineHeight: 1.5 }}>{err}</div>}
