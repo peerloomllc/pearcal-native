@@ -28,6 +28,7 @@ import { eventAddedByName } from '../ui-shared/lib/addedBy.js'
 import { defaultGroupsFor } from '../ui-shared/lib/defaultGroup.js'
 import { timedEndDate, isTimedMultiDay, timedSliceOn, endsBeforeStart, moveStartKeepLength } from '../ui-shared/lib/timedSpan.js'
 import { defaultStartupView, STARTUP_VIEWS } from '../ui-shared/lib/defaultView.js'
+import { duplicateEvent } from '../ui-shared/lib/duplicateEvent.js'
 import { useNow } from '../ui-shared/hooks/useNow.js'
 import { canDragEvent, dragModeAt, snapMinutes, dragResult } from '../ui-shared/lib/eventDrag.js'
 import { THEME_MODES, themeModeFromProfile, resolveIsDark, readSystemDark, subscribeSystemDark } from '../ui-shared/lib/themeMode.js'
@@ -2277,7 +2278,7 @@ export default function App ({ db, notifs, sync }) {
         {showNewNotes && newNotes && <WhatsNewModal sections={newNotes} onClose={() => setNewNotes(null)} />}
         {qrGroup && <QRModal link={qrGroup.link} onClose={() => setQrGroup(null)} />}
         {modal && (
-          <EventModal modal={modal} setModal={setModal} groups={groups} calendars={cal.calendars} profile={profile} db={db}
+          <EventModal key={modal.event.id} modal={modal} setModal={setModal} groups={groups} calendars={cal.calendars} profile={profile} db={db}
             events={events} onForward={forwardBusyTime}
             onPrivateNoteChange={(id, note) => setEvents(prev => prev.map(x => x.id === id ? { ...x, privateNote: note } : x))}
             onSave={saveEvent} onDelete={deleteEvent} onDeleteSeries={deleteEventSeries} REMINDER_OPTIONS={REMINDER_OPTIONS}
@@ -5358,14 +5359,23 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
     return (
       <BottomSheet onClose={() => setModal(null)} zIndex={100} closeRef={bsCloseRef}>
         <div style={{ position:'sticky', top:0, zIndex:10, background:'var(--color-bg)',
-          padding:'12px 20px', display:'flex', justifyContent:'flex-end', alignItems:'center', gap:10 }}>
-          {!isHolidayEv && (
-            <button onClick={() => setViewing(false)}
-              style={{ ...pillBtn, padding:'7px 16px', fontSize:13, display:'flex', alignItems:'center', gap:6 }}>
-              <PencilSimple size={14} weight="regular" /> {formLocked ? 'More' : 'Edit'}
-            </button>
-          )}
-          <button onClick={() => bsCloseRef.current?.()} style={{ ...iconBtn, fontSize:20 }}>✕</button>
+          padding:'12px 20px', display:'grid', gridTemplateColumns:'1fr auto 1fr', alignItems:'center' }}>
+          <div />
+          <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
+            {!isHolidayEv && (
+              <button onClick={() => setModal({ mode:'create', event: duplicateEvent(ev, 'e' + Date.now(), profile?.id) })}
+                style={{ ...pillBtn, padding:'7px 16px', fontSize:13, display:'flex', alignItems:'center', justifyContent:'center', gap:6 }}>
+                <Copy size={14} weight="regular" /> Duplicate
+              </button>
+            )}
+            {!isHolidayEv && (
+              <button onClick={() => setViewing(false)}
+                style={{ ...pillBtn, padding:'7px 16px', fontSize:13, display:'flex', alignItems:'center', justifyContent:'center', gap:6 }}>
+                <PencilSimple size={14} weight="regular" /> {formLocked ? 'More' : 'Edit'}
+              </button>
+            )}
+          </div>
+          <button onClick={() => bsCloseRef.current?.()} style={{ ...iconBtn, fontSize:20, justifySelf:'end' }}>✕</button>
         </div>
         <div style={{ padding:'0 20px 24px', display:'flex', flexDirection:'column', gap:14,
           animation: 'pearFadeUp 150ms var(--easing) both' }}>
