@@ -156,6 +156,7 @@ const db = {
   denyRejoin:         (gid, ipk) => window.__pearDB.call('denyRejoin', gid, ipk),
   listPendingApprovals: ()  => window.__pearDB.call('listPendingApprovals'),
   enablePersonalSync:   ()  => window.__pearDB.call('enablePersonalSync'),
+  startLinkingOver:     ()  => window.__pearDB.call('startLinkingOver'),
   getPersonalSyncStatus: () => window.__pearDB.call('getPersonalSyncStatus'),
   startPairing:         ()  => window.__pearDB.call('startPairing'),
   cancelPairing:        ()  => window.__pearDB.call('cancelPairing'),

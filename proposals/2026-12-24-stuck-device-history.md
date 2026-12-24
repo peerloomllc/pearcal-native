@@ -56,3 +56,10 @@ An event deleted on one device while the other was stuck can come back after **S
 - Unit: recognising a stuck core, holding the grant, when retention may delete.
 - Group calendars: a normal group still gets its old blocks deleted.
 - Devices: Start linking over on the TCL and an iPhone Simulator.
+
+## Found while building
+
+- **A device or person that joins late got nothing.** Retention also deleted the first blocks, which a joining device needs to find the signed checkpoint. On 1.0.66 a device linked to one with 400 events, and a person joining a calendar with 400 events, both stayed at 0. `retainBase` now keeps the first 32 blocks. This helps only bases whose first blocks are still there.
+- **Set-up phones could not take a pairing code.** Linked devices gets **Scan a pairing code**, which the desktop app already had.
+- **Deletions:** a device that already deleted an event sends that deletion again when a linked device publishes the event once more. This covers most of the open risk above.
+- **Compatibility of change 5:** a stuck device on 1.0.66 did not recover when another one started over, and one on 1.0.65 missed older events. Every device needs this release.

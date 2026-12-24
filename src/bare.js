@@ -62,7 +62,7 @@ const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
 const { memberMergeRecord, withViewMembers, needsSelfRepair } = require('./lib/groupMemberMerge.js')
 const { LEFT_PREFIX, hasLeft, isNewJoin, leaveTime, joinTime } = require('./lib/leaveRecord.js')
 const { startLogRing, readLogTail } = require('./lib/logRing.js')
-const { personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore } = require('./lib/personalNamespace.js')
+const { personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore, holdsGrant } = require('./lib/personalNamespace.js')
 const { buildPersonalWriterRequest, checkPersonalWriterRequest } = require('./lib/personalWriterRequest.js')
 const { decideIndexerChange } = require('./lib/indexerPolicy.js')
 const { buildLiveSeen, mergeLiveSeen, isRelayedLive, SHARE_INTERVAL_MS } = require('./lib/liveness.js')
@@ -142,6 +142,7 @@ const migratedGroups = new Set()
 // multi-device (most installs today). Created/opened by ensurePersonalBase()
 // when personalMeta:bootstrap is set in local DB.
 let personalBase = null
+let _openingPersonalBase = null
 // Platform string ('ios' | 'android' | …) supplied by the RN shell on init.
 // Used to seed deviceMeta:{writerKey}.platform for the linked-devices list.
 let _platform = null
@@ -492,6 +493,7 @@ async function handle (method, args) {
     case 'transferOwnership': return transferOwnership(args[0], args[1])
     case 'claimOwnership':   return claimOwnership(args[0])
     case 'enablePersonalSync':   return enablePersonalSync()
+    case 'startLinkingOver':     return startLinkingOver()
     case 'getPersonalSyncStatus': return getPersonalSyncStatus()
     case 'startPairing':      return startPairing()
     case 'cancelPairing':     return cancelPairing()
@@ -4922,14 +4924,15 @@ async function clearConsolidationMarkers () {
 let _repairingPersonalCore = false
 async function repairReusedPersonalCore () {
   const base = personalBase
-  if (_repairingPersonalCore || !base?.writable || !base.local) return
+  if (_repairingPersonalCore || !base?._reusedOwnCore) return
   _repairingPersonalCore = true
   try {
     const meta = (await db.get('personalMeta:bootstrap').catch(() => null))?.value
     if (!meta?.adoptedFromPair || meta.ns) return
     const oldKey = b4a.toString(base.local.key, 'hex')
-    const first = await base.local.get(0, { wait: false })
-    if (!reusedOwnCore(meta, oldKey, first?.node ?? first)) return
+    // Such a base can close itself soon after opening.
+    if (base.closing || base.closed) return await movePersonalCore(meta, oldKey)
+    if (!base.writable) return
 
     const ns = joinedNamespace(meta.key)
     if (!meta.grantedAt) {
@@ -4942,20 +4945,46 @@ async function repairReusedPersonalCore () {
       console.log('[personal] stuck on the core of an earlier base; granted a new one')
       return
     }
-    if (!base.local.peers.some(p => p.remoteContiguousLength >= meta.grantedAt)) return
-
-    const { grantedAt, ...rest } = meta
-    await db.put('personalMeta:bootstrap', { ...rest, ns, retiredWriter: oldKey })
-    await leavePersonalBase()
-    await ensurePersonalBase()
-    console.log('[personal] moved to the new core')
+    if (!base.local.peers.some(p => holdsGrant(p, meta.grantedAt, base.local.length))) return
+    await movePersonalCore(meta, oldKey)
   } finally { _repairingPersonalCore = false }
+}
+
+// Continue on a new local core. If the old one could not grant it write access,
+// it asks a sibling (personalWriterRequest, TODO #209).
+async function movePersonalCore (meta, oldKey) {
+  const { grantedAt, ...rest } = meta
+  await db.put('personalMeta:bootstrap', { ...rest, ns: joinedNamespace(meta.key), retiredWriter: oldKey })
+  await leavePersonalBase()
+  await ensurePersonalBase()
+  console.log('[personal] moved to the new core')
+}
+
+// The local core Autobase will use in the 'personal' namespace, read without
+// opening the base. `own`: the base this core was started with, if any.
+async function defaultLocalCore (meta) {
+  const hex = k => k && b4a.toString(k, 'hex')
+  const bootstrap = store.get({ key: b4a.from(meta.key, 'hex'), active: false })
+  await bootstrap.ready()
+  const localKey = await bootstrap.getUserData('autobase/local')
+  await bootstrap.close()
+  const local = localKey
+    ? store.get({ key: localKey, active: false })
+    : store.namespace('personal').get({ name: 'local', active: false })
+  await local.ready()
+  const own = await local.getUserData('autobase/local')
+  const key = hex(local.key)
+  await local.close()
+  return { key, own: hex(own) }
 }
 
 // Close the open personal base before switching to the one now stored.
 async function leavePersonalBase () {
   const old = personalBase
   personalBase = null
+  // One that never finishes opening may not finish closing either.
+  _openingPersonalBase?.close().catch(() => {})
+  _openingPersonalBase = null
   if (old) {
     await swarm.leave(old.key)
     await old.close()
@@ -4970,6 +4999,9 @@ async function ensurePersonalBase () {
   if (!meta?.value?.key) return null
   const bootstrapHex = meta.value.key
   try {
+    // A core this device started an earlier base with (TODO #210).
+    const core = meta.value.ns ? null : await defaultLocalCore(meta.value)
+    const reusedCore = core && reusedOwnCore(meta.value, core.key, core.own) ? core.key : null
     const ns = personalNamespace(meta.value)
     const personalStore = store.namespace(ns)
     // Autobase remembers the local key on the bootstrap core itself, so a new
@@ -4990,7 +5022,18 @@ async function ensurePersonalBase () {
     // keeps their app session.
     base.on('error', e => console.error('[personal] base error:', e?.message))
     watchFastForward('personalViewCopied:' + bootstrapHex, base, fastForwarded => copyPersonalViewToLocal(base, fastForwarded))
-    await base.ready()
+    _openingPersonalBase = base
+    if (reusedCore) {
+      // It can wait forever for blocks that retention has cleared.
+      const opened = await Promise.race([base.ready().then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 10000))])
+      if (!opened) {
+        await movePersonalCore(meta.value, reusedCore)
+        return personalBase
+      }
+      base._reusedOwnCore = true
+    } else await base.ready()
+    if (_openingPersonalBase !== base) return personalBase   // left meanwhile
+    _openingPersonalBase = null
     attachConflictListeners(base)
     personalBase = base
     await joinPersonalSwarm()
@@ -5082,8 +5125,14 @@ async function enablePersonalSync () {
     return { enabled: true, writable: !!personalBase?.writable, bootstrap: existing.value.key }
   }
   // First-time enable on this install: mint a fresh Autobase.
-  const personalStore = store.namespace('personal')
+  return createPersonalBase()
+}
+
+async function createPersonalBase (ns = null) {
+  const personalStore = store.namespace(personalNamespace({ ns }))
+  const keyPair = ns ? await personalStore.createKeyPair('local') : null
   const base = new Autobase(personalStore, null, {
+    ...(keyPair ? { keyPair } : {}),
     valueEncoding: 'json',
     open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
     apply: makePersonalApply(),
@@ -5094,7 +5143,7 @@ async function enablePersonalSync () {
   await base.ready()
   attachConflictListeners(base)
   const bootstrapHex = b4a.toString(base.key, 'hex')
-  await db.put('personalMeta:bootstrap', { key: bootstrapHex, createdAt: Date.now() })
+  await db.put('personalMeta:bootstrap', { key: bootstrapHex, createdAt: Date.now(), ...(ns ? { ns } : {}) })
   watchFastForward('personalViewCopied:' + bootstrapHex, base, fastForwarded => copyPersonalViewToLocal(base, fastForwarded))
   personalBase = base
   await joinPersonalSwarm()
@@ -5103,12 +5152,45 @@ async function enablePersonalSync () {
   return { enabled: true, writable: base.writable, bootstrap: bootstrapHex }
 }
 
+// IPC (TODO #233): the history the linked devices share cannot be read any
+// more, so no device can catch up on it. Make a new personal base from what
+// this device has saved. The user then links the other devices again.
+let _startingOver = null
+function startLinkingOver () {
+  _startingOver ??= _startLinkingOver().finally(() => { _startingOver = null })
+  return _startingOver
+}
+async function _startLinkingOver () {
+  await cancelPairing()
+  await clearDeviceRows()
+  await leavePersonalBase()
+  await db.del('personalMeta:migrated')
+  await db.del('personalMeta:identityProfileSeeded')
+  const res = await createPersonalBase(joinedNamespace(_hex32()))
+  await seedDeviceMetaIfNeeded()
+  send({ type: 'event', event: 'linkedDevicesChanged', data: null })
+  return res
+}
+
+// The linked-devices list belongs to one base. Keeps this device's own name for
+// its row in the next one (seedDeviceMetaIfNeeded).
+async function clearDeviceRows () {
+  const meta = (await db.get('personalMeta:bootstrap'))?.value
+  const localKey = personalBase ? b4a.toString(personalBase.local.key, 'hex') : meta && !meta.ns ? (await defaultLocalCore(meta)).key : null
+  const nickname = localKey && (await db.get('deviceMeta:' + localKey))?.value?.nickname
+  if (nickname) await db.put('personalMeta:deviceName', nickname)
+  for (const prefix of ['deviceMeta:', 'deviceMetaHidden:', 'pairedWriter:']) {
+    for await (const { key } of db.createReadStream({ gt: prefix, lt: prefix + '\xff' })) await db.del(key)
+  }
+}
+
 async function getPersonalSyncStatus () {
   const meta = await db.get('personalMeta:bootstrap').catch(() => null)
   if (!meta?.value?.key) return { enabled: false }
   return {
     enabled: true,
-    writable: !!personalBase?.writable,
+    // A base that closed itself still says it is writable.
+    writable: !!personalBase?.writable && !personalBase.closing,
     bootstrap: meta.value.key,
     migrated: !!(await db.get('personalMeta:migrated').catch(() => null))?.value,
   }
@@ -5720,6 +5802,8 @@ async function personalBaseAppendIdentityProfile ({ name, avatar, updatedAt }) {
 // deviceMeta row already exists for this writer (idempotent across reboots).
 async function seedDeviceMetaIfNeeded () {
   if (!personalBase?.writable) return
+  // replaceRetiredDeviceRow writes this device's row, with its name.
+  if ((await db.get('personalMeta:bootstrap').catch(() => null))?.value?.retiredWriter) return
   const localKey = b4a.toString(personalBase.local.key, 'hex')
   const flagKey = 'personalMeta:deviceMetaSeeded:' + localKey
   const flag = await db.get(flagKey).catch(() => null)
@@ -5734,7 +5818,9 @@ async function seedDeviceMetaIfNeeded () {
   // personalBaseAppendDeviceMeta with empty patch creates a fresh row using
   // the current `_platform` (set at init) and an empty nickname — the
   // user-rename path overwrites those later via setDeviceNickname.
-  await personalBaseAppendDeviceMeta({})
+  const nickname = (await db.get('personalMeta:deviceName').catch(() => null))?.value
+  await personalBaseAppendDeviceMeta(nickname ? { nickname } : {})
+  await db.del('personalMeta:deviceName').catch(() => {})
   await db.put(flagKey, { ts: Date.now() }).catch(() => {})
 }
 
@@ -6285,7 +6371,10 @@ async function _handlePairGranted (parsed, replySend) {
     const prevMeta = (await db.get('personalMeta:bootstrap').catch(() => null))?.value ?? null
     const joined = joinedMeta(prevMeta, parsed.personalBaseKey)
     await db.put('personalMeta:bootstrap', joined.meta)
-    if (joined.switching) await leavePersonalBase()
+    if (joined.switching) {
+      await clearDeviceRows()
+      await leavePersonalBase()
+    }
     await db.put('personalMeta:migrated', { ts: Date.now(), counts: { events: 0, reminders: 0, notes: 0, groups: 0 }, skipped: 'secondary_pair' })
     await ensurePersonalBase()
     if (!personalBase) {
@@ -9163,6 +9252,17 @@ function sameExceptUpdatedAt (a, b) {
   return JSON.stringify(ac) === JSON.stringify(bc)
 }
 
+// A linked device that missed a deletion published the event again (TODO #233).
+// Let consolidation send the deletion once more. Once per event and base, since
+// apply() can run over the same put many times.
+async function resendPersonalDelete (event) {
+  const tomb = (await db.get(NS.deleted + event.id).catch(() => null))?.value
+  if (!tomb?.date || (event.updatedAt ?? 0) > (tomb.ts ?? 0)) return
+  if (await db.get('cons:redel:' + event.id).catch(() => null)) return
+  await db.put('cons:redel:' + event.id, { ts: Date.now() })
+  await db.del('cons:del:' + event.id)
+}
+
 async function mirrorToLocal (type, key, value, groupId) {
   try {
     // User removed this group — don't resurrect any of its records from sync.
@@ -9224,7 +9324,10 @@ async function mirrorToLocal (type, key, value, groupId) {
       // If user locally deleted this event, don't resurrect it from sync. Scoped
       // by group: an unshare from another group must not block this group's copy,
       // which is what silently destroyed moved events (TODO #122).
-      if (await isEventTombstoned(value.id, groupId)) return
+      if (await isEventTombstoned(value.id, groupId)) {
+        if (!groupId) await resendPersonalDelete(value)
+        return
+      }
       // If date changed, remove old local entry to prevent duplicate
       if (value._prevDate && value._prevDate !== value.date) {
         await db.del('events:' + value._prevDate + ':' + value.id).catch(() => {})
@@ -10343,7 +10446,7 @@ function resetInMemoryState () {
 
 // ── Storage retention (TODO #112; backport of @peerloom/core engine.retain) ──
 // Prune old blocks from each base's input (writer) cores to bound append-only
-// growth. For each writer we clear [0, consumed - keepRecent): blocks Autobase
+// growth. For each writer we clear [KEEP_FIRST, consumed - keepRecent): blocks Autobase
 // has already consumed into its persisted view, minus a recent buffer. Safe
 // because Autobase reloads its persisted view + system on restart (it never
 // re-reads these old input blocks), and a lagging/new peer re-downloads from a
@@ -10353,19 +10456,26 @@ function resetInMemoryState () {
 // wire change. Removes the disk-bloat reason for routine group rekeys.
 const RETENTION_INTERVAL_MS = 30 * 60 * 1000
 const RETENTION_KEEP_RECENT = 256
+// A device that joins later finds the signed checkpoint through the first
+// blocks. Without them it gets nothing at all (TODO #233).
+const RETENTION_KEEP_FIRST = 32
 let _retentionTimer = null
 
 async function retainBase (base, keepRecent = RETENTION_KEEP_RECENT) {
   if (!base) return 0
   try { await base.update() } catch (e) { /* best-effort */ }
+  // A device that needs the old blocks gets a signed checkpoint instead. While
+  // signing is stuck there is none, so they have to stay.
+  const view = base.view?.core
+  if (view && view.length - view.signedLength > keepRecent) return 0
   let cleared = 0
   const writers = []
   try { for (const w of (base.activeWriters || base.writers || [])) if (w && w.core) writers.push(w) } catch (e) {}
   for (const w of writers) {
     const consumed = typeof w.length === 'number' ? w.length : 0
     const upto = consumed - keepRecent
-    if (upto <= 0) continue
-    try { await w.core.clear(0, upto); cleared += upto } catch (e) { /* best-effort per writer */ }
+    if (upto <= RETENTION_KEEP_FIRST) continue
+    try { await w.core.clear(RETENTION_KEEP_FIRST, upto); cleared += upto - RETENTION_KEEP_FIRST } catch (e) { /* best-effort per writer */ }
   }
   return cleared
 }
