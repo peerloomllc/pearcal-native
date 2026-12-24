@@ -549,6 +549,7 @@ export default function App ({ db, notifs, sync }) {
 
   const [profile,       setProfile]       = useProfile(db, emitter)
   useEffect(() => { setTheme(dark, profile) }, [dark, profile?.accent, profile?.background])
+  useEffect(() => { sync?.statusBar?.(dark ? 'dark' : 'light') }, [dark, sync])
   const [groups,        setGroups]        = useGroups(db)
   const [events,        setEvents,       eventsReady] = useEvents(db)
   const [myRsvps,       setMyRsvps]       = useRsvps(db)

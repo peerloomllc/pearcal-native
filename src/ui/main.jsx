@@ -240,6 +240,7 @@ const sync = {
   qrScan: () => window.__pearDB.call('qrScan'),
   takePhoto: () => window.__pearDB.call('takePhoto'),
   haptic: (style) => window.__pearDB.call('haptic', style),
+  statusBar: (mode) => window.__pearDB.call('statusBar', mode),
   openURL: (url) => window.__pearDB.call('openURL', url),
   canOpenLightning: () => window.__pearDB.call('canOpenLightning'),
   openLightning: (addr) => window.__pearDB.call('openLightning', addr),

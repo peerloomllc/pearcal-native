@@ -6,7 +6,7 @@ const originalHandler = (global as any).ErrorUtils?.getGlobalHandler?.()
   if (!isFatal && error?.message?.includes('keep awake')) return
   originalHandler?.(error, isFatal)
 })
-import { View, Text, StyleSheet, NativeModules, Platform, BackHandler, AppState, Appearance, Animated, Easing, DeviceEventEmitter, NativeEventEmitter } from 'react-native'
+import { View, Text, StyleSheet, NativeModules, Platform, BackHandler, AppState, Appearance, StatusBar, Animated, Easing, DeviceEventEmitter, NativeEventEmitter } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { Worklet } from 'react-native-bare-kit'
 import b4a from 'b4a'
@@ -818,6 +818,9 @@ export default function Root () {
         return
       }
       if (msg.method === 'exitApp') { if (Platform.OS === 'android') BackHandler.exitApp(); return }
+      // The app's own dark or light mode can differ from the phone's, which is
+      // what Android colors the clock and icons for. iOS adapts by itself.
+      if (msg.method === 'statusBar') { if (Platform.OS === 'android') StatusBar.setBarStyle(msg.args?.[0] === 'light' ? 'dark-content' : 'light-content'); return }
       if (msg.method === 'haptic') { PearCalHaptic?.impact?.(msg.args?.[0] ?? 'light'); return }
       if (msg.method === 'openURL') {
         // Answers true or false, so the UI can say "PearOffice isn't installed"
