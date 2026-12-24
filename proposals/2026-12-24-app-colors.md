@@ -12,7 +12,7 @@
 - **Where.** Settings, General. Phones: "Appearance" opens a page with the mode, the color and the background. Desktop: two rows under Theme. Colors are shown as round swatches with a name for screen readers.
 - **Fields.** `profile.accent` and `profile.background`, each a name such as `'blue'`. Missing or unknown means today's look.
 
-**Fixed choices, no free color picker.** A free color can make text on buttons unreadable. Each color has its own shade per mode with at least the contrast of today's gold:
+**Fixed choices, no free color picker.** A free color can make text on buttons unreadable. Each color has its own shade per mode with about the same contrast as today's gold, or better:
 
 | | Dark | Light (phones) | Light (desktop) |
 |---|---|---|---|
@@ -23,7 +23,7 @@
 | Teal | #20ADAD | #0D9696 | #0E7F80 |
 | Green | #55AD6B | #3D9757 | #258343 |
 
-Desktop has its own light shades because it puts white text on buttons, where phones use dark text.
+Desktop has its own light shades because it puts white text on buttons, where phones use dark text. Its gold stays as it is, which is hard to read there in light mode (2.8 where 4.5 is recommended).
 
 **Not changing:** event, calendar and member colors, red for deleting, the app icon, the phone widgets (they stay gold) and the first screen before the profile has loaded.
 
@@ -35,7 +35,7 @@ Desktop has its own light shades because it puts white text on buttons, where ph
 
 ## Verify
 
-- Unit tests: missing and unknown names give today's look, and every color has enough contrast on its buttons (4.5) and on every background (3).
+- Unit tests: missing and unknown names give today's look, and every new color has enough contrast on its buttons (4.5) and on every background (3).
 - TCL and iPhone Simulator: change both in dark and light, restart, status bar still readable.
 - Desktop: the same in a window.
 - `npm run verify` passes.
