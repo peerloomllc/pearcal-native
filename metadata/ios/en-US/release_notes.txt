@@ -1,18 +1,33 @@
 ## What's Changed
 
 New features
-  - After an update, PearCal now shows you what's new. You can read it again any time under About.
-  - Leaving a calendar on one device now leaves it on all your linked devices. A new invite brings you back. Update PearCal on all of them to get this.
+  - Choose your app color: seven colors and three backgrounds, in Settings.
+  - Zoom the hours in Day and Week view: pinch on your phone, or hold Ctrl (Cmd on a Mac) and scroll on desktop.
+  - On your phone, press and hold an empty spot in Day or Week view to create an event. Drag up or down to set how long it lasts.
+  - Duplicate an event on your phone, with the new button next to Edit.
+  - Desktop has a new Agenda view that lists your events day by day.
+  - Desktop suggests titles you used before and fills in the time, place and meeting link.
+  - Set up to three default reminders for new events, or none.
+  - Turn on reminders for web calendars.
+  - Choose which fields the event form shows, in Settings.
+  - If your linked devices no longer sync, "Start linking over" lets you link them again without losing your events.
 
 Improvements
-  - On iPhone, PearCal now goes to sleep when you leave it, so iOS no longer closes it after half a minute.
-  - On desktop, a new name or picture now shows up for everyone in your calendars.
+  - Settings are now grouped into sections you can open and close.
+  - Desktop shows a line at the current time, and Day and Week view open near it.
+  - Desktop can show and set custom reminders, such as 3 hours before.
+  - If linking a device goes wrong, a clear message tells you what to do.
+  - On your phone, you can scan a pairing code from inside the app.
+  - The phone widget now shows events from web calendars.
 
 Bug fixes
-  - Events no longer go missing after you join a calendar or have been away for a while. The same goes for personal events, notes and reminders on linked devices. Anything you were missing appears after the update.
-  - Events you add right after joining a calendar now reach everyone.
-  - Joining a calendar no longer removes other members from its list. Members who went missing come back when they update and open PearCal.
-  - The calendar owner's real name is back where it said "Inviter". The owner needs to update and open PearCal for this.
-  - Calendars you left no longer come back.
-  - Linking a device and joining a calendar now work the first time more reliably.
-  - The private note box now correctly says that your notes are on all your linked devices.
+  - Calendars with many changes could stop syncing after a restart, and new people who joined saw no events. These calendars now repair themselves. The person who created the calendar and anyone who joins it need this update.
+  - Linked devices that stopped syncing now catch up. Update PearCal on all of them.
+  - Desktop shows events at the same time side by side instead of on top of each other.
+  - Scrolling at a slight angle in Day view no longer jumps to another day, and 11 PM is no longer hidden behind the bottom bar.
+  - Events from calendar files and web calendars in another time zone now show at the right time. Events you already imported keep their old time.
+  - Personal and web calendar events keep their own color on phones.
+  - The small calendar on desktop follows your "Start week on" setting.
+  - The date and time boxes fit the event form on iPhone.
+  - The status bar on Android stays readable when the app and your phone use different themes.
+  - Invite and pairing links that start with a capital letter now work on phones.
