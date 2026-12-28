@@ -47,4 +47,6 @@ echo "    Syncing source to $MAC_HOST:$MAC_REPO"
 rsync -az $CHECKSUM "${RSYNC_PATH_ARG[@]}" \
   --exclude-from="$SCRIPT_DIR/mac-sync-excludes.txt" \
   "$REPO_ROOT/" "$MAC_HOST:$MAC_REPO/"
+# A patch removed here must not stay on the Mac: patch-package fails on it.
+rsync -az --delete "${RSYNC_PATH_ARG[@]}" "$REPO_ROOT/patches/" "$MAC_HOST:$MAC_REPO/patches/"
 echo "    Sync complete."
