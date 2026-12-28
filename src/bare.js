@@ -4081,6 +4081,12 @@ async function createGroup (name, metadata) {
   return group
 }
 
+// The store namespaces a group's cores can be in on this device.
+async function groupNamespaces (groupId) {
+  const ns = (await db.get('localNamespace:' + groupId).catch(() => null))?.value?.ns
+  return ns ? [groupId, ns] : [groupId]
+}
+
 async function joinGroup (group) {
   if (bases.has(group.id)) return
   const inflight = _joinInFlight.get(group.id)
@@ -4108,6 +4114,13 @@ async function _joinGroupImpl (group) {
 
   const profile = await getProfile()
   const isOwner = group.ownerId === profile?.id
+  // A new writer key for every join, as for a link (lib/personalNamespace.js).
+  // A device that created the group, or has any of it, keeps the key it has.
+  const first = store.get({ key: b4a.from(group.groupKey, 'hex'), active: false })
+  await first.ready()
+  const isNew = !first.writable && first.length === 0
+  await first.close()
+  if (isNew) await db.put('localNamespace:' + group.id, { ns: group.id + ':j' + Date.now(), ts: Date.now() })
   const nsNode = await db.get('localNamespace:' + group.id).catch(() => null)
   const groupStore = store.namespace(nsNode?.value?.ns || group.id)
 
@@ -7002,9 +7015,10 @@ async function purgeMigratedGroup (oldGroupId, opts = {}) {
   // Also pull any cores alias-registered under the groupId namespace (covers
   // the auto-purge path where the base was never reopened this session).
   try {
-    const nsBuf = store.namespace(oldGroupId).ns
     const beforeN = dkSet.size
-    for await (const dk of store.list(nsBuf)) addDk(dk)
+    for (const ns of await groupNamespaces(oldGroupId)) {
+      for await (const dk of store.list(store.namespace(ns).ns)) addDk(dk)
+    }
     diag.fromNs = dkSet.size - beforeN
   } catch (e) { console.warn('[PURGE] namespace enumeration:', e.message) }
 
@@ -7186,8 +7200,9 @@ async function auditStorage (opts = {}) {
       if (g.groupKey) addDk(hpc.discoveryKey(b4a.from(g.groupKey, 'hex')), tag)
     } catch {}
     try {
-      const nsBuf = store.namespace(g.id).ns
-      for await (const dk of store.list(nsBuf)) addDk(dk, tag)
+      for (const ns of await groupNamespaces(g.id)) {
+        for await (const dk of store.list(store.namespace(ns).ns)) addDk(dk, tag)
+      }
     } catch (e) { console.warn('[AUDIT] namespace list for', g.id, e.message) }
     // Durable writer index — covers peer writer cores even when the base is
     // closed (or wasn't loaded this session, e.g. migrated groups under

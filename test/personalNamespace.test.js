@@ -6,17 +6,18 @@ const { personalNamespace, joinedMeta, reusedOwnCore, holdsGrant } = require('..
 const A = 'aa'.repeat(32)
 const B = 'bb'.repeat(32)
 
-test('a fresh device joins in the default namespace', () => {
+test('every link of a fresh device gets its own namespace', () => {
   const { switching, meta } = joinedMeta(null, B, 5)
   assert.equal(switching, false)
-  assert.deepEqual(meta, { key: B, createdAt: 5, adoptedFromPair: true })
-  assert.equal(personalNamespace(meta), 'personal')
+  assert.ok(personalNamespace(meta).startsWith('personal:' + B + ':'))
+  assert.deepEqual(meta, { key: B, createdAt: 5, adoptedFromPair: true, ns: meta.ns })
+  assert.notEqual(joinedMeta(null, B, 5).meta.ns, meta.ns)
 })
 
 test('a device leaving its own base gets a namespace for the new one', () => {
   const { switching, meta } = joinedMeta({ key: A, createdAt: 1 }, B, 5)
   assert.equal(switching, true)
-  assert.equal(personalNamespace(meta), 'personal:' + B)
+  assert.ok(personalNamespace(meta).startsWith('personal:' + B + ':'))
 })
 
 test('pairing again to the same base keeps the namespace', () => {
