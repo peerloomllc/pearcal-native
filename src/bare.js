@@ -30,7 +30,7 @@ const {
 const { summariseSeederCoverage, seederCoverageLabel } = require('./lib/blindPeerListing.js')
 const { raceAppend, withTimeout, APPEND_TIMEOUT_MS } = require('./lib/appendTimeout.js')
 const { shouldSwallowFault, parseConflictLog } = require('./lib/conflictSeatbelt.js')
-const { writerRewindStatus } = require('./lib/rewindGuard.js')
+const { guardOwnLog } = require('./lib/ownLog.js')
 const { shouldIgnoreSelfMemberLeft, canClaimOwnership, shouldHonorGroupDeleted } = require('./lib/ownerGuard.js')
 const { buildSeedInvite, buildSeedBundle } = require('./lib/seedInvite.js')
 const { buildInviteLink, buildReinviteLink } = require('./lib/inviteLink.js')
@@ -173,28 +173,31 @@ function armDbReadyGate () {
 // ── Reliability helpers (proposal 2026-07-11-reliability-helpers) ─────────────
 // safeAppend bounds every append so a wedged/forked base can't freeze the serial
 // IPC dispatcher; the conflict seatbelt keeps a fork from crash-looping the
-// worklet; the writer rewind guard stops a truncated writer core from
-// self-forking; the store flusher bounds the RocksDB WAL. Pure logic lives in
-// src/lib/{appendTimeout,conflictSeatbelt,rewindGuard,storeFlush}.js.
+// worklet; the own-log guard saves every write to disk and fetches this device's
+// own missing entries before the next one; the store flusher bounds the RocksDB
+// WAL. Logic lives in src/lib/{appendTimeout,conflictSeatbelt,ownLog,storeFlush}.js.
 let _lastConflictAt = 0                 // ts of the most recent hypercore 'conflict'; gates the seatbelt
 let _faultHandlersInstalled = false
 const _degradedBases = new WeakSet()    // bases whose append timed out or forked -> skip further appends
-const _rewoundBases = new WeakSet()     // log-once marker for a detected writer rewind
 
 const STORE_FLUSH_INTERVAL_MS = 5 * 60 * 1000
 let _storeFlushTimer = null
-let _durabilityFlushTimer = null
 const flushStore = createStoreFlusher({ getStore: () => store, warn: console.warn })
 
-// Coalesced flush shortly after a writer append, so the WAL-loss window a
-// force-kill can open stays small without flushing on every single write.
-function scheduleDurabilityFlush () {
-  if (_durabilityFlushTimer) return
-  _durabilityFlushTimer = setTimeout(() => {
-    _durabilityFlushTimer = null
-    flushStore('writer-append').catch(() => {})
-  }, 3000)
-  if (_durabilityFlushTimer && _durabilityFlushTimer.unref) _durabilityFlushTimer.unref()
+// Below APPEND_TIMEOUT_MS, so a write that waits for missing entries fails
+// instead of marking the base as broken.
+const OWN_LOG_WAIT_MS = 5000
+const newGuardedBase = (...args) => guardOwnLog(new Autobase(...args), { waitMs: OWN_LOG_WAIT_MS })
+
+// The local database has a store of its own. Save it just as soon as the groups'
+// store, or a crash leaves an event that others have but this device never shows.
+const flushLocalDb = createStoreFlusher({ getStore: () => db?.core?.core, warn: console.warn })
+function saveLocalDbOnWrite (core) {
+  let timer = null
+  core.on('append', () => {
+    if (timer) return
+    timer = setTimeout(() => { timer = null; flushLocalDb('local-write').catch(() => {}) }, 200)
+  })
 }
 
 // Interval flush so a busy device's first-ever flush is never the giant 64 MB
@@ -219,39 +222,12 @@ const _wakeup = new Wakeup()
 async function safeAppend (base, op, label) {
   if (!base) return false
   if (_degradedBases.has(base)) return false
-  if (writerRewindBlocked(base)) return false   // never append past a truncated tip -> fork
   const { ok, timedOut } = await raceAppend(base.append(op), APPEND_TIMEOUT_MS)
   if (timedOut) {
     _degradedBases.add(base)
     console.warn('[bare] append timed out (' + (label || '') + '); base flagged, skipping further appends')
-  } else if (ok) {
-    scheduleDurabilityFlush()
   }
   return ok
-}
-
-// Synchronous, never-throws guard on the writer-append path. Blocks the append
-// when our own writer core (base.local) is shorter than the longest copy a
-// connected peer advertises for it -- which can only mean we were truncated
-// (WAL loss), since nobody else signs our core. Appending past that tip would
-// fork it, so we kick off a background download of the original tail and skip
-// this append; it self-clears once we catch up. No peer connected =
-// authoritative, proceed.
-function writerRewindBlocked (base) {
-  try {
-    const local = base && base.local
-    if (!local || !local.peers || local.peers.length === 0) return false
-    let networkLen = 0
-    for (const p of local.peers) { const rl = (p && p.remoteLength) || 0; if (rl > networkLen) networkLen = rl }
-    const status = writerRewindStatus({ localLength: local.length, networkLength: networkLen })
-    if (!status.behind) { _rewoundBases.delete(base); return false }
-    if (!_rewoundBases.has(base)) {
-      _rewoundBases.add(base)
-      console.warn('[bare] writer rewind detected, pulling tail', status.downloadFrom, '->', status.downloadTo)
-    }
-    try { local.download({ start: status.downloadFrom, end: status.downloadTo }) } catch (e) { /* best-effort */ }
-    return true
-  } catch (e) { return false } // a guard bug must never block all appends
 }
 
 // Post-conflict seatbelt. A hypercore fork tears down sessions and leaks a
@@ -4030,7 +4006,7 @@ async function createGroup (name, metadata) {
   const encryptionKey = _hex32()
 
   // bootstrap=null mints a fresh Autobase key — that becomes the real groupKey.
-  const base = new Autobase(groupStore, null, {
+  const base = newGuardedBase(groupStore, null, {
     valueEncoding: 'json',
     open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
     apply: makeApply(groupId),
@@ -4154,7 +4130,7 @@ async function _joinGroupImpl (group) {
   }
   if (group.encryptionKey) baseOpts.encryptionKey = b4a.from(group.encryptionKey, 'hex')
 
-  const base = new Autobase(groupStore, bootstrap, baseOpts)
+  const base = newGuardedBase(groupStore, bootstrap, baseOpts)
   // Without an 'error' listener Autobase calls crashSoon() on internal
   // failures (e.g., Hypercore "Truncation breaks prologue" during drain),
   // killing the bare runtime. The listener turns those into recoverable
@@ -5008,7 +4984,7 @@ async function ensurePersonalBase () {
     // Autobase remembers the local key on the bootstrap core itself, so a new
     // namespace alone would reopen the old core. Name the writer explicitly.
     const keyPair = ns === 'personal' ? null : await personalStore.createKeyPair('local')
-    const base = new Autobase(personalStore, b4a.from(bootstrapHex, 'hex'), {
+    const base = newGuardedBase(personalStore, b4a.from(bootstrapHex, 'hex'), {
       ...(keyPair ? { keyPair } : {}),
       valueEncoding: 'json',
       open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
@@ -5133,7 +5109,7 @@ async function enablePersonalSync () {
 async function createPersonalBase (ns = null) {
   const personalStore = store.namespace(personalNamespace({ ns }))
   const keyPair = ns ? await personalStore.createKeyPair('local') : null
-  const base = new Autobase(personalStore, null, {
+  const base = newGuardedBase(personalStore, null, {
     ...(keyPair ? { keyPair } : {}),
     valueEncoding: 'json',
     open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
@@ -9812,6 +9788,7 @@ async function rebuildLocalDb () {
     await core.ready()
     db = new Hyperbee(core, { keyEncoding: 'utf-8', valueEncoding: 'json' })
     await db.ready()
+    saveLocalDbOnWrite(core)
 
     try { await fs.promises.rm(bakDir, { recursive: true, force: true }) } catch {}
 
@@ -10565,6 +10542,7 @@ async function _doInit (dir, attempt = 0) {
     await core.ready()
     db = new Hyperbee(core, { keyEncoding: 'utf-8', valueEncoding: 'json' })
     await db.ready()
+    saveLocalDbOnWrite(core)
 
     // Corestore for Autobase groups
     store = new Corestore(dataDir + '/store')
