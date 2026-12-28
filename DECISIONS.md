@@ -2,6 +2,14 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-28 - A device that lost its latest entries fetches them before writing
+Tier: T3 (pearpetal `proposals/2026-12-28-lost-entries-lock-up.md`, approved in PearPetal PR #207).
+Context: After a crash or power loss a device can hold fewer of its own entries than its peers. In `test/harness/lost-entries.js` a device that also lost its link and linked again forked its log and never synced again (2 of 2 runs), and a linked device no longer showed an event the others had (1 of 2).
+Choice: Every Autobase goes through `guardOwnLog` (`src/lib/ownLog.js`, a copy of `@peerloom/core`'s): each write is saved to disk 200 ms later, and missing entries are fetched before the next write, for up to 5 s. It replaces `rewindGuard`, which dropped the write and compared lengths only. The local database has a store of its own and is saved the same way. Every link gets a new writer key (`joinedNamespace`), and so does joining a shared calendar this device has nothing of (`localNamespace`), as in device-link 0.4.3.
+Why the new key: linking again passed 6 of 6 harness runs with the guard alone, then forked on an emulator with an iPhone Simulator. A device with an empty log can write before any peer has said how long that log was, and a peer that never saw it does not answer at all.
+Alternatives considered: Waiting for a peer's answer before the first write - rejected, every normal link then waits the full time. Depending on `@peerloom/core` - rejected, PearCal uses nothing else from it.
+Consequences: More small disk writes. A write waits up to 5 s instead of failing at once when entries are missing. A crash within 200 ms of a write can still lose it. After linking again the old link stays in the device list until it is removed.
+
 ## 2026-12-22 - Leaving a calendar is recorded in the personal base (#229)
 Tier: T2 (proposals/2026-12-22-leave-on-all-devices.md, PR #470 approved, built in PR #471).
 Context: Leaving on one device kept the calendar on linked ones. They listed the person again when they opened, and the calendar could come back on the device they left from.

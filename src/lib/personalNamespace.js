@@ -6,6 +6,13 @@
 // old base, and the device never receives anything again. Such a device opens
 // the joined base in a namespace of its own, stored as `ns` in
 // personalMeta:bootstrap. Everyone else stays in 'personal'.
+//
+// Every link gets a new name, so a new writer key: a device that lost the link
+// (power loss, wiped data) would otherwise write over the entries its old key
+// still has on the other devices, and nobody can tell it in time.
+
+const b4a = require('b4a')
+const { randomBytes } = require('hypercore-crypto')
 
 const DEFAULT_NS = 'personal'
 
@@ -14,14 +21,14 @@ function personalNamespace (meta) {
 }
 
 function joinedNamespace (baseKeyHex) {
-  return DEFAULT_NS + ':' + baseKeyHex
+  return DEFAULT_NS + ':' + baseKeyHex + ':' + b4a.toString(randomBytes(8), 'hex')
 }
 
-// The record to store when joining `baseKeyHex`. A device leaving another base
-// gets a new namespace; pairing again to the same base keeps what it has.
+// The record to store when joining `baseKeyHex`. Pairing again to the base the
+// device still has keeps its namespace.
 function joinedMeta (prev, baseKeyHex, now = Date.now()) {
   const switching = !!prev?.key && prev.key !== baseKeyHex
-  const ns = switching ? joinedNamespace(baseKeyHex) : prev?.ns
+  const ns = prev?.key === baseKeyHex ? prev.ns : joinedNamespace(baseKeyHex)
   const retiredWriter = switching ? null : prev?.retiredWriter
   return {
     switching,
