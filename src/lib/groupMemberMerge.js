@@ -31,6 +31,25 @@ function withViewMembers (outgoing, viewMembers) {
   return { ...outgoing, members: [...(outgoing.members ?? []), ...missing] }
 }
 
+// The group with the name, colour, emoji and icon the view has (TODO #227).
+function withViewLook (group, viewGroup) {
+  if (!group || !viewGroup) return group
+  return {
+    ...group,
+    name: viewGroup.name || group.name,
+    color: viewGroup.color || group.color,
+    emoji: viewGroup.emoji || group.emoji,
+    icon: viewGroup.icon ?? group.icon,
+  }
+}
+
+// Before a full-list write: a member who may not edit the group sends the
+// view's look, so a wrong local copy does not reach everyone.
+function outgoingLook (outgoing, viewGroup, selfId) {
+  if (!viewGroup || viewGroup.ownerId === selfId || (viewGroup.admins ?? []).includes(selfId)) return outgoing
+  return withViewLook(outgoing, viewGroup)
+}
+
 // A writable non-owner member who is neither in the view's members nor in its
 // removedMembers was dropped by mistake and should announce itself again.
 function needsSelfRepair (viewGroup, selfId) {
@@ -41,4 +60,4 @@ function needsSelfRepair (viewGroup, selfId) {
   return true
 }
 
-module.exports = { memberMergeRecord, withViewMembers, needsSelfRepair }
+module.exports = { memberMergeRecord, withViewMembers, withViewLook, outgoingLook, needsSelfRepair }

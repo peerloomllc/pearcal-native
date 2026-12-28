@@ -59,7 +59,7 @@ const { resetPlan } = require('./lib/resetPlan.js')
 const { classifySyncHealth, shouldStampSync } = require('./lib/syncHealth.js')
 const { classifyCalendarHealth } = require('./lib/calendarHealth.js')
 const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
-const { memberMergeRecord, withViewMembers, needsSelfRepair } = require('./lib/groupMemberMerge.js')
+const { memberMergeRecord, withViewMembers, withViewLook, outgoingLook, needsSelfRepair } = require('./lib/groupMemberMerge.js')
 const { LEFT_PREFIX, hasLeft, isNewJoin, leaveTime, joinTime } = require('./lib/leaveRecord.js')
 const { startLogRing, readLogTail } = require('./lib/logRing.js')
 const { personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore, holdsGrant } = require('./lib/personalNamespace.js')
@@ -4253,6 +4253,7 @@ async function _joinGroupImpl (group) {
 
   // Open succeeded — clear any prior broken marker so the UI banner goes away.
   await clearGroupBroken(group.id)
+  await takeViewLook(group.id, base).catch(e => console.warn('[group] look:', e?.message))
 
   // Non-owner: broadcast our member record to Autobase once we become writable.
   // This handles the case where the owner's iOS app was in the background when we
@@ -7553,7 +7554,8 @@ async function syncPutGroup (group) {
   // #207: a local copy behind this device's own view must not drop members
   // the view already has.
   const vNode = await base.view.get(NS.groups + group.id).catch(() => null)
-  await appendGroupWithAvatarSplit(base, withViewMembers(group, vNode?.value?.members))
+  const me = await getProfile().catch(() => null)
+  await appendGroupWithAvatarSplit(base, outgoingLook(withViewMembers(group, vNode?.value?.members), vNode?.value, me?.id))
 }
 
 async function syncDeleteGroup (groupId) {
@@ -7866,6 +7868,18 @@ async function bgSync () {
 // `opts` comes from the RN shell's AppState handler: `bgMs` is how long we were
 // away, `platform` is 'ios' | 'android'. Both are optional so older callers (and
 // the desktop shell, which doesn't send them) keep the old flush-only behaviour.
+// A local copy can hold a joiner's placeholder colour and emoji while the view
+// has the real ones (TODO #227).
+async function takeViewLook (groupId, base) {
+  const view = (await base.view.get(NS.groups + groupId).catch(() => null))?.value
+  const local = (await db.get(NS.groups + groupId).catch(() => null))?.value
+  if (!view || view.deleted || !local) return
+  const next = withViewLook(local, view)
+  if (['name', 'color', 'emoji', 'icon'].every(k => (next[k] ?? null) === (local[k] ?? null))) return
+  await putGroupRecord(groupId, next, 'takeViewLook')
+  emitSync(groupId, { groupChanged: true })
+}
+
 async function foregroundSync (opts = {}) {
   const bgMs = Number(opts?.bgMs) || 0
   // An iPhone that slept opens them again itself.
@@ -7910,6 +7924,7 @@ async function foregroundSync (opts = {}) {
           emitSync(groupId, { groupChanged: true })
         }
       }
+      await takeViewLook(groupId, base)
     } catch (e) { console.warn('[FGSYNC] error:', e.message) }
   }
   scheduleMorningDigest().catch(e => console.warn('morning digest fg:', e.message))
@@ -9566,7 +9581,8 @@ async function setMemberNickname (groupId, nickname) {
   }
   const base = bases.get(groupId)
   if (base) {
-    await appendGroupWithAvatarSplit(base, updatedGroup)
+    const vNode = await base.view.get(NS.groups + groupId).catch(() => null)
+    await appendGroupWithAvatarSplit(base, outgoingLook(updatedGroup, vNode?.value, memberId))
       .catch(e => console.error('[NICKNAME] sync error:', e.message))
   }
   emitSync(groupId, { groupChanged: true })
