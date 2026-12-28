@@ -7785,6 +7785,19 @@ function BottomSheet ({ onClose, children, zIndex = 200, closeRef }) {
   }, [])
   useEffect(() => { if (closeRef) closeRef.current = close }, [closing])
 
+  // With the keyboard open the page does not get smaller, it moves up, and the
+  // top of a tall sheet ends up off the screen. Fit the part still shown.
+  const [area, setArea] = useState(null)
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return
+    const fit = () => setArea(document.documentElement.clientHeight - vv.height > 100 ? { top: vv.offsetTop, height: vv.height } : null)
+    vv.addEventListener('resize', fit)
+    vv.addEventListener('scroll', fit)
+    return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit) }
+  }, [])
+  useEffect(() => { if (area) document.activeElement?.scrollIntoView({ block: 'nearest' }) }, [area?.height])
+
   function close () {
     if (closing) return
     setClosing(true)
@@ -7806,7 +7819,7 @@ function BottomSheet ({ onClose, children, zIndex = 200, closeRef }) {
   // position:fixed child, which would clip the scrim and land the sheet short of
   // the screen edge. Nested sheets (a confirm inside group settings) hit this.
   return createPortal(
-    <div style={{ position:'fixed', inset:0, zIndex, display:'flex', alignItems:'flex-end',
+    <div style={{ position:'fixed', left:0, right:0, top: area ? area.top : 0, height: area ? area.height : '100%', zIndex, display:'flex', alignItems:'flex-end',
       justifyContent:'center', background: visible && !closing ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0)',
       transition:`background ${DURATION}ms ease` }}
       onClick={close}>
@@ -7815,8 +7828,8 @@ function BottomSheet ({ onClose, children, zIndex = 200, closeRef }) {
           width: '100%', maxWidth: 430,
           background: 'var(--color-bg)',
           borderRadius: 'var(--radius-sheet) var(--radius-sheet) 0 0',
-          maxHeight: '80dvh', overflowY: 'auto', overflowX: 'hidden',
-          paddingBottom: 'calc(32px + 53px + var(--safe-area-bottom))',
+          maxHeight: area ? 'calc(100% - var(--safe-area-top))' : '80dvh', overflowY: 'auto', overflowX: 'hidden',
+          paddingBottom: area ? 32 : 'calc(32px + 53px + var(--safe-area-bottom))',
           transform: `translateY(${translateY})`,
           transition: `transform ${DURATION}ms cubic-bezier(0.32,0.72,0,1)`,
           WebkitOverflowScrolling: 'touch',
