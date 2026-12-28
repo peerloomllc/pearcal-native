@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { expandRecurring, withBirthdayTitle } from '../../ui-shared/index.js'
+import { expandRecurring, withBirthdayTitle, repeatDays, sameRepeatDays, firstRepeatDate, planDeleteFuture } from '../../ui-shared/index.js'
 
 // Mutation handlers for the desktop renderer. Mirrors the basic flow of
 // mobile App.jsx's saveEvent / deleteEvent at src/ui/App.jsx — write to
@@ -42,6 +42,7 @@ export function useEventActions ({ db, notifs, sync, profile, events, setEvents 
       (original.recurrenceNth ?? 0) !== (ev.recurrenceNth ?? 0) ||
       (original.recurrenceWeekday ?? 0) !== (ev.recurrenceWeekday ?? 0) ||
       (original.recurrenceInterval ?? 1) !== (ev.recurrenceInterval ?? 1) ||
+      !sameRepeatDays(original, ev) ||
       (original.recurrenceEnd ?? '') !== (ev.recurrenceEnd ?? '') ||
       !!original.repeatForever !== !!ev.repeatForever
     )
@@ -59,8 +60,11 @@ export function useEventActions ({ db, notifs, sync, profile, events, setEvents 
         anchorDate = sorted[0]?.date ?? ev.date
         toDelete = [...seriesOccs]
       } else {
-        toDelete = seriesOccs.filter(e => e.date >= ev.date)
+        // From where the edited event was, when its date moved forward.
+        const from = original.date < ev.date ? original.date : ev.date
+        toDelete = seriesOccs.filter(e => e.date >= from)
       }
+      if (repeatDays(ev) || repeatDays(original)) anchorDate = firstRepeatDate(anchorDate, ev)
       let maxVersion = 1
       for (const occ of seriesOccs) {
         const m = occ.id.match(/_v(\d+)/)
@@ -72,7 +76,7 @@ export function useEventActions ({ db, notifs, sync, profile, events, setEvents 
       // Ordinary edit propagated across the series.
       const PROPAGATE = ['title','allDay','endDate','start','end','color','colors','calendarId','desc','location',
                          'meetingLink','recurrence','recurrenceEnd','repeatForever','recurrenceNth',
-                         'recurrenceWeekday','recurrenceInterval','editPermission','rsvpEnabled','groups','invitees']
+                         'recurrenceWeekday','recurrenceInterval','recurrenceDays','editPermission','rsvpEnabled','groups','invitees']
       const patch = {}
       for (const k of PROPAGATE) if (k in ev) patch[k] = ev[k]
       occurrences = events
@@ -138,19 +142,32 @@ export function useEventActions ({ db, notifs, sync, profile, events, setEvents 
     })()
   }, [db, notifs, sync, profile, events, setEvents])
 
-  const deleteEvent = useCallback(async (id) => {
+  // scope for a repeating event (#257): 'one', 'future' (it and the later ones)
+  // or 'all'.
+  const deleteEvent = useCallback(async (id, scope = 'one') => {
     const ev = events.find(e => e.id === id)
     if (!ev) return
-    setEvents(prev => prev.filter(e => e.id !== id))
+    const by = { updatedByName: profile?.name ?? 'Someone', updatedById: profile?.id ?? '' }
+    let gone = [ev]
+    let ended = []
+    if (ev.recurrenceId && scope === 'all') gone = events.filter(e => !e.isShadow && e.recurrenceId === ev.recurrenceId)
+    if (ev.recurrenceId && scope === 'future') ({ gone, ended } = planDeleteFuture(events, ev))
+    ended = ended.map(e => ({ ...e, ...by }))
+    const goneIds = new Set(gone.map(e => e.id))
+    const endedById = new Map(ended.map(e => [e.id, e]))
+    setEvents(prev => prev.filter(e => !goneIds.has(e.id)).map(e => endedById.get(e.id) ?? e))
     if (!db) return
-    db.deleteEvent(ev.date, id).catch(() => {})
-    notifs?.cancelForEvent(id).catch(() => {})
-    for (const gid of ev.groups ?? []) {
-      sync?.deleteEvent(gid, id, ev.date,
-        profile?.name ?? 'Someone',
-        profile?.id ?? '',
-        ev.recurrenceId ?? '',
-        ev.title ?? '').catch(() => {})
+    for (const e of ended) {
+      db.putEvent(e).catch(err => console.warn('[PUT-EVENT-ERR]', err?.message))
+      for (const gid of e.groups ?? []) sync?.putEvent(gid, e).catch(err => console.warn('[SYNC-ERR]', err?.message))
+    }
+    for (const e of gone) {
+      db.deleteEvent(e.date, e.id).catch(() => {})
+      notifs?.cancelForEvent(e.id).catch(() => {})
+      for (const gid of e.groups ?? []) {
+        sync?.deleteEvent(gid, e.id, e.date, by.updatedByName, by.updatedById,
+          e.recurrenceId ?? '', e.title ?? '').catch(() => {})
+      }
     }
   }, [db, notifs, sync, profile, events, setEvents])
 

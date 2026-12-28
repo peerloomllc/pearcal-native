@@ -23,6 +23,12 @@ export {
   parseDate,
   FOREVER_INITIAL_WINDOW_MONTHS,
   planForeverExtensions,
+  planDeleteFuture,
+  repeatDays,
+  withRepeatDays,
+  moveRepeatDay,
+  sameRepeatDays,
+  firstRepeatDate,
 } from './lib/recurring.js'
 export { formatTime, formatRelativeTime, todayStr, dateStr } from './lib/time.js'
 export { birthdayTitle, withBirthdayTitle, parseBirthday, birthdayEvent, listBirthdays } from './lib/birthdays.js'

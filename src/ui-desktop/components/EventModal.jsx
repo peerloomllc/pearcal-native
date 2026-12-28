@@ -12,7 +12,9 @@ import { defaultReminders } from '../../lib/reminders.js'
 import { ReminderRows } from './ReminderRows.jsx'
 import { DEFAULT_EVENT_COLOR } from '../../ui-shared/lib/colors.js'
 import { addDays, timedEndDate, endsBeforeStart, moveStartKeepLength } from '../../ui-shared/lib/timedSpan.js'
+import { withRepeatDays, moveRepeatDay, parseDate } from '../../ui-shared/lib/recurring.js'
 import { TitleInput } from './TitleInput.jsx'
+import { ScopePrompt } from './ScopePrompt.jsx'
 import { canEditEvent, isHolidayEvent as isHoliday } from '../lib/eventPermissions.js'
 
 function makeEventId () {
@@ -194,6 +196,14 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
   const [repeatForever, setRepeatForever] = useState(!!initial?.repeatForever)
   const [recNth,       setRecNth]       = useState(initial?.recurrenceNth ?? 0)
   const [recWeekday,   setRecWeekday]   = useState(initial?.recurrenceWeekday ?? 0)
+  // The other weekdays of a weekly repeat; they follow the event's date (#257).
+  const [recDays,      setRecDays]      = useState(initial?.recurrenceDays ?? [])
+  const daysDateRef = useRef(date)
+  useEffect(() => {
+    const from = daysDateRef.current
+    daysDateRef.current = date
+    if (recDays.length && from !== date) setRecDays(moveRepeatDay(recDays, from, date))
+  }, [date])
   const [customMode,   setCustomMode]   = useState((initial?.recurrenceInterval ?? 1) > 1)
   const [intervalDraft, setIntervalDraft] = useState(null)
   const [scopePrompt,  setScopePrompt]  = useState(null)  // pending {ev, opts} for a series edit
@@ -277,7 +287,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
     const t = title.trim()
     if (!t || !date) return
     if (!allDay && !isRecurring && endsBeforeStart({ date, start, endDate, end })) { setTimeErr('The end must be after the start.'); return }
-    const ev = {
+    let ev = {
       id: initial?.id ?? makeEventId(),
       title: t,
       date,
@@ -314,6 +324,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
     // off the object entirely means putEvent won't touch the existing note.
     if (loaded) ev.privateNote = privateNote
     const opts = loaded ? { reminders } : {}
+    ev = withRepeatDays({ ...ev, recurrenceDays: recDays })
     if (mode === 'edit' && initial?.date && initial.date !== date) opts._prevDate = initial.date
     // Editing one occurrence of a series → ask whether to apply to this / future
     // / all before committing (the chosen scope drives regeneration upstream).
@@ -324,7 +335,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
   function handleDelete () {
     if (isReadOnly) return
     if (mode !== 'edit' || !initial?.id) return
-    if (!confirm('Delete "' + (initial.title ?? 'this event') + '"?')) return
+    if (!initial.recurrenceId && !confirm('Delete "' + (initial.title ?? 'this event') + '"?')) return
     onDelete(initial.id)
   }
 
@@ -514,6 +525,14 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
                 <option value="yearly">{recInterval === 1 ? 'year' : 'years'}</option>
               </select>
             </div>
+          </div>
+        )}
+
+        {(recurrence === 'weekly' || recurrence === 'biweekly') && date && (
+          <div style={{ marginBottom: 12 }}>
+            <div style={label}>On</div>
+            <RepeatDayButtons tokens={tokens} date={date} days={recDays} weekStart={profile?.weekStart ?? 0}
+                              onChange={setRecDays} />
           </div>
         )}
 
@@ -729,32 +748,38 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
 
         {/* Series-edit scope chooser (parity with mobile's bottom sheet) */}
         {scopePrompt && (
-          <div onClick={() => setScopePrompt(null)}
-               style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 110,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <div onClick={e => e.stopPropagation()}
-                 style={{ background: tokens.surface, border: `1px solid ${tokens.border}`,
-                          borderRadius: 10, padding: 20, width: 320, maxWidth: '90vw',
-                          boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }}>
-              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Apply changes to…</div>
-              <div style={{ fontSize: 12, color: tokens.muted, marginBottom: 14 }}>
-                This is a repeating event.
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {[['one', 'This event only'], ['future', 'This and following events'], ['all', 'All events in the series']].map(([s, lbl]) => (
-                  <button key={s}
-                          onClick={() => { const p = scopePrompt; setScopePrompt(null); onSave(p.ev, { ...p.opts, scope: s }) }}
-                          style={{ ...btnBase, textAlign: 'left', padding: '9px 12px' }}>
-                    {lbl}
-                  </button>
-                ))}
-                <button onClick={() => setScopePrompt(null)}
-                        style={{ ...btnBase, textAlign: 'center', marginTop: 4, opacity: 0.7 }}>Cancel</button>
-              </div>
-            </div>
-          </div>
+          <ScopePrompt tokens={tokens} title="Apply changes to…"
+                       onChoose={scope => { const p = scopePrompt; setScopePrompt(null); onSave(p.ev, { ...p.opts, scope }) }}
+                       onCancel={() => setScopePrompt(null)} />
         )}
       </div>
+    </div>
+  )
+}
+
+// The weekdays a weekly event repeats on (#257). The day of the event's own
+// date is always one of them.
+function RepeatDayButtons ({ tokens, date, days, weekStart, onChange }) {
+  const own = parseDate(date).getDay()
+  const chosen = new Set([...days, own])
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+      {[0, 1, 2, 3, 4, 5, 6].map(i => {
+        const d = (i + weekStart) % 7
+        const on = chosen.has(d)
+        const name = new Date(2023, 0, 1 + d).toLocaleDateString('en-US', { weekday: 'long' })
+        return (
+          <button key={d} type="button" title={name} aria-label={name} aria-pressed={on} disabled={d === own}
+                  onClick={() => onChange([...chosen].filter(x => x !== d).concat(on ? [] : [d]))}
+                  style={{ width: 32, height: 32, padding: 0, borderRadius: '50%', fontSize: 13, fontFamily: tokens.font,
+                           cursor: d === own ? 'default' : 'pointer',
+                           border: `1px solid ${on ? tokens.accent : tokens.border}`,
+                           background: on ? tokens.accent : 'transparent',
+                           color: on ? '#fff' : tokens.text }}>
+            {name[0]}
+          </button>
+        )
+      })}
     </div>
   )
 }

@@ -66,3 +66,15 @@ test('import: a series moves as a whole', async () => {
   assert.equal(span(e), '2026-06-01 19:00 20:00')
   assert.deepEqual(expandRecurring({ id: 'a', ...e }).map(o => o.date), ['2026-06-01', '2026-07-06', '2026-08-03'])
 })
+
+test('a repeat on several weekdays moves to our days with its start (#257)', async () => {
+  const at = async rule => read('DTSTART;TZID=Asia/Tokyo:20270105T080000', 'RRULE:' + rule)
+  // Tuesday and Thursday 08:00 in Tokyo are Monday and Wednesday 17:00 here.
+  const e = await at('FREQ=WEEKLY;BYDAY=TU,TH;COUNT=4')
+  assert.deepEqual([e.date, e.start, e.recurrenceDays, e.recurrenceEnd], ['2027-01-04', '17:00', [1, 3], '2027-01-13'])
+  // Skipping weeks, Monday becomes the Sunday of the week before.
+  const skip = await read('DTSTART;TZID=Asia/Tokyo:20270104T080000', 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU;COUNT=4')
+  assert.deepEqual([skip.date, skip.recurrence, skip.recurrenceDays], ['2027-01-03', 'none', undefined])
+  const web = await feed('DTSTART;TZID=Asia/Tokyo:20270104T080000', 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU;COUNT=4')
+  assert.deepEqual(web.map(o => o.date), ['2027-01-03', '2027-01-04', '2027-01-17', '2027-01-18'])
+})

@@ -48,6 +48,7 @@ import {
   eventColors, memberColorFor, memberColorIndexed, derivedEventColors,
   stripeBackground, leftStripeStyle, dotBackground,
   expandRecurring, stepRecurrenceDate, fmtDate, parseDate,
+  planDeleteFuture, repeatDays, withRepeatDays, moveRepeatDay, sameRepeatDays, firstRepeatDate,
   withBirthdayTitle, parseBirthday, birthdayEvent, listBirthdays, planForeverExtensions,
   formatTime, formatRelativeTime, todayStr, dateStr, formatBytes,
   getUSFederalHolidays, getCanadaHolidays, getBitcoinHolidays, getUKHolidays, HOLIDAY_COUNTRIES, filterHolidayCountries,
@@ -1156,7 +1157,8 @@ export default function App ({ db, notifs, sync }) {
       original.recurrence !== ev.recurrence ||
       (original.recurrenceNth ?? 0) !== (ev.recurrenceNth ?? 0) ||
       (original.recurrenceWeekday ?? 0) !== (ev.recurrenceWeekday ?? 0) ||
-      (original.recurrenceInterval ?? 1) !== (ev.recurrenceInterval ?? 1)
+      (original.recurrenceInterval ?? 1) !== (ev.recurrenceInterval ?? 1) ||
+      !sameRepeatDays(original, ev)
     )
     // End-date / repeat-forever change on a series (TODO #102 follow-up). Like a
     // frequency change, this can't be a metadata patch — extending the end must
@@ -1181,8 +1183,11 @@ export default function App ({ db, notifs, sync }) {
         anchorDate = sorted[0]?.date ?? ev.date
         toDelete = [...seriesOccs]
       } else {
-        toDelete = seriesOccs.filter(e => e.date >= ev.date)
+        // From where the edited event was, when its date moved forward.
+        const from = original.date < ev.date ? original.date : ev.date
+        toDelete = seriesOccs.filter(e => e.date >= from)
       }
+      if (repeatDays(ev) || repeatDays(original)) anchorDate = firstRepeatDate(anchorDate, ev)
       // Pick a fresh version suffix that doesn't collide with prior regens.
       let maxVersion = 1
       for (const occ of seriesOccs) {
@@ -1200,7 +1205,7 @@ export default function App ({ db, notifs, sync }) {
       const PROPAGATE = ['title','allDay','start','end','reminder',
                          ...(options.propagateGroups ? ['groups','invitees'] : []),
                          'color','desc','location','meetingLink','rsvpEnabled','recurrence','recurrenceEnd','calendarId',
-                         'repeatForever','recurrenceNth','recurrenceWeekday','recurrenceInterval','editPermission']
+                         'repeatForever','recurrenceNth','recurrenceWeekday','recurrenceInterval','recurrenceDays','editPermission']
       const patch = {}
       for (const k of PROPAGATE) patch[k] = ev[k]
       const spanDays = ev.allDay ? dateSpanDays(ev.date, ev.endDate) : 0
@@ -1445,6 +1450,41 @@ export default function App ({ db, notifs, sync }) {
     setModal(null)
     notifs?.reconcile?.()
   }, [db, notifs, sync, events, profile])
+
+  // "This & Future" (#257). Reaches the same people as deleting one event does:
+  // everyone when I created it, otherwise only me. My busy-time forwards of the
+  // deleted events go with them (the effect below).
+  const deleteFutureEvents = useCallback(async ev => {
+    if (!db) return
+    const { gone, ended } = planDeleteFuture(events, ev)
+    if (gone.length === events.filter(e => !e.isShadow && e.recurrenceId === ev.recurrenceId).length) {
+      return deleteEventSeries(ev.recurrenceId)
+    }
+    const me = { updatedByName: profile?.name ?? 'Someone', updatedById: profile?.id ?? '' }
+    const isMine = e => !!e.creatorId && e.creatorId === profile?.id
+    const goneIds = new Set(gone.map(e => e.id))
+    const endedById = new Map(ended.map(e => [e.id, e]))
+    setEvents(prev => prev.filter(e => !goneIds.has(e.id)).map(e => endedById.get(e.id) ?? e))
+    setModal(null)
+    // All local writes at once: one at a time takes over 10 seconds for a year
+    // of events on a slow phone, and closing the app then left the rest behind.
+    const kept = ended.map(e => isMine(e) ? { ...e, ...me } : e)
+    await Promise.all([
+      ...kept.map(e => db.putEvent(e)),
+      ...gone.map(e => isMine(e) || !e.groups?.length ? db.deleteEvent(e.date, e.id) : db.localDeleteEvent(e.date, e.id)),
+    ].map(p => p.catch(() => {})))
+    for (const e of gone) {
+      notifs?.cancelForEvent(e.id)?.catch(() => {})
+      if (!isMine(e)) continue
+      for (const gid of e.groups ?? []) {
+        await sync?.deleteEvent(gid, e.id, e.date, me.updatedByName, me.updatedById, e.recurrenceId, e.title ?? '').catch(() => {})
+      }
+    }
+    for (const e of kept.filter(isMine)) {
+      for (const gid of e.groups ?? []) await sync?.putEvent(gid, e).catch(() => {})
+    }
+    notifs?.reconcile?.()
+  }, [db, notifs, sync, events, profile, deleteEventSeries])
 
   // Keep my busy-time shadows in lockstep with their source events. Runs on
   // every events change: (1) deletes my shadows whose source has disappeared
@@ -2179,6 +2219,7 @@ export default function App ({ db, notifs, sync }) {
                   recurrence: ev.recurrence ?? 'none', recurrenceId: '', recurrenceEnd: ev.recurrenceEnd ?? '',
                   recurrenceNth: ev.recurrenceNth ?? 0, recurrenceWeekday: ev.recurrenceWeekday ?? 0,
                   recurrenceInterval: ev.recurrenceInterval ?? 1, repeatForever: !!ev.repeatForever,
+                  ...(ev.recurrenceDays && { recurrenceDays: ev.recurrenceDays }),
                   editPermission: 'everyone', creatorId: profile?.id ?? '',
                   ...(keptGroups.length === 0 && calId !== 'default' ? { calendarId: calId } : {}),
                   ...(keptGroups.length === 0 && calColor ? { color: calColor } : {}),
@@ -2234,6 +2275,19 @@ export default function App ({ db, notifs, sync }) {
                   })
                 } else {
                   deleteEvent(ev.id)
+                }
+              } else if (scope === 'future') {
+                if (isCreator) {
+                  setConfirmSheet({
+                    title: 'Delete This & Future?',
+                    message: 'This event and all later ones in the series will be permanently deleted for everyone. This cannot be undone.',
+                    icon: <Trash size={36} weight="regular" color="var(--color-destructive)" />,
+                    confirmLabel: 'Delete',
+                    dangerous: true,
+                    onConfirm: () => deleteFutureEvents(ev),
+                  })
+                } else {
+                  deleteFutureEvents(ev)
                 }
               } else {
                 if (isCreator) {
@@ -5172,6 +5226,13 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
   // cleared and retyped without the controlled value snapping back mid-edit.
   const [customMode, setCustomMode] = useState(() => (modal.event?.recurrenceInterval ?? 1) > 1)
   const [intervalDraft, setIntervalDraft] = useState(null)
+  // The chosen weekdays follow the event's date (#257).
+  const daysDateRef = useRef(ev.date)
+  useEffect(() => {
+    const from = daysDateRef.current
+    daysDateRef.current = ev.date
+    if (ev.recurrenceDays && from !== ev.date) set('recurrenceDays', moveRepeatDay(ev.recurrenceDays, from, ev.date))
+  }, [ev.date])
 
   // Per-user busy-time forwards for this event, derived ONCE on modal open
   // from existing shadows I authored. Frozen in initialForwardsRef so the
@@ -5361,7 +5422,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
     if (!ev.allDay && !timedRepeats && endsBeforeStart(ev)) { setTimeErr('The end must be after the start.'); return }
     setTimeErr('')
     // Repeating timed events cannot span days yet (TODO #198).
-    const out = (!ev.allDay && timedRepeats && ev.endDate) ? { ...ev, endDate: '' } : ev
+    const out = withRepeatDays((!ev.allDay && timedRepeats && ev.endDate) ? { ...ev, endDate: '' } : ev)
     // Edit mode: fire forward diff immediately against current events. Create
     // mode: hand myForwards off to saveEvent so it can fan out against the
     // newly-expanded occurrences (which aren't in events state yet).
@@ -5783,6 +5844,12 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                       </div>
                     )
                   })()}
+                  {(ev.recurrence === 'weekly' || ev.recurrence === 'biweekly') && ev.date && (
+                    <div><Label>On</Label>
+                      <RepeatDayButtons date={ev.date} days={ev.recurrenceDays} weekStart={profile?.weekStart ?? 0}
+                        onChange={days => set('recurrenceDays', days)} />
+                    </div>
+                  )}
                   <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                     <span style={{ fontSize:14, color: colors.text.primary }}>Repeat forever</span>
                     <Toggle val={!!ev.repeatForever} accent={colors.primary}
@@ -7508,6 +7575,33 @@ function ScopeSheet ({ ev, onSave, onDismiss, closeRef }) {
   )
 }
 
+// The weekdays a weekly event repeats on (#257). The day of the event's own
+// date is always one of them.
+function RepeatDayButtons ({ date, days, weekStart, onChange }) {
+  const own = parseDate(date).getDay()
+  const chosen = new Set([...(days ?? []), own])
+  return (
+    <div style={{ display:'flex', justifyContent:'space-between' }}>
+      {[0, 1, 2, 3, 4, 5, 6].map(i => {
+        const d = (i + weekStart) % 7
+        const on = chosen.has(d)
+        const name = new Date(2023, 0, 1 + d).toLocaleDateString('en-US', { weekday:'long' })
+        return (
+          <button key={d} type="button" aria-label={name} aria-pressed={on} disabled={d === own}
+            onClick={() => onChange([...chosen].filter(x => x !== d).concat(on ? [] : [d]))}
+            style={{ width:40, height:40, padding:0, borderRadius:'50%', fontFamily:FONT, fontSize:14,
+              display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer',
+              border: `1px solid ${on ? colors.primary : colors.border}`,
+              background: on ? colors.primary : 'transparent',
+              color: on ? colors.text.onPrimary : colors.text.primary }}>
+            {name[0]}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 // ─── Delete Scope Sheet (recurring delete) ────────────────────────────────────
 function DeleteScopeSheet ({ onChoose, onDismiss, closeRef }) {
   const bsCloseRef = useRef(null)
@@ -7526,30 +7620,18 @@ function DeleteScopeSheet ({ onChoose, onDismiss, closeRef }) {
   }
   return (
     <BottomSheet onClose={onDismiss} zIndex={250} closeRef={bsCloseRef}>
-      <div style={{ padding:'24px 20px 8px', display:'flex', flexDirection:'column', alignItems:'center', gap:12, textAlign:'center' }}>
+      <div style={{ padding:'24px 20px 8px', display:'flex', flexDirection:'column', alignItems:'center', gap:10, textAlign:'center' }}>
         <div style={{ marginBottom:4 }}><Trash size={28} weight="regular" color="var(--color-destructive)" /></div>
         <div style={{ fontSize:17, color: colors.text.primary }}>Delete recurring event</div>
         <div style={{ fontSize:14, color:'var(--color-muted)', lineHeight:1.5 }}>
-          Delete just this event, or the entire series?
+          Delete just this event, this and future events, or every event in the series?
         </div>
-        <div style={{ display:'flex', gap:10, width:'100%', marginTop:8 }}>
-          <button onClick={() => pickDeleteScope('one')}
-            style={{ flex:1, padding:'12px', borderRadius:12, border:'none', fontFamily:FONT,
-              background:'var(--color-destructive)', color:'#fff', fontSize:14, cursor:'pointer' }}>
-            This Event
-          </button>
-          <button onClick={() => pickDeleteScope('all')}
-            style={{ flex:1, padding:'12px', borderRadius:12, border:'none', fontFamily:FONT,
-              background:'var(--color-destructive)', color:'#fff', fontSize:14, cursor:'pointer' }}>
-            Entire Series
-          </button>
-        </div>
-        <button onClick={() => bsCloseRef.current?.()}
-          style={{ width:'100%', padding:'12px', borderRadius:12, border:`1px solid var(--color-border)`,
-            fontFamily:FONT, background:'transparent', color:'var(--color-text)',
-            fontSize:14, cursor:'pointer', marginBottom:8 }}>
+        <Button variant="danger" onClick={() => pickDeleteScope('one')}>This Event</Button>
+        <Button variant="danger" onClick={() => pickDeleteScope('future')}>This & Future</Button>
+        <Button variant="danger" onClick={() => pickDeleteScope('all')}>Entire Series</Button>
+        <Button variant="secondary" onClick={() => bsCloseRef.current?.()} style={{ marginBottom:8 }}>
           Cancel
-        </button>
+        </Button>
       </div>
     </BottomSheet>
   )

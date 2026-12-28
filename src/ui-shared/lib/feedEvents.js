@@ -36,6 +36,7 @@ export function feedEvents (sub, text, today = new Date(), tzName = undefined) {
       recurrenceNth: p.recurrenceNth ?? 0,
       recurrenceWeekday: p.recurrenceWeekday ?? 0,
       recurrenceInterval: p.recurrenceInterval ?? 1,
+      ...(p.recurrenceDays && { recurrenceDays: p.recurrenceDays }),
       recurrenceId: '',
       creatorId: 'web-calendar',
       editPermission: 'creator',

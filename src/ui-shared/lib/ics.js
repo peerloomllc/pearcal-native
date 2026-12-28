@@ -2,7 +2,7 @@
 // Lifted unchanged from src/ui/App.jsx during the desktop-renderer fork
 // so both UIs can import without dragging the whole calendar component.
 
-import { expandRecurring, stepRecurrenceDate, fmtDate, parseDate } from './recurring.js'
+import { expandRecurring, stepRecurrenceDate, repeatDays, sameRepeatDays, fmtDate, parseDate } from './recurring.js'
 import { withBirthdayTitle, birthdayTitle } from './birthdays.js'
 import { timedEndDate, addDays } from './timedSpan.js'
 import { resolveZone, convertTime, eventToLocal } from './timeZones.js'
@@ -59,9 +59,21 @@ export function rruleToRecurrence (rrule, date, today = new Date()) {
     if (parts.BYDAY || parts.BYMONTH || parts.BYMONTHDAY) return null
     rec.recurrence = 'daily'; rec.recurrenceInterval = interval
   } else if (parts.FREQ === 'WEEKLY') {
-    if ((parts.BYDAY && parts.BYDAY !== wd) || parts.BYMONTH || parts.BYMONTHDAY) return null
+    if (parts.BYMONTH || parts.BYMONTHDAY) return null
     if (interval === 2) rec.recurrence = 'biweekly'
     else { rec.recurrence = 'weekly'; rec.recurrenceInterval = interval }
+    if (parts.BYDAY && parts.BYDAY !== wd) {
+      const days = parts.BYDAY.split(',').map(d => _WEEKDAYS.indexOf(d))
+      if (days.includes(-1) || !days.includes(start.getDay())) return null
+      rec.recurrenceDays = days
+      // PearCal's weeks start on Monday. Another start only matters when weeks
+      // are skipped and it puts the days in another order.
+      const weekStart = parts.WKST ? _WEEKDAYS.indexOf(parts.WKST) : 1
+      const order = repeatDays(rec)
+      if (interval > 1 && order && order.some((d, i) => i && (d - weekStart + 7) % 7 < (order[i - 1] - weekStart + 7) % 7)) return null
+      if (order) rec.recurrenceDays = order
+      else delete rec.recurrenceDays
+    }
   } else if (parts.FREQ === 'MONTHLY') {
     if (parts.BYMONTH || !dayOk) return null
     if (parts.BYDAY) {
@@ -118,6 +130,17 @@ function _seriesToLocal (ev) {
     const d = parseDate(out.date)
     out.recurrenceNth = Math.min(4, Math.ceil(d.getDate() / 7))
     out.recurrenceWeekday = d.getDay()
+  }
+  if (out.recurrenceDays) {
+    const moved = out.recurrenceDays.map(d => (d + days + 7) % 7)
+    // Skipping weeks, a day that crosses into another week no longer fits the
+    // rule, so the event comes in once.
+    const skips = out.recurrence === 'biweekly' || out.recurrenceInterval > 1
+    out.recurrenceDays = moved
+    if (skips && String(repeatDays(out)) !== String(moved)) {
+      delete out.recurrenceDays
+      Object.assign(out, { recurrence: 'none', recurrenceEnd: '', repeatForever: false })
+    }
   }
   return out
 }
@@ -306,7 +329,7 @@ function _collapseSeries (occs) {
   if (!first.recurrence || first.recurrence === 'none') return null
   if (!first.repeatForever && !first.recurrenceEnd) return null
   const ruleKeys = ['recurrence', 'recurrenceInterval', 'recurrenceNth', 'recurrenceWeekday', 'recurrenceEnd', 'repeatForever', 'endDate']
-  if (sorted.some(o => ruleKeys.some(k => (o[k] ?? '') !== (first[k] ?? '')))) return null
+  if (sorted.some(o => ruleKeys.some(k => (o[k] ?? '') !== (first[k] ?? '')) || !sameRepeatDays(o, first))) return null
   const expected = _expectedOccurrences(first, last)
   if (expected.length !== sorted.length) return null
   for (let i = 0; i < sorted.length; i++) {
@@ -324,6 +347,8 @@ function _collapseSeries (occs) {
   } else if (first.recurrence === 'yearly') rule = 'FREQ=YEARLY'
   else return null
   if (n > 1 && ['daily', 'weekly', 'monthly', 'yearly'].includes(first.recurrence)) rule += ';INTERVAL=' + n
+  const days = repeatDays(first)
+  if (days) rule += ';BYDAY=' + days.map(d => _WEEKDAYS[d]).join(',')
   // UNTIL takes the same value type as DTSTART (RFC 5545 3.3.10).
   if (!first.repeatForever) {
     rule += ';UNTIL=' + _icsDate(first.recurrenceEnd) + (first.allDay ? '' : 'T235959')
