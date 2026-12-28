@@ -19,6 +19,7 @@ import { WeekView } from './components/WeekView.jsx'
 import { MonthView } from './components/MonthView.jsx'
 import { AgendaView } from './components/AgendaView.jsx'
 import { EventModal } from './components/EventModal.jsx'
+import { ScopePrompt } from './components/ScopePrompt.jsx'
 import { EventInspector } from './components/EventInspector.jsx'
 import { ContextMenu } from './components/ContextMenu.jsx'
 import { CommandPalette } from './components/CommandPalette.jsx'
@@ -466,8 +467,15 @@ export default function App ({ db, notifs, sync }) {
   // `creatorId` through produced a copy attributed to someone else which, if it
   // was also "Only me", the duplicator could not then edit (#162).
   function duplicateOf (ev) {
-    return { ...ev, id: undefined, recurrence: 'none', recurrenceId: '',
+    return { ...ev, id: undefined, recurrence: 'none', recurrenceDays: undefined, recurrenceId: '',
              creatorId: profile?.id ?? '', rsvpEnabled: false }
+  }
+
+  // A repeating event asks which ones to delete first (#257).
+  const [deletePrompt, setDeletePrompt] = useState(null)
+  function requestDelete (ev) {
+    if (ev.recurrenceId) setDeletePrompt(ev)
+    else deleteEvent(ev.id)
   }
 
   function buildEventContextItems (ev, anchorX, anchorY) {
@@ -481,7 +489,7 @@ export default function App ({ db, notifs, sync }) {
       { label: 'Duplicate', onClick: () => setModal({ mode: 'create', initial: duplicateOf(ev), anchor }) },
       ...(mayEdit ? [
         { divider: true },
-        { label: 'Delete', danger: true, onClick: () => deleteEvent(ev.id) },
+        { label: 'Delete', danger: true, onClick: () => requestDelete(ev) },
       ] : []),
     ]
   }
@@ -734,7 +742,7 @@ export default function App ({ db, notifs, sync }) {
           use24h={use24h}
           db={db}
           onSave={(ev, opts) => { saveEvent(ev, opts); setModal(null) }}
-          onDelete={(id) => { deleteEvent(id); setModal(null) }}
+          onDelete={() => { requestDelete(modal.initial); setModal(null) }}
           onClose={() => setModal(null)}
         />
       )}
@@ -749,7 +757,7 @@ export default function App ({ db, notifs, sync }) {
           canEdit={canEditEvent(inspector.ev, profile?.id)}
           sync={sync}
           onEdit={() => openEditModal(inspector.ev, { x: inspector.x, y: inspector.y })}
-          onDelete={() => { deleteEvent(inspector.ev.id); setInspector(null) }}
+          onDelete={() => { requestDelete(inspector.ev); setInspector(null) }}
           onDuplicate={() => {
             const anchor = { x: inspector.x, y: inspector.y }
             setInspector(null)
@@ -757,6 +765,11 @@ export default function App ({ db, notifs, sync }) {
           }}
           onClose={() => setInspector(null)}
         />
+      )}
+      {deletePrompt && (
+        <ScopePrompt tokens={tokens} title="Delete which events?" danger
+                     onChoose={scope => { deleteEvent(deletePrompt.id, scope); setDeletePrompt(null) }}
+                     onCancel={() => setDeletePrompt(null)} />
       )}
       {linkNotice && (
         <div onMouseDown={() => setLinkNotice(null)} style={{
@@ -862,6 +875,7 @@ export default function App ({ db, notifs, sync }) {
                 recurrence: ev.recurrence ?? 'none', recurrenceId: '', recurrenceEnd: ev.recurrenceEnd ?? '',
                 recurrenceNth: ev.recurrenceNth ?? 0, recurrenceWeekday: ev.recurrenceWeekday ?? 0,
                 recurrenceInterval: ev.recurrenceInterval ?? 1,
+                ...(ev.recurrenceDays && { recurrenceDays: ev.recurrenceDays }),
                 repeatForever: !!ev.repeatForever, rsvpEnabled: false,
                 editPermission: keptGroups.length ? 'everyone' : 'creator',
                 creatorId: profile?.id ?? 'unknown',
