@@ -170,7 +170,7 @@ export async function handleInviteLink (url, db, sync, onJoined, nickname = null
 // Link building and parsing now live in the shared CJS lib so the Bare worklet
 // can mint an invite from the AUTHORITATIVE group record (#164). Re-exported
 // unchanged so every existing import keeps working.
-export { buildInviteLink, buildReinviteLink, parseInviteLink } from './lib/inviteLink.js'
+export { buildInviteLink, buildReinviteLink, parseInviteLink, plainInvite } from './lib/inviteLink.js'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 

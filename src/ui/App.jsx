@@ -13,7 +13,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { handleInviteLink } from '../invite.js'
+import { handleInviteLink, plainInvite } from '../invite.js'
 import { SEEDER_PAIR_SCAN_TIMEOUT_MS, secondsRemaining, formatCountdown } from '../lib/seederPairTiming.js'
 import { joinOutcomeMessage, isBenignJoinOutcome } from '../lib/joinOutcome.js'
 import { checkIncomingInvite, BAD_LINK_TITLE, BAD_LINK_MESSAGE } from '../lib/incomingInvite.js'
@@ -1611,6 +1611,7 @@ export default function App ({ db, notifs, sync }) {
 
   function openPendingJoin(url) {
     if (isPairLink(url)) { setPendingLink(url); return }
+    url = plainInvite(url)
     // A link that cannot be read gets a plain message instead of an empty
     // "Join a group" sheet. Cold and warm links both arrive here.
     if (!checkIncomingInvite(url).ok) {
@@ -2476,7 +2477,7 @@ export default function App ({ db, notifs, sync }) {
                 const linked = devices.some(d => !d.isThisDevice)
                 raise({
                   title: 'Leave Group?',
-                  message: `You'll be removed from "${req.g.name}" and lose access to shared events.${linked ? ' This also removes it from your other linked devices.' : ''}`,
+                  message: `You'll be removed from "${req.g.name}" and its events disappear from this device.${linked ? ' This also removes it from your other linked devices.' : ''}`,
                   icon: <SignOut size={36} weight="regular" color="var(--color-destructive)" />,
                   confirmLabel: 'Leave',
                   dangerous: true,
@@ -2513,7 +2514,7 @@ export default function App ({ db, notifs, sync }) {
                 const member = req.g.members.find(m => m.id === req.memberId)
                 raise({
                   title: `Remove ${member?.name ?? 'Member'}?`,
-                  message: `They will be removed from "${req.g.name}" and lose access to shared events.`,
+                  message: `They come off the list of "${req.g.name}". This is not a lock: they keep the events they have, and a phone they still have could get back in. To keep new events from them for good, make a new group without them.`,
                   icon: <User size={36} weight="regular" color="var(--color-muted)" />,
                   confirmLabel: 'Remove',
                   dangerous: true,
@@ -2523,7 +2524,7 @@ export default function App ({ db, notifs, sync }) {
                 const member = (req.g.removedMembers ?? []).find(m => (m.id ?? m) === req.memberId)
                 raise({
                   title: `Permanently delete ${member?.name ?? 'member'}?`,
-                  message: `This will remove all traces of this member ID from all devices. They can still rejoin with a new invite.`,
+                  message: `This will remove all traces of this member ID from all devices. They can still rejoin with an invite link.`,
                   icon: <Trash size={36} weight="regular" color="#D45F7A" />,
                   confirmLabel: 'Delete',
                   dangerous: true,
@@ -6306,7 +6307,7 @@ function JoinGroupModal ({ onClose, closeRef, db, sync, onJoined, onPendingJoin 
   }, [])
 
   function handlePasteJoin () {
-    const url = lowerScheme(pasteUrl.trim())
+    const url = plainInvite(lowerScheme(pasteUrl.trim()))
     if (!url.startsWith('https://peerloomllc.com/join') && !url.startsWith('pear://pearcal/join') && !url.startsWith('pearcal://join')) { setPasteErr('Not a valid PearCal invite link.'); return }
     const groupName = (() => { try { return new URL(url).searchParams.get('name') || 'a group' } catch { return 'a group' } })()
     bsCloseRef.current?.()
@@ -6952,7 +6953,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
               {section('REJOIN REQUESTS')}
               <div style={{ fontSize:12, color:colors.text.muted, marginBottom:8, lineHeight:1.5 }}>
                 Someone you previously removed has returned with a matching recovery phrase.
-                Approve to restore them as a member, or deny to keep them out.
+                Approve to restore them as a member, or deny to keep them off the list.
               </div>
               <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
                 {rejoinRequests.map(r => (
@@ -7351,7 +7352,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                     fontFamily:FONT, color:'#D45F7A', fontSize:14, cursor:'pointer',
                     textAlign:'left', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
                   <span style={{ display:'flex', alignItems:'center', gap:6 }}><SignOut size={16} weight="regular" /> Leave Group</span>
-                  <span style={{ fontSize:12, color:colors.text.muted }}>You'll lose access to shared events</span>
+                  <span style={{ fontSize:12, color:colors.text.muted }}>Its events disappear from your devices</span>
                 </button>
               )}
               {isOwner && (
@@ -9083,7 +9084,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
     try {
       const res = await db.removeDeviceFromList(writerKey)
       if (res && res.ok === false) {
-        setRemoveDeviceErr(res.reason === 'not_writable' ? 'Cannot remove device while offline or syncing.' : (res.reason || 'Could not remove device.'))
+        setRemoveDeviceErr(res.reason === 'not_writable' ? 'Cannot hide device while offline or syncing.' : (res.reason || 'Could not hide device.'))
         setRemovingKey(null)
         return
       }
@@ -9092,7 +9093,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       setRemoveConfirmKey(null)
     } catch (e) {
       console.error('removeDeviceFromList failed', e)
-      setRemoveDeviceErr(e?.message || 'Could not remove device.')
+      setRemoveDeviceErr(e?.message || 'Could not hide device.')
     }
     setRemovingKey(null)
   }
@@ -9420,7 +9421,8 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                     ) : isConfirmingRemove ? (
                       <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
                         <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.5, textAlign:'center' }}>
-                          Remove <span style={{ color: colors.text.primary, fontWeight:500 }}>{label}</span> from your devices list?
+                          <div style={{ color: colors.text.primary, fontWeight:500 }}>Hide {label} from your devices?</div>
+                          It keeps syncing. To stop that, reset PearCal on that device.
                         </div>
                         {removeDeviceErr && (
                           <div style={{ fontSize:12, color:'var(--color-destructive)', textAlign:'center' }}>{removeDeviceErr}</div>
@@ -9439,7 +9441,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                               fontFamily:FONT, border:`1px solid var(--color-destructive)`, background:'transparent',
                               color:'var(--color-destructive)', cursor:'pointer',
                               opacity: isRemoving ? 0.5 : 1 }}>
-                            {isRemoving ? 'Removing…' : 'Remove'}
+                            {isRemoving ? 'Hiding…' : 'Hide'}
                           </button>
                         </div>
                       </div>
@@ -9458,7 +9460,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                           <CaretRight size={14} weight="regular" color="var(--color-muted)" />
                         ) : (
                           <button onClick={e => { e.stopPropagation(); setRemoveDeviceErr(''); setRemoveConfirmKey(d.writerKey) }}
-                            aria-label="Remove device"
+                            aria-label="Hide device"
                             style={{ background:'transparent', border:'none', padding:6,
                               cursor:'pointer', display:'flex', alignItems:'center',
                               color:colors.text.muted, fontFamily:FONT }}>

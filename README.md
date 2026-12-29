@@ -41,7 +41,7 @@ All data is encrypted in transit using the same cryptographic primitives that se
 PearCal is designed to handle this gracefully. If you add an event while offline, it will sync to your group members the next time your devices connect. Conflicts are resolved automatically using a last-write-wins strategy.
 
 ### Invites
-Joining a group works via an invite link or QR code. The link encodes the cryptographic address of the group - there's no server involved. Share it however you like: copy it to a message, share it via the system share sheet or let someone scan your QR code directly. If you remove a member, their link expires and they can no longer sync.
+Joining a group works via an invite link or QR code. The link encodes the cryptographic address of the group - there's no server involved. Share it however you like: copy it to a message, share it via the system share sheet or let someone scan your QR code directly. Removing a member takes them off the list. It is not a lock: they keep the events they already have, and a phone they still have could get back in. To keep new events from someone for good, make a new group without them.
 
 ### Optional blind seeder
 Because there is no server, a group syncs only while two of its devices are

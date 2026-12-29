@@ -14,6 +14,7 @@
 //   https://peerloomllc.com/join?group={base64(groupId)}&name={name}&key={groupKey}&inviter={publicKey}[&enc=][&reinvite=1]
 //
 // Legacy shapes still parsed: pear://pearcal/join?…  and  pearcal://join?…
+// All of them also with the values behind "#" instead of "?" (plainInvite).
 
 const SCHEME   = 'https://peerloomllc.com'
 const MAX_NAME = 64    // chars
@@ -68,13 +69,25 @@ function buildReinviteLink (group, myIdentityId) {
 }
 
 /**
+ * The same link with its values behind "?". Links can also carry them behind
+ * "#". Everything that takes a link apart uses this first; both forms stay
+ * readable for good.
+ */
+function plainInvite (url) {
+  if (typeof url !== 'string') return url
+  const hash = url.indexOf('#')
+  if (hash < 0 || !/[#&]group=/.test(url.slice(hash))) return url
+  return url.slice(0, hash).split('?')[0] + '?' + url.slice(hash + 1)
+}
+
+/**
  * Parse and validate an invite URL. Returns { ok: true, ...fields } or
  * { ok: false, error }.
  */
 function parseInviteLink (url) {
   if (typeof url !== 'string') return { ok: false, error: 'invalid_url' }
 
-  const normalised = url
+  const normalised = plainInvite(url)
     .replace(/^pear:\/\/pearcal\//, 'https://peerloomllc.com/')
     .replace(/^pearcal:\/\//, 'https://peerloomllc.com/')
   let u
@@ -134,4 +147,4 @@ function parseInviteLink (url) {
   }
 }
 
-module.exports = { buildInviteLink, buildReinviteLink, parseInviteLink, SCHEME, KEY_LEN, MAX_NAME }
+module.exports = { buildInviteLink, buildReinviteLink, parseInviteLink, plainInvite, SCHEME, KEY_LEN, MAX_NAME }
