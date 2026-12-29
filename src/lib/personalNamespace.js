@@ -32,7 +32,7 @@ function joinedMeta (prev, baseKeyHex, now = Date.now()) {
   const retiredWriter = switching ? null : prev?.retiredWriter
   return {
     switching,
-    meta: { key: baseKeyHex, createdAt: now, adoptedFromPair: true, ...(ns ? { ns } : {}), ...(retiredWriter ? { retiredWriter } : {}), ...(!switching && prev?.grantedAt ? { grantedAt: prev.grantedAt } : {}) }
+    meta: { key: baseKeyHex, createdAt: now, adoptedFromPair: true, ...(ns ? { ns } : {}), ...(retiredWriter ? { retiredWriter } : {}), ...(!switching && prev?.grantedAt ? { grantedAt: prev.grantedAt } : {}), ...(!switching && prev?.old ? { old: prev.old } : {}) }
   }
 }
 

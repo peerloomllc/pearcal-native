@@ -2,6 +2,17 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-29 - Devices that are already linked move to an encrypted store (switched off)
+Tier: T3.
+Context: The store of devices linked before the entry below has no encryption, and Autobase cannot add it to one that exists.
+Choice: The devices make a new store together, as `../peerloom-device-link` does. The steps are described in `src/bare.js` above `scheduleMoveCheck`. It is off (`MOVE_LINKED_DEVICES` in `src/lib/personalMove.js`) until Tim turns it on.
+- The new store starts as a copy of the shared content of the old one, not of what one device has saved. `seen` in the `personalMove` entry says which entries the copy includes, so each device sends exactly the rest again.
+- Two moves at once: the one with the smallest key wins, in whatever order a device hears of them. device-link takes the first in the shared order, which can still change after a device has switched.
+- Write access on the new store comes from the request that half-linked devices already use (2026-12-21).
+- `applyToPersonalView` is the only place where a personal entry changes the shared content, for the store in use and for the old one. Devices on the same store stop agreeing if the two ever differ.
+Alternatives considered: Asking people to link their devices again - rejected, they would have to know why, and changes made on a device that is off would be lost.
+Consequences: Turning it on cannot be undone for devices that have moved: on an older version they have to be linked again. One device that is not updated, or never opened again, holds the others up until it is hidden from the list, and a hidden device that did not come along stops syncing. A new kind of personal entry has to be added to `applyToPersonalView` and `personalRowType`. `test/harness/linked-move.js` covers all cases.
+
 ## 2026-12-29 - The store that linked devices share is encrypted
 Tier: T3.
 Context: Linked devices share one Autobase for personal data. Calendars already have a key of their own, this store did not.

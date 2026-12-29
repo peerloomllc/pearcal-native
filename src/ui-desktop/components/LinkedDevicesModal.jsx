@@ -17,6 +17,7 @@ import { useEffect, useState } from 'react'
 import { emitter } from '../../ui-shared/index.js'
 import { PairErrorModal } from './PairErrorModal.jsx'
 import { pairErrorText } from '../../ui-shared/lib/pairError.js'
+import { deviceWaitsText } from '../../ui-shared/lib/deviceWaits.js'
 import { linkQuestion } from '../../ui-shared/lib/linkQuestion.js'
 import { START_OVER_LABEL, START_OVER_QUESTION, START_OVER_FAILED } from '../../ui-shared/lib/startLinkingOver.js'
 import { QRCodeCanvas } from './QRCode.jsx'
@@ -349,6 +350,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
                     <div style={{ fontSize: 11, color: tokens.muted, fontVariantNumeric: 'tabular-nums' }}>
                       Paired {formatDate(d.pairedAt)}
                     </div>
+                    {d.waitsFor && <div style={{ fontSize: 12, lineHeight: 1.4, marginTop: 2 }}>{deviceWaitsText(d)}</div>}
                   </div>
                   <button onClick={() => removeDevice(d.writerKey)}
                           title="Hide this device from the linked-devices list (does not unpair)"

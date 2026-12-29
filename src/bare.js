@@ -61,6 +61,10 @@ const { classifySyncHealth, shouldStampSync } = require('./lib/syncHealth.js')
 const { classifyCalendarHealth } = require('./lib/calendarHealth.js')
 const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
 const { memberMergeRecord, withViewMembers, withViewLook, outgoingLook, needsSelfRepair } = require('./lib/groupMemberMerge.js')
+const {
+  MOVE_LINKED_DEVICES, CAN_MOVE, MOVE_PREFIX,
+  sealFor, openSealed, pickMove, canMove, applyToPersonalView, shouldCarry,
+} = require('./lib/personalMove.js')
 const { LEFT_PREFIX, hasLeft, isNewJoin, leaveTime, joinTime } = require('./lib/leaveRecord.js')
 const { startLogRing, readLogTail } = require('./lib/logRing.js')
 const { personalAddress, personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore, holdsGrant } = require('./lib/personalNamespace.js')
@@ -147,6 +151,7 @@ const migratedGroups = new Set()
 // when personalMeta:bootstrap is set in local DB.
 let personalBase = null
 let _openingPersonalBase = null
+let oldPersonalBase = null // the store this device moved off, see checkMove
 // Platform string ('ios' | 'android' | …) supplied by the RN shell on init.
 // Used to seed deviceMeta:{writerKey}.platform for the linked-devices list.
 let _platform = null
@@ -4599,7 +4604,9 @@ async function markPublished (type, key, value) {
   await db.put(publishedKey(type, key), marker).catch(() => {})
 }
 
-function makePersonalApply () {
+// `viewOnly`: keep the shared view right and change nothing else on this device,
+// for a store it has moved off, or is still filling (TODO #268).
+function makePersonalApply ({ viewOnly = false } = {}) {
   return async function apply (nodes, view, host) {
     for (const node of nodes) {
       const val = node.value
@@ -4635,14 +4642,20 @@ function makePersonalApply () {
         continue
       }
 
+      const taken = await applyToPersonalView(val, view)
+      if (val.type === 'personalMove') {
+        if (taken) scheduleMoveCheck(200)
+        continue
+      }
+      // The rows of devices still on the old store belong in the list too.
+      if (viewOnly && val.type !== 'deviceMeta') continue
+
       if (val.op === 'put' && val.type === 'event' && val.key && val.value) {
-        await view.put(val.key, val.value)
         await mirrorToLocal('event', val.key, val.value, null)
         await markPublished('event', val.key, val.value)
         continue
       }
       if (val.op === 'del' && val.type === 'event' && val.key) {
-        await view.del(val.key)
         const eid = eventIdFromKey(val.key)
         if (eid) {
           // Read the event before deleting so we can preserve series-level
@@ -4675,19 +4688,16 @@ function makePersonalApply () {
       }
 
       if (val.op === 'put' && val.type === 'reminders' && val.key) {
-        await view.put(val.key, val.value)
         await db.put(val.key, val.value).catch(() => {})
         await markPublished('reminders', val.key, val.value)
         continue
       }
       if (val.op === 'del' && val.type === 'reminders' && val.key) {
-        await view.del(val.key)
         await db.del(val.key).catch(() => {})
         continue
       }
 
       if (val.op === 'put' && val.type === 'note' && val.key) {
-        await view.put(val.key, val.value)
         await db.put(val.key, val.value).catch(() => {})
         await markPublished('note', val.key, val.value)
         continue
@@ -4697,10 +4707,6 @@ function makePersonalApply () {
       // (deterministic across indexers) and local row for mirror.
       if (val.op === 'put' && val.type === 'personalCalendar' && val.key && val.value?.id) {
         if (val.key !== calendarsLib.calendarKey(val.value.id)) continue
-        const viewPrev = (await view.get(val.key).catch(() => null))?.value ?? null
-        if (calendarsLib.newerCalendar(viewPrev, val.value) === val.value) {
-          await view.put(val.key, val.value)
-        }
         const prev = (await db.get(val.key).catch(() => null))?.value ?? null
         if (calendarsLib.newerCalendar(prev, val.value) !== val.value) continue
         await db.put(val.key, val.value).catch(() => {})
@@ -4711,10 +4717,6 @@ function makePersonalApply () {
       // Web calendar subscriptions (TODO #189 phase 2), same LWW rule.
       if (val.op === 'put' && val.type === 'subscription' && val.key && val.value?.id) {
         if (val.key !== webCalLib.subscriptionKey(val.value.id)) continue
-        const viewPrev = (await view.get(val.key).catch(() => null))?.value ?? null
-        if (webCalLib.newerSubscription(viewPrev, val.value) === val.value) {
-          await view.put(val.key, val.value)
-        }
         const prev = (await db.get(val.key).catch(() => null))?.value ?? null
         if (webCalLib.newerSubscription(prev, val.value) !== val.value) continue
         await db.put(val.key, val.value).catch(() => {})
@@ -4724,7 +4726,6 @@ function makePersonalApply () {
         continue
       }
       if (val.op === 'del' && val.type === 'note' && val.key) {
-        await view.del(val.key)
         await db.del(val.key).catch(() => {})
         continue
       }
@@ -4739,11 +4740,7 @@ function makePersonalApply () {
       // had just bumped local profile.updatedAt past the primary's older
       // name-set timestamp.
       if (val.op === 'put' && val.type === 'identityProfile' && val.key && val.value) {
-        const prev = await view.get(val.key).catch(() => null)
-        const prevTs = prev?.value?.updatedAt ?? 0
-        const incomingTs = val.value?.updatedAt ?? 0
-        if (incomingTs < prevTs) continue
-        await view.put(val.key, val.value)
+        if (!taken) continue
         const existing = (await db.get(NS.profile).catch(() => null))?.value ?? {}
         await db.put(NS.profile, {
           ...existing,
@@ -4780,7 +4777,8 @@ function makePersonalApply () {
         await db.put(val.key, val.value).catch(() => {})
         // A fresh deviceMeta put unmutes the device — covers a removed device
         // coming back online (factory-reset return, user rename after remove).
-        await db.del('deviceMetaHidden:' + rowWriter).catch(() => {})
+        // A row the app repeats by itself does not.
+        if (!val.value.refresh) await db.del('deviceMetaHidden:' + rowWriter).catch(() => {})
         send({ type: 'event', event: 'linkedDevicesChanged', data: null })
         continue
       }
@@ -4844,7 +4842,6 @@ function makePersonalApply () {
       // which groups this identity is in so a paired secondary can iterate
       // them on boot. Stored under `personalGroups:{groupId}` in local DB.
       if (val.op === 'put' && val.type === 'groupMembership' && val.key && val.value) {
-        await view.put(val.key, val.value)
         // A leave travels as a groupMembership put so that older versions build
         // the same view from it.
         if (val.key.startsWith(LEFT_PREFIX)) {
@@ -4920,7 +4917,6 @@ function makePersonalApply () {
         continue
       }
       if (val.op === 'del' && val.type === 'groupMembership' && val.key) {
-        await view.del(val.key)
         await db.del(val.key).catch(() => {})
         // If this device locally has the group AND its identity is in the
         // removedMembers list, the sibling that authored this del was telling
@@ -5030,7 +5026,30 @@ async function leavePersonalBase () {
     await swarm.leave(b4a.from(personalAddress(old), 'hex'))
     await old.close()
   }
+  await closeOldPersonalBase()
   await clearConsolidationMarkers()
+}
+
+// `bootstrapHex` null starts a new base, `enc` is its encryption key.
+async function newPersonalBase (ns, bootstrapHex, enc, { viewOnly = false } = {}) {
+  const personalStore = store.namespace(ns)
+  const keyPair = ns === 'personal' ? null : await personalStore.createKeyPair('local')
+  const base = newGuardedBase(personalStore, bootstrapHex ? b4a.from(bootstrapHex, 'hex') : null, {
+    ...(keyPair ? { keyPair } : {}),
+    ...(enc ? { encryptionKey: b4a.from(enc, 'hex') } : {}),
+    valueEncoding: 'json',
+    open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
+    apply: makePersonalApply({ viewOnly }),
+    ackInterval: 1000,
+    wakeup: _wakeup,
+  })
+  // Without an 'error' listener Autobase calls crashSoon() on internal
+  // failures (e.g., Hypercore "Truncation breaks prologue" during drain),
+  // killing the bare runtime. The listener turns those into recoverable
+  // events: the base closes itself, the runtime stays alive, the user
+  // keeps their app session.
+  base.on('error', e => console.error('[personal] base error:', e?.message))
+  return base
 }
 
 async function ensurePersonalBase () {
@@ -5044,25 +5063,9 @@ async function ensurePersonalBase () {
     const core = meta.value.ns ? null : await defaultLocalCore(meta.value)
     const reusedCore = core && reusedOwnCore(meta.value, core.key, core.own) ? core.key : null
     const ns = personalNamespace(meta.value)
-    const personalStore = store.namespace(ns)
     // Autobase remembers the local key on the bootstrap core itself, so a new
     // namespace alone would reopen the old core. Name the writer explicitly.
-    const keyPair = ns === 'personal' ? null : await personalStore.createKeyPair('local')
-    const base = newGuardedBase(personalStore, b4a.from(bootstrapHex, 'hex'), {
-      ...(keyPair ? { keyPair } : {}),
-      ...(meta.value.enc ? { encryptionKey: b4a.from(meta.value.enc, 'hex') } : {}),
-      valueEncoding: 'json',
-      open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
-      apply: makePersonalApply(),
-      ackInterval: 1000,
-      wakeup: _wakeup,
-    })
-    // Without an 'error' listener Autobase calls crashSoon() on internal
-    // failures (e.g., Hypercore "Truncation breaks prologue" during drain),
-    // killing the bare runtime. The listener turns those into recoverable
-    // events: the base closes itself, the runtime stays alive, the user
-    // keeps their app session.
-    base.on('error', e => console.error('[personal] base error:', e?.message))
+    const base = await newPersonalBase(ns, bootstrapHex, meta.value.enc)
     findCheckpointFromEnd(base)
     watchFastForward('personalViewCopied:' + bootstrapHex, base, fastForwarded => copyPersonalViewToLocal(base, fastForwarded))
     _openingPersonalBase = base
@@ -5099,11 +5102,14 @@ async function ensurePersonalBase () {
           }
         }, 5000)
         runPersonalConsolidation(true).catch(e => console.warn('[consolidate] writable sweep:', e.message))
+        scheduleMoveCheck(500)
         setTimeout(() => {
           if (personalBase === base) replaceRetiredDeviceRow().catch(e => console.warn('[personal] retired device row:', e.message))
         }, 2500)
       })
     }
+    if (meta.value.old) openOldPersonalBase().catch(e => console.warn('[move] old store:', e.message))
+    scheduleMoveCheck(6000)
     // Backfill identity-scoped profile record for installs that enabled
     // personal sync before the identityProfile keyspace existed. Idempotent.
     seedIdentityProfileIfNeeded().catch(e => console.warn('[personal] identityProfile seed:', e.message))
@@ -5157,6 +5163,333 @@ async function ensurePersonalBase () {
   }
 }
 
+// ── Moving linked devices to an encrypted store ──────────────────────────────
+// TODO #268, DECISIONS.md 2026-12-29. Autobase cannot encrypt a base that exists,
+// so devices linked before encryption move to a new one:
+//
+//  1. Each device says in its list row that it can move (publishMoveRow).
+//  2. Once all of them have, one copies the old view into a new encrypted base
+//     and adds `personalMove` to the old one: the key, sealed for each device,
+//     and how many entries of each device the copy includes (startMove).
+//  3. Each device that sees it switches, the first one too, and sends again what
+//     the copy does not include (followMove, sendCarried). A sibling gives it
+//     write access (personalWriterRequest, TODO #209).
+//  4. The old base stays open next to the new one, as `old` in
+//     personalMeta:bootstrap, until every device has switched (finishMove).
+const MOVE_TURN_MS = 60 * 1000
+const MOVE_ROW_REPEAT_MS = 7 * 24 * 60 * 60 * 1000
+const MOVE_BATCH = 200
+const keyToHex = key => b4a.toString(key, 'hex')
+let _moveRun = null // settles when the running check is done
+let _moveTimer = null
+let _moveReadySince = 0
+
+function scheduleMoveCheck (ms) {
+  if (!MOVE_LINKED_DEVICES) return
+  clearTimeout(_moveTimer)
+  _moveTimer = setTimeout(checkMove, ms)
+}
+
+function checkMove () {
+  if (!MOVE_LINKED_DEVICES || !db || _shuttingDown || _pairSession || _startingOver) return
+  _moveRun ??= _checkMove()
+    .catch(e => console.warn('[move]', e?.message))
+    .finally(() => { _moveRun = null })
+  return _moveRun
+}
+
+async function _checkMove () {
+  const meta = (await db.get('personalMeta:bootstrap'))?.value
+  // A device that has to change its own core first (TODO #210) does that first.
+  if (!meta || meta.retiredWriter || !personalBase || personalBase.closing || personalBase._reusedOwnCore) return
+  if (meta.old && !oldPersonalBase) return
+  const listed = await publishMoveRow(meta)
+  const source = oldPersonalBase ?? (personalBase.encryptionKey ? null : personalBase)
+  if (!source) return
+  await source.update()
+  const move = pickMove(await movesOf(source))
+  if (move && move.to !== meta.key) return followMove(source, move, meta)
+  if (oldPersonalBase) return finishMove(move, meta, listed)
+  if (listed && personalBase.writable) await startMove()
+}
+
+async function movesOf (base) {
+  const moves = []
+  if (!base) return moves
+  for await (const { value } of base.view.createReadStream({ gt: MOVE_PREFIX, lt: MOVE_PREFIX + '\xff' })) moves.push(value)
+  return moves
+}
+
+// This device's list row, with what a move needs to know. True once it is there.
+// Repeated each week: a device that was fast-forwarded past it has not seen it.
+async function publishMoveRow (meta) {
+  if (!personalBase.writable) return false
+  const row = (await db.get('deviceMeta:' + keyToHex(personalBase.local.key)))?.value
+  const was = meta.old?.writer
+  if (canMove(row) && row.sealKey === keyToHex(personalBase.local.keyPair.publicKey) && (!was || row.was === was) &&
+      Date.now() - row.updatedAt < MOVE_ROW_REPEAT_MS) return true
+  await personalBaseAppendDeviceMeta({ ...(row ? {} : meta.old?.row), was, refresh: true })
+  return false
+}
+
+// Every device that can write to `base`: { writer, length, row, hidden }.
+async function personalWriters (base) {
+  const own = keyToHex(base.local.key)
+  const out = []
+  for await (const { key, value } of base.system.list()) {
+    const writer = keyToHex(key)
+    if (value.isRemoved || (await db.get('blockedWriter:personal:' + writer))?.value) continue
+    out.push({
+      writer,
+      length: value.length,
+      row: (await db.get('deviceMeta:' + writer))?.value ?? null,
+      hidden: writer !== own && !!(await db.get('deviceMetaHidden:' + writer))?.value,
+    })
+  }
+  return out
+}
+
+// writerKey -> 'update' (its version cannot move yet) or 'open' (it has not
+// switched yet), for the linked-devices list.
+async function devicesToWaitFor () {
+  const out = new Map()
+  if (!MOVE_LINKED_DEVICES || !personalBase || (personalBase.encryptionKey && !oldPersonalBase)) return out
+  const own = keyToHex(personalBase.local.key)
+  const arrived = oldPersonalBase ? await arrivedWriters() : null
+  for (const d of await personalWriters(oldPersonalBase ?? personalBase)) {
+    if (d.hidden || d.writer === own) continue
+    if (arrived ? !arrived.has(d.writer) : !canMove(d.row)) out.set(d.writer, arrived ? 'open' : 'update')
+  }
+  return out
+}
+
+// Old writer key -> new one, for each device that has switched.
+async function arrivedWriters () {
+  const { old } = (await db.get('personalMeta:bootstrap')).value
+  const out = new Map([[old?.writer, keyToHex(personalBase.local.key)]])
+  for await (const { value } of db.createReadStream({ gt: 'deviceMeta:', lt: 'deviceMeta:\xff' })) {
+    if (value?.was && await personalBase.system.get(b4a.from(value.writerKey, 'hex'))) out.set(value.was, value.writerKey)
+  }
+  return out
+}
+
+async function appendAll (base, ops) {
+  for (let i = 0; i < ops.length; i += MOVE_BATCH) {
+    if (!await safeAppend(base, ops.slice(i, i + MOVE_BATCH), 'move')) return false
+  }
+  return true
+}
+
+async function startMove () {
+  const old = personalBase
+  // Read before the view: the view may then hold more than `seen` says, never less.
+  const writers = await personalWriters(old)
+  if (writers.some(d => !d.hidden && !canMove(d.row))) { _moveReadySince = 0; return }
+  // One device after the other, so that two rarely start at the same time.
+  _moveReadySince ||= Date.now()
+  const own = keyToHex(old.local.key)
+  const turn = writers.filter(d => !d.hidden).map(d => d.writer).sort().indexOf(own)
+  if (turn < 0 || Date.now() - _moveReadySince < turn * MOVE_TURN_MS) return
+
+  const ns = joinedNamespace(_hex32())
+  const base = await newPersonalBase(ns, null, _hex32(), { viewOnly: true })
+  const view = old.view.snapshot()
+  try {
+    await base.ready()
+    const ops = []
+    for await (const { key, value } of view.createReadStream()) {
+      const type = key.startsWith(LEFT_PREFIX) ? 'groupMembership' : personalRowType(key)
+      if (type) ops.push({ op: 'put', type, key, value })
+    }
+    console.log('[move] copying', ops.length, 'records to an encrypted store')
+    if (!await appendAll(base, ops)) throw new Error('the copy could not be saved')
+    await base.update()
+    let copied = 0
+    for await (const _ of base.view.createReadStream()) copied++ // eslint-disable-line no-unused-vars
+    if (copied !== ops.length) throw new Error('the copy holds ' + copied + ' of ' + ops.length + ' records')
+
+    const to = keyToHex(base.key)
+    const secret = { key: to, enc: keyToHex(base.encryptionKey) }
+    const sealed = {}
+    // This device needs the name of the namespace too: only it can write there yet.
+    for (const d of writers) if (canMove(d.row)) sealed[d.writer] = sealFor(d.row.sealKey, d.writer === own ? { ...secret, ns } : secret)
+    const seen = Object.fromEntries(writers.map(d => [d.writer, d.length]))
+    await base.close()
+    console.log('[move] copy ready')
+    if (await safeAppend(old, { op: 'put', type: 'personalMove', key: MOVE_PREFIX + to, value: { to, sealed, seen } }, 'move')) {
+      console.log('[move] announced', to.slice(0, 16) + '…')
+      scheduleMoveCheck(200)
+    }
+  } finally {
+    await view.close()
+    if (!base.closed) await base.close()
+  }
+}
+
+async function followMove (source, move, meta) {
+  const writer = keyToHex(source.local.key)
+  const secret = move.sealed[writer] ? openSealed(move.sealed[writer], source.local.keyPair) : null
+  // Left out, as a device linked meanwhile is: another one adds it (finishMove).
+  if (secret?.key !== move.to) return
+  const from = personalBase
+  const row = (await db.get('deviceMeta:' + keyToHex(from.local.key)))?.value
+  // Changes this device could not send at the time become entries of its own first.
+  await runPersonalConsolidation(true)
+  while (_consolidating) await new Promise(resolve => setTimeout(resolve, 50))
+  await markViewPublished(from)
+  const unsent = await takeUnseen(from, from === source ? move.seen : {})
+  const carry = (await db.get('personalMeta:carry'))?.value ?? []
+  await db.put('personalMeta:carry', [...carry, ...unsent])
+  console.log('[move] switching,', unsent.length, 'own entries to send again')
+  await db.put('personalMeta:bootstrap', {
+    key: secret.key,
+    enc: secret.enc,
+    ns: secret.ns ?? joinedNamespace(secret.key),
+    createdAt: Date.now(),
+    old: {
+      ...(meta.old ?? { key: meta.key, writer, ...(meta.ns ? { ns: meta.ns } : {}) }),
+      row: { nickname: row?.nickname ?? '', pairedAt: row?.pairedAt ?? meta.createdAt },
+    },
+  })
+  // Off a store that lost to another one: its list rows go too.
+  if (from !== source) for (const d of await personalWriters(from)) if (d.row) await db.del('deviceMeta:' + d.writer)
+  personalBase = null
+  await swarm.leave(b4a.from(personalAddress(from), 'hex'))
+  await from.close()
+  console.log('[move] switched to', secret.key.slice(0, 16) + '…')
+  await ensurePersonalBase()
+  scheduleMoveCheck(1000)
+  send({ type: 'event', event: 'linkedDevicesChanged', data: null })
+}
+
+// Note for every record the shared base has that this device got it from there.
+// Without that, one deleted on the new store would count as made here and unsent.
+async function markViewPublished (base) {
+  const batch = db.batch()
+  for await (const { key, value } of base.view.createReadStream()) {
+    const type = personalRowType(key)
+    if (type === 'event' || type === 'note') await batch.put(publishedKey(type, key), { updatedAt: value?.updatedAt ?? 0 })
+    if (type === 'reminders') await batch.put(publishedKey(type, key), { token: JSON.stringify(value) })
+  }
+  await batch.flush()
+}
+
+// The entries of `base` that a copy does not include. This device's own are
+// returned, to be sent again. For the others, forget that they were shared:
+// consolidation then sends a record that the new store still lacks.
+async function takeUnseen (base, seen) {
+  const own = new Map() // the last one for each record
+  const cores = new Map([[keyToHex(base.local.key), base.local]])
+  for (const w of base.activeWriters) if (!cores.has(keyToHex(w.core.key))) cores.set(keyToHex(w.core.key), w.core)
+  for (const [writer, core] of cores) {
+    for (let i = seen[writer] ?? 0; i < core.length; i++) {
+      const block = await core.get(i, { wait: false }).catch(() => null)
+      if (!block?.node?.value) continue
+      const op = JSON.parse(b4a.toString(block.node.value))
+      const type = !op?.key ? null : op.key.startsWith(LEFT_PREFIX) ? 'groupMembership' : personalRowType(op.key)
+      if (!type || type !== op.type) continue
+      if (core === base.local) own.set(op.key, op)
+      if (op.op === 'put' && ['event', 'reminders', 'note'].includes(type)) await db.del(publishedKey(type, op.key))
+    }
+  }
+  return [...own.values()]
+}
+
+// True once everything this device had to send again is on the new store.
+async function sendCarried () {
+  const carry = (await db.get('personalMeta:carry'))?.value
+  if (!carry) return true
+  if (!personalBase.writable) return false
+  await personalBase.update()
+  const ops = []
+  for (const op of carry) if (shouldCarry(op, (await personalBase.view.get(op.key))?.value)) ops.push(op)
+  if (!await appendAll(personalBase, ops)) return false
+  await db.del('personalMeta:carry')
+  console.log('[move] sent', ops.length, 'of', carry.length, 'own entries again')
+  runPersonalConsolidation(true).catch(e => console.warn('[consolidate] after move:', e.message))
+  return true
+}
+
+async function finishMove (move, meta, listed) {
+  if (!move) return
+  const sent = await sendCarried()
+  const arrived = await arrivedWriters()
+  const writers = await personalWriters(oldPersonalBase)
+  for (const { writer, hidden } of writers) {
+    if (!arrived.has(writer)) continue
+    if (hidden) await db.put('deviceMetaHidden:' + arrived.get(writer), { ts: Date.now() })
+    for (const prefix of ['deviceMeta:', 'deviceMetaHidden:', 'pairedWriter:']) {
+      if (await db.get(prefix + writer)) await db.del(prefix + writer)
+    }
+  }
+  // Devices the move left out.
+  const late = writers.filter(d => !arrived.has(d.writer) && !move.sealed[d.writer] && canMove(d.row))
+  if (late.length && oldPersonalBase.writable) {
+    const secret = { key: meta.key, enc: meta.enc }
+    const sealed = Object.fromEntries(late.map(d => [d.writer, sealFor(d.row.sealKey, secret)]))
+    await safeAppend(oldPersonalBase, { op: 'put', type: 'personalMove', key: MOVE_PREFIX + move.to, value: { to: move.to, sealed, seen: move.seen } }, 'move')
+  }
+  if (!sent || !listed || writers.some(d => !d.hidden && !arrived.has(d.writer))) return
+  await deleteOldPersonalBase(meta)
+}
+
+async function openOldPersonalBase () {
+  const { old } = (await db.get('personalMeta:bootstrap')).value
+  if (!old || oldPersonalBase) return
+  if (old.purge) return purgeOldPersonalBase()
+  const base = await newPersonalBase(personalNamespace(old), old.key, null, { viewOnly: true })
+  await base.ready()
+  attachConflictListeners(base)
+  oldPersonalBase = base
+  swarm.join(b4a.from(old.key, 'hex'), { server: true, client: true })
+  scheduleMoveCheck(1000)
+}
+
+async function closeOldPersonalBase () {
+  const base = oldPersonalBase
+  oldPersonalBase = null
+  if (!base) return
+  await swarm.leave(base.key)
+  await base.close()
+}
+
+async function deleteOldPersonalBase (meta) {
+  const base = oldPersonalBase
+  const cores = new Set()
+  const add = key => { if (key) cores.add(keyToHex(key)) }
+  const { discoveryKey } = require('hypercore-crypto')
+  add(discoveryKey(base.key))
+  for await (const { key } of base.system.list()) add(discoveryKey(key))
+  for (const core of [base.local, base.system.core, base.view.core]) add(core.discoveryKey)
+  for await (const key of store.list(store.namespace(personalNamespace(meta.old)).ns)) add(key)
+  // Written down first: a restart from here on goes on deleting.
+  await db.put('personalMeta:bootstrap', { ...meta, old: { ...meta.old, purge: [...cores] } })
+  console.log('[move] every device has switched, deleting the old store')
+  await closeOldPersonalBase()
+  await purgeOldPersonalBase()
+}
+
+async function purgeOldPersonalBase () {
+  const { old, ...meta } = (await db.get('personalMeta:bootstrap')).value
+  for (const key of old.purge) await purgeCore(b4a.from(key, 'hex')).catch(e => console.warn('[move] purge:', e.message))
+  await db.put('personalMeta:bootstrap', meta)
+  console.log('[move] done')
+  send({ type: 'event', event: 'linkedDevicesChanged', data: null })
+}
+
+// Hypercore 11.26 has a broken session.purge(), so find the core's place in
+// storage and delete it there.
+async function purgeCore (discoveryKey) {
+  const core = store.get({ discoveryKey })
+  await core.ready()
+  const sessionStorage = core.state?.storage
+  const storeStorage = sessionStorage?.store ?? store.storage
+  const ptr = sessionStorage?.core
+  try { await core.close() } catch {}
+  if (!ptr || !storeStorage?.deleteCore) throw new Error('no ptr/storage')
+  await storeStorage.deleteCore(ptr)
+}
+
 // IPC: user-initiated. Creates the personal base on first enable, runs the
 // one-time migration of existing personal-scope data, and joins the swarm.
 // Idempotent — second call is a no-op.
@@ -5172,18 +5505,7 @@ async function enablePersonalSync () {
 }
 
 async function createPersonalBase (ns = null) {
-  const personalStore = store.namespace(personalNamespace({ ns }))
-  const keyPair = ns ? await personalStore.createKeyPair('local') : null
-  const base = newGuardedBase(personalStore, null, {
-    ...(keyPair ? { keyPair } : {}),
-    encryptionKey: b4a.from(_hex32(), 'hex'),
-    valueEncoding: 'json',
-    open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
-    apply: makePersonalApply(),
-    ackInterval: 1000,
-    wakeup: _wakeup,
-  })
-  base.on('error', e => console.error('[personal] base error:', e?.message))
+  const base = await newPersonalBase(personalNamespace({ ns }), null, _hex32())
   await base.ready()
   attachConflictListeners(base)
   const bootstrapHex = b4a.toString(base.key, 'hex')
@@ -5207,6 +5529,7 @@ function startLinkingOver () {
   return _startingOver
 }
 async function _startLinkingOver () {
+  await _moveRun
   await cancelPairing()
   await clearDeviceRows()
   await leavePersonalBase()
@@ -5848,7 +6171,9 @@ async function personalBaseAppendIdentityProfile ({ name, avatar, updatedAt }) {
 async function seedDeviceMetaIfNeeded () {
   if (!personalBase?.writable) return
   // replaceRetiredDeviceRow writes this device's row, with its name.
-  if ((await db.get('personalMeta:bootstrap').catch(() => null))?.value?.retiredWriter) return
+  const { retiredWriter, old } = (await db.get('personalMeta:bootstrap').catch(() => null))?.value ?? {}
+  // After a move publishMoveRow does.
+  if (retiredWriter || old) return
   const localKey = b4a.toString(personalBase.local.key, 'hex')
   const flagKey = 'personalMeta:deviceMetaSeeded:' + localKey
   const flag = await db.get(flagKey).catch(() => null)
@@ -5896,6 +6221,11 @@ async function personalBaseAppendDeviceMeta (patch) {
     platform: patch?.platform ?? prev?.platform ?? _platform ?? '',
     pairedAt: prev?.pairedAt ?? patch?.pairedAt ?? Date.now(),
     updatedAt: Date.now(),
+    // What a move to an encrypted store needs to know (TODO #268). `was`: the
+    // writer key this device had on the store it moved off.
+    ...(MOVE_LINKED_DEVICES ? { caps: [CAN_MOVE], sealKey: b4a.toString(personalBase.local.keyPair.publicKey, 'hex') } : {}),
+    ...(patch?.was ?? prev?.was ? { was: patch?.was ?? prev.was } : {}),
+    ...(patch?.refresh ? { refresh: true } : {}),
   }
   try {
     await safeAppend(personalBase, { op: 'put', type: 'deviceMeta', key, value })
@@ -5999,6 +6329,14 @@ async function listLinkedDevices () {
     })
   }
 
+  // Devices that hold up the move to an encrypted store (TODO #268).
+  const waiting = await devicesToWaitFor().catch(() => new Map())
+  for (const [writerKey, waitsFor] of waiting) {
+    const listed = out.find(d => d.writerKey === writerKey)
+    if (listed) listed.waitsFor = waitsFor
+    else out.push({ writerKey, nickname: '', platform: '', pairedAt: null, updatedAt: null, isThisDevice: false, synthetic: true, waitsFor })
+  }
+
   // This device first; remaining devices oldest-paired first (synthetics with
   // null pairedAt sort to the start of the remaining list, then real rows).
   out.sort((a, b) => {
@@ -6022,7 +6360,9 @@ async function removeDeviceFromList (writerKey) {
   const localKey = personalBase?.local?.key ? b4a.toString(personalBase.local.key, 'hex') : null
   if (writerKey === localKey) return { ok: false, reason: 'cannot_remove_self' }
   try {
-    await safeAppend(personalBase, { op: 'del', type: 'deviceMeta', key: 'deviceMeta:' + writerKey })
+    // A device that is still on the old store is hidden there.
+    const base = oldPersonalBase && !await personalBase.system.get(b4a.from(writerKey, 'hex')) ? oldPersonalBase : personalBase
+    await safeAppend(base, { op: 'del', type: 'deviceMeta', key: 'deviceMeta:' + writerKey })
     return { ok: true }
   } catch (e) {
     return { ok: false, reason: e.message }
@@ -6041,6 +6381,11 @@ async function setDeviceNickname (nickname) {
 }
 
 async function closePersonalBase () {
+  await _moveRun
+  if (oldPersonalBase) {
+    try { await oldPersonalBase.close() } catch (e) { console.warn('[personal] close error:', e.message) }
+    oldPersonalBase = null
+  }
   if (personalBase) {
     try { await personalBase.close() } catch (e) { console.warn('[personal] close error:', e.message) }
     personalBase = null
@@ -6069,7 +6414,7 @@ const PAIR_CHANNEL_PROTO = 'pearcal/device-pair'
 const PAIR_CHANNEL_ID    = Buffer.from('pearcal-device-pair-v1')
 // What this version can do, sent with the hello. encBase1: open an encrypted
 // personal base.
-const PAIR_CAPS = ['encBase1']
+const PAIR_CAPS = ['encBase1', ...(MOVE_LINKED_DEVICES ? [CAN_MOVE] : [])]
 let _pairSession = null
 // Live device-pair message channels (pairMsg), one per open connection, for
 // nudging the pairing `hello` over a REUSED connection (TODO #113).
@@ -6166,6 +6511,7 @@ async function startPairing () {
     throw new Error('startPairing: another pair session in progress (role=' + _pairSession.role + ')')
   }
   if (!swarm) throw new Error('startPairing: swarm not ready')
+  await _moveRun
   await ensureIdentity()
   const personalMeta = await db.get('personalMeta:bootstrap').catch(() => null)
   if (!personalMeta?.value?.key) {
@@ -6230,6 +6576,7 @@ async function consumePairLink (url) {
   const { topic, handshake, identity, expiresMs } = parsed
   if (Date.now() >= expiresMs) throw new Error('consumePairLink: link expired')
   await refuseOtherIdentity(b4a.from(identity, 'hex'))
+  await _moveRun
   if (_pairSession) throw new Error('consumePairLink: another pair session in progress')
 
   const topicBuf = b4a.from(topic, 'hex')
@@ -6283,8 +6630,11 @@ async function _handlePairHello (parsed, replySend) {
     console.warn('[pair] handshake already consumed, dropping duplicate hello')
     return
   }
-  // An older version would open the encrypted base without its key.
-  if (_pairSession.personalBaseEnc && !(Array.isArray(parsed.caps) && parsed.caps.includes('encBase1'))) {
+  // An older version would open the encrypted base without its key, or stay
+  // behind on one that the other devices are moving off.
+  const needed = _pairSession.personalBaseEnc ? 'encBase1' : (await movesOf(personalBase)).length ? CAN_MOVE : null
+  if (_pairSession?.role !== 'primary') return
+  if (needed && !(Array.isArray(parsed.caps) && parsed.caps.includes(needed))) {
     replySend({ type: 'error', reason: 'update_needed', message: 'Update PearCal on this device first.' })
     _emitPair('pairingFailed', { reason: 'update_needed' })
     _clearPairSession()
@@ -7119,19 +7469,12 @@ async function purgeMigratedGroup (oldGroupId, opts = {}) {
   // 3. Purge every snapshotted core from storage. Hypercore 11.26 has a
   //    broken session.purge() (references undefined _closeAllSessions), so
   //    we open a session for each dk, capture the underlying core pointer,
-  //    close the session, then call CorestoreStorage.deleteCore(ptr).
+  //    close the session, then call CorestoreStorage.deleteCore(ptr) (purgeCore).
   let purgedCores = 0
   const purgeErrors = []
   for (const buf of dkSet.values()) {
     try {
-      const core = store.get({ discoveryKey: buf })
-      await core.ready()
-      const sessionStorage = core.state?.storage
-      const storeStorage = sessionStorage?.store ?? store.storage
-      const ptr = sessionStorage?.core
-      try { await core.close() } catch {}
-      if (!ptr || !storeStorage?.deleteCore) throw new Error('no ptr/storage')
-      await storeStorage.deleteCore(ptr)
+      await purgeCore(buf)
       purgedCores++
     } catch (e) { purgeErrors.push(e.message) }
   }
@@ -7292,21 +7635,22 @@ async function auditStorage (opts = {}) {
   // every paired sibling's writer, view) appear as orphans and a confirmed
   // sweep would destroy personal events, identityProfile, and groupMembership
   // pointers — plus break the multi-device link by deleting the local writer.
-  if (personalBase) {
+  for (const base of [personalBase, oldPersonalBase]) {
+    if (!base) continue
     const tag = 'personal'
     try {
-      addDk(personalBase.local?.discoveryKey, tag)
-      if (personalBase.key) addDk(hpc.discoveryKey(personalBase.key), tag)
-      if (personalBase.bootstrap) addDk(hpc.discoveryKey(personalBase.bootstrap), tag)
-      for (const w of (personalBase.activeWriters || personalBase.writers || [])) addDk(w?.core?.discoveryKey, tag)
-      addDk(personalBase.system?.core?.discoveryKey, tag)
-      addDk(personalBase.core?.discoveryKey, tag)
-      addDk(personalBase.view?.feed?.discoveryKey, tag)
-      addDk(personalBase.view?.core?.discoveryKey, tag)
+      addDk(base.local?.discoveryKey, tag)
+      if (base.key) addDk(hpc.discoveryKey(base.key), tag)
+      if (base.bootstrap) addDk(hpc.discoveryKey(base.bootstrap), tag)
+      for (const w of (base.activeWriters || base.writers || [])) addDk(w?.core?.discoveryKey, tag)
+      addDk(base.system?.core?.discoveryKey, tag)
+      addDk(base.core?.discoveryKey, tag)
+      addDk(base.view?.feed?.discoveryKey, tag)
+      addDk(base.view?.core?.discoveryKey, tag)
     } catch (e) { console.warn('[AUDIT] personal base dks:', e.message) }
     try {
       const meta = (await db.get('personalMeta:bootstrap').catch(() => null))?.value
-      for (const ns of new Set(['personal', personalNamespace(meta)])) {
+      for (const ns of new Set(['personal', personalNamespace(meta), personalNamespace(meta?.old)])) {
         for await (const dk of store.list(store.namespace(ns).ns)) addDk(dk, tag)
       }
     } catch (e) { console.warn('[AUDIT] personal namespace list:', e.message) }
@@ -7360,7 +7704,7 @@ async function auditStorage (opts = {}) {
   // to purge — its cores would otherwise be misclassified as orphans.
   const personalMeta = await db.get('personalMeta:bootstrap').catch(() => null)
   const personalConfigured = !!personalMeta?.value?.key
-  const personalWithoutBase = personalConfigured && !personalBase
+  const personalWithoutBase = personalConfigured && (!personalBase || (!!personalMeta.value.old && !oldPersonalBase))
 
   let purged = 0
   let dataRangesCleared = 0
@@ -10030,6 +10374,7 @@ async function runRealtimeSyncTick () {
   // read-only until some authorized writer grants us. Self-heals a device that
   // missed its grant window (no writer online when it first announced).
   await reannounceUnwritableGroups().catch(() => {})
+  await checkMove()
   await repairReusedPersonalCore().catch(e => console.warn('[personal] core repair:', e.message))
   // Same for the personal base (TODO #209): a linked device whose pairing
   // stopped before the grant keeps asking its siblings.
