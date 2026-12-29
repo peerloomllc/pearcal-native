@@ -1,7 +1,7 @@
 // #207: a device re-sending an old copy of a group removed a member for everyone.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { memberMergeRecord, withViewMembers, needsSelfRepair } = require('../src/lib/groupMemberMerge.js')
+const { memberMergeRecord, withViewMembers, outgoingLook, needsSelfRepair } = require('../src/lib/groupMemberMerge.js')
 
 const OWNER = { id: 'owner', name: 'Tim' }
 const PHONE = { id: 'phone', name: 'Sam', writerKey: 'w-phone' }
@@ -51,4 +51,14 @@ test('self-repair: only a dropped member announces again', () => {
   assert.equal(needsSelfRepair({ ...view, members: [OWNER, PHONE] }, 'phone'), false)
   assert.equal(needsSelfRepair({ ...view, removedMembers: ['phone'] }, 'phone'), false)
   assert.equal(needsSelfRepair(null, 'phone'), false)
+})
+
+test('a member with the wrong look sends the shared one, an owner or admin sends their edit', () => {
+  const view = { ownerId: 'owner', admins: ['admin'], name: 'Family', color: '#D45F7A', emoji: '🎻', icon: 'pic' }
+  const mine = { id: 'g', name: 'Family', color: '#5DBF8A', emoji: '👥', icon: null, members: [OWNER, PHONE] }
+  const out = outgoingLook(mine, view, 'phone')
+  assert.deepEqual([out.color, out.emoji, out.icon, out.members], ['#D45F7A', '🎻', 'pic', mine.members])
+  assert.equal(outgoingLook(mine, view, 'owner'), mine)
+  assert.equal(outgoingLook(mine, view, 'admin'), mine)
+  assert.equal(outgoingLook(mine, undefined, 'phone'), mine)
 })
