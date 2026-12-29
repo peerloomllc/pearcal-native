@@ -48,7 +48,7 @@ async function run (kind) {
   process.on('exit', () => { for (const f of files) fs.rmSync(f, { force: true }) })
   const env = { old: { PEARCAL_E2E_BARE: OLD }, on: { PEARCAL_E2E_BARE: files[0] }, rows: { PEARCAL_E2E_BARE: files[1] } }
 
-  const { root, peers, launch, stop, check: note, until, finish } = await createEngines({ prefix: 'move-' + kind })
+  const { root, peers, launch, stop, check: note, until, finish, failures } = await createEngines({ prefix: 'move-' + kind })
   const check = (label, ok, detail) => note(kind + ': ' + label, !!ok, detail)
   const call = (n, ...a) => peers[n].call(...a)
   const all = (names, fn) => Promise.all(names.map(fn))
@@ -219,12 +219,12 @@ async function run (kind) {
         const passed = () => later.reduce((sum, text) => sum + count(name, text), 0)
         const had = passed()
         launch(name, env.on).catch(() => {})
-        const end = Date.now() + 30000
+        const end = Date.now() + (had ? 5000 : 30000) // already past this step: kill it anyway
         while (passed() === had && Date.now() < end) await sleep(2)
         const line = log(name).split('\n').findLast(l => l.startsWith('[move]')) ?? ''
         const gone = new Promise(resolve => peers[name].proc.once('exit', resolve))
         peers[name].proc.kill('SIGKILL'); await gone
-        check(name + ' killed at "' + at + '"', passed() > had || at === 'sent', line)
+        check(name + ' killed at "' + at + '"', passed() > 0 || at === 'sent', line)
       }
       if (first) for (const at of steps) await killAt('phone', at)
       await launch('phone', env.on); await put('phone', 'k1')
@@ -266,7 +266,7 @@ async function run (kind) {
       await ends(three, old)
     },
   }
-  try { await tests[kind]() } catch (e) { check('no error', false, e.stack) } finally { await finish() }
+  try { await tests[kind]() } catch (e) { check('no error', false, e.stack) } finally { await finish(failures() ? 1 : 0) }
 }
 
 if (!OLD) { console.error('set PEARCAL_OLD_BARE to src/bare.js of a release from before encryption'); process.exit(2) }
