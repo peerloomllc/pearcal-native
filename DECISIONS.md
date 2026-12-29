@@ -2,6 +2,16 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-29 - The store that linked devices share is encrypted
+Tier: T3.
+Context: Linked devices share one Autobase for personal data. Calendars already have a key of their own, this store did not.
+Choice:
+- A new store gets a random 32-byte key (`personalMeta:bootstrap.enc`) and an address made from its key (`personalAddress`). The key is random and not made from the recovery phrase, so that a later change of store can leave a device out.
+- While linking, `hello` says what a version can do (`caps: ['encBase1']`) and `granted` carries the key. A device without that is told to update first, before anything is changed on it.
+- A store from before this stays as it is, and older versions can still link to it.
+Alternatives considered: A key made from the recovery phrase - rejected, see above.
+Consequences: A device on an older version cannot link to a device that starts its store on this one until it is updated. Going back to an older version means linking again. `test/harness/linked-encrypted.js` covers both, also with a release next to it.
+
 ## 2026-12-29 - A calendar's own record decides, damaged entries are skipped, linking asks first
 Tier: T2.
 Context: Four small rules that several parts of PearCal now rely on.

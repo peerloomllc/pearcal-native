@@ -63,7 +63,7 @@ const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
 const { memberMergeRecord, withViewMembers, withViewLook, outgoingLook, needsSelfRepair } = require('./lib/groupMemberMerge.js')
 const { LEFT_PREFIX, hasLeft, isNewJoin, leaveTime, joinTime } = require('./lib/leaveRecord.js')
 const { startLogRing, readLogTail } = require('./lib/logRing.js')
-const { personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore, holdsGrant } = require('./lib/personalNamespace.js')
+const { personalAddress, personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore, holdsGrant } = require('./lib/personalNamespace.js')
 const { buildPersonalWriterRequest, checkPersonalWriterRequest } = require('./lib/personalWriterRequest.js')
 const { decideIndexerChange } = require('./lib/indexerPolicy.js')
 const { buildLiveSeen, mergeLiveSeen, isRelayedLive, SHARE_INTERVAL_MS } = require('./lib/liveness.js')
@@ -5027,7 +5027,7 @@ async function leavePersonalBase () {
   _openingPersonalBase?.close().catch(() => {})
   _openingPersonalBase = null
   if (old) {
-    await swarm.leave(old.key)
+    await swarm.leave(b4a.from(personalAddress(old), 'hex'))
     await old.close()
   }
   await clearConsolidationMarkers()
@@ -5050,6 +5050,7 @@ async function ensurePersonalBase () {
     const keyPair = ns === 'personal' ? null : await personalStore.createKeyPair('local')
     const base = newGuardedBase(personalStore, b4a.from(bootstrapHex, 'hex'), {
       ...(keyPair ? { keyPair } : {}),
+      ...(meta.value.enc ? { encryptionKey: b4a.from(meta.value.enc, 'hex') } : {}),
       valueEncoding: 'json',
       open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
       apply: makePersonalApply(),
@@ -5175,6 +5176,7 @@ async function createPersonalBase (ns = null) {
   const keyPair = ns ? await personalStore.createKeyPair('local') : null
   const base = newGuardedBase(personalStore, null, {
     ...(keyPair ? { keyPair } : {}),
+    encryptionKey: b4a.from(_hex32(), 'hex'),
     valueEncoding: 'json',
     open: (s) => new Hyperbee(s.get('view'), { keyEncoding: 'utf-8', valueEncoding: 'json' }),
     apply: makePersonalApply(),
@@ -5185,7 +5187,9 @@ async function createPersonalBase (ns = null) {
   await base.ready()
   attachConflictListeners(base)
   const bootstrapHex = b4a.toString(base.key, 'hex')
-  await db.put('personalMeta:bootstrap', { key: bootstrapHex, createdAt: Date.now(), ...(ns ? { ns } : {}) })
+  // The base's own key: Autobase keeps the one it was first opened with.
+  const enc = b4a.toString(base.encryptionKey, 'hex')
+  await db.put('personalMeta:bootstrap', { key: bootstrapHex, enc, createdAt: Date.now(), ...(ns ? { ns } : {}) })
   watchFastForward('personalViewCopied:' + bootstrapHex, base, fastForwarded => copyPersonalViewToLocal(base, fastForwarded))
   personalBase = base
   await joinPersonalSwarm()
@@ -5240,10 +5244,9 @@ async function getPersonalSyncStatus () {
 
 async function joinPersonalSwarm () {
   if (!personalBase || !swarm) return
-  const keyHex = b4a.toString(personalBase.key, 'hex')
-  const topic = b4a.from(keyHex.slice(0, 64).padEnd(64, '0'), 'hex')
-  swarm.join(topic, { server: true, client: true })
-  console.log('[personal] joined swarm topic', keyHex.slice(0, 16) + '…')
+  const address = personalAddress(personalBase)
+  swarm.join(b4a.from(address, 'hex'), { server: true, client: true })
+  console.log('[personal] joined swarm topic', address.slice(0, 16) + '…')
 }
 
 // Stream existing personal-scope records into the newly-created Autobase so
@@ -6064,6 +6067,9 @@ const PAIR_EXPIRY_MS    = 15 * 60 * 1000
 const GROUP_WRITERS_WAIT_MS = 15 * 1000
 const PAIR_CHANNEL_PROTO = 'pearcal/device-pair'
 const PAIR_CHANNEL_ID    = Buffer.from('pearcal-device-pair-v1')
+// What this version can do, sent with the hello. encBase1: open an encrypted
+// personal base.
+const PAIR_CAPS = ['encBase1']
 let _pairSession = null
 // Live device-pair message channels (pairMsg), one per open connection, for
 // nudging the pairing `hello` over a REUSED connection (TODO #113).
@@ -6083,6 +6089,7 @@ function broadcastPairHello () {
     type: 'hello',
     handshake: _pairSession.handshakeHex,
     challenge: _pairSession.challengeHex,
+    caps: PAIR_CAPS,
   }))
   for (const pm of _pairChannels) { try { pm.send(hello) } catch (e) { /* channel closing */ } }
 }
@@ -6174,6 +6181,7 @@ async function startPairing () {
     role: 'primary',
     topicHex, handshakeHex, identityHex, expiresAt, topicBuf,
     personalBaseKey: personalMeta.value.key,
+    personalBaseEnc: personalMeta.value.enc ?? null,
     expiryTimer: setTimeout(() => {
       if (_pairSession?.handshakeHex === handshakeHex) {
         console.log('[pair] session expired')
@@ -6275,6 +6283,13 @@ async function _handlePairHello (parsed, replySend) {
     console.warn('[pair] handshake already consumed, dropping duplicate hello')
     return
   }
+  // An older version would open the encrypted base without its key.
+  if (_pairSession.personalBaseEnc && !(Array.isArray(parsed.caps) && parsed.caps.includes('encBase1'))) {
+    replySend({ type: 'error', reason: 'update_needed', message: 'Update PearCal on this device first.' })
+    _emitPair('pairingFailed', { reason: 'update_needed' })
+    _clearPairSession()
+    return
+  }
   _pairSession.handshakeConsumed = true
 
   try {
@@ -6340,6 +6355,7 @@ async function _handlePairHello (parsed, replySend) {
       type: 'granted',
       mnemonic,
       personalBaseKey: _pairSession.personalBaseKey,
+      ...(_pairSession.personalBaseEnc ? { personalBaseEnc: _pairSession.personalBaseEnc } : {}),
       identitySignature: b4a.toString(sig, 'hex'),
       identityPublicKey: myIdentityHex,
       groups,
@@ -6412,6 +6428,7 @@ async function _handlePairGranted (parsed, replySend) {
     // ensurePersonalBase returns whatever is open (TODO #210).
     const prevMeta = (await db.get('personalMeta:bootstrap').catch(() => null))?.value ?? null
     const joined = joinedMeta(prevMeta, parsed.personalBaseKey)
+    if (parsed.personalBaseEnc) joined.meta.enc = parsed.personalBaseEnc
     await db.put('personalMeta:bootstrap', joined.meta)
     if (joined.switching) {
       await clearDeviceRows()
@@ -10053,7 +10070,7 @@ async function sendPersonalWriterRequests () {
   await ensureIdentity().catch(() => {})
   if (!_identity?.identityKeyPair) return
   const req = buildPersonalWriterRequest(sodium, _identity.identityKeyPair,
-    b4a.toString(base.key, 'hex'), b4a.toString(base.local.key, 'hex'))
+    personalAddress(base), b4a.toString(base.local.key, 'hex'))
   const buf = b4a.from(JSON.stringify(req))
   for (const m of _pairChannels) { try { m.send(buf) } catch (e) {} }
 }
@@ -10069,7 +10086,7 @@ async function _handlePersonalWriterRequest (parsed) {
   try {
     await ensureIdentity().catch(() => {})
     const check = checkPersonalWriterRequest(sodium, parsed, {
-      bootstrap: b4a.toString(base.key, 'hex'),
+      bootstrap: personalAddress(base),
       identityPublicKey: _identity?.identityPublicKey ?? null,
     })
     if (!check.ok) return

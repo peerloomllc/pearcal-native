@@ -17,6 +17,7 @@ test('each pairing error gets its own plain text', async () => {
     [new Error('consumePairLink: swarm not ready'), /still starting/],
     [{ reason: 'primary_grant_error', message: 'no mnemonic on primary' }, /did not work/],
     [new Error('this device already has calendars under a different id'), /already has calendars/],
+    [{ reason: 'update_needed' }, /needs an update/],
     [undefined, /did not work/],
   ]
   for (const [e, want] of cases) {
