@@ -5346,6 +5346,9 @@ async function followMove (source, move, meta) {
     enc: secret.enc,
     ns: secret.ns ?? joinedNamespace(secret.key),
     createdAt: Date.now(),
+    // Whichever device made the new store, a second one stays the second one:
+    // it must not put itself into its owner's entry in shared calendars.
+    ...(meta.adoptedFromPair ? { adoptedFromPair: true } : {}),
     old: {
       ...(meta.old ?? { key: meta.key, writer, ...(meta.ns ? { ns: meta.ns } : {}) }),
       row: { nickname: row?.nickname ?? '', pairedAt: row?.pairedAt ?? meta.createdAt },
