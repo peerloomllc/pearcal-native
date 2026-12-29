@@ -22,7 +22,8 @@ function knownLength (core) {
 }
 
 // Autobase writes at the position its open state remembers, and entries that
-// arrive from a peer do not move that. Writing then would fork the log.
+// arrive from a peer do not move that. Writing then would fork the log, and
+// saving that state cuts the log back to where it was.
 function stale (base) {
   const state = base._applyState
   return !!(state && state.local && state.local.opened && state.local.length < base.local.length)
@@ -31,18 +32,26 @@ function stale (base) {
 // Nothing to do, answered without waiting: Autobase has read all of our log.
 function upToDate (base) {
   if (!base.local || !base.localWriter) return true
-  return base.localWriter.length >= knownLength(base.local) && !stale(base)
+  const known = knownLength(base.local)
+  return base.localWriter.length >= known && base.local.length >= known && !stale(base)
 }
 
-// Let Autobase restart itself in place, as it does after its own migrations.
-// It has to happen inside its update loop, so take the next turn of that loop.
-async function reopenState (base) {
-  base._drain = async function () {
-    delete base._drain
-    await base._reboot(base._applyState.key)
-    return base._drain()
-  }
-  await base.update()
+// The part of our log Autobase has not read yet is on this device.
+async function complete (base) {
+  const core = base.local
+  const start = Math.min(base.localWriter ? base.localWriter.length : 0, core.length)
+  return start === core.length || core.has(start, core.length)
+}
+
+// Start again from what is on disk, as a restart of the app would. Closing the
+// outdated state first drops it: Autobase's own reboot saves it, which cuts the
+// log back.
+async function refreshState (base) {
+  const old = base._applyState
+  await old.close()
+  base._applyState = new old.constructor(base)
+  await base._applyState.ready()
+  await base._reboot(base._applyState.key)
 }
 
 async function fetchOwnLog (base, waitMs) {
@@ -53,13 +62,11 @@ async function fetchOwnLog (base, waitMs) {
       if (base.closing) throw new Error('Autobase is closing')
       if (Date.now() >= until) throw new Error('This device is still fetching its own earlier entries. Try again in a moment.')
       const core = base.local
-      const start = Math.min(base.localWriter.length, core.length)
-      if (core.length >= knownLength(core) && (start === core.length || await core.has(start, core.length))) {
-        if (stale(base)) await reopenState(base)
-        else await base.update()
+      if (core.length >= knownLength(core) && await complete(base)) {
+        await base.update()
         if (upToDate(base)) return
       } else if (!download) {
-        download = core.download({ start, end: -1 })
+        download = core.download({ start: Math.min(base.localWriter.length, core.length), end: -1 })
       }
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
@@ -115,9 +122,41 @@ function guardOwnLog (base, { waitMs = WAIT_MS, saveMs = SAVE_MS } = {}) {
   }
   base.ready().then(watch, () => {})
 
+  // Refresh an outdated state before Autobase works with it.
+  const drain = base._drain
+  base._drain = async function () {
+    if (stale(base) && await complete(base)) await refreshState(base)
+    return drain.call(base)
+  }
+
+  // Missing entries can also turn up while a write is on its way inside Autobase.
+  // It then retries that write without a pause, and nothing else gets to run. So
+  // hold the write back, let the entries arrive in between, and give up in time.
+  const waiting = () => !!base._appending && base._appending.length > 0 && !upToDate(base)
+  const addLocalHeads = base._addLocalHeads
+  base._addLocalHeads = function () {
+    return upToDate(base) ? addLocalHeads.call(base) : null
+  }
+  let dropped = null
+  const drop = (err) => {
+    if (!waiting()) return
+    dropped = err
+    base._appended += base._appending.length
+    base._appending = null
+  }
+  const bump = base._bump
+  base._bump = async function () {
+    await bump()
+    if (!waiting() || base.closing) return
+    fetch().catch(drop)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+
   const original = base.append
   const append = async (args) => {
+    const before = dropped
     const length = await original.apply(base, args)
+    if (dropped !== before && args[0] !== null) throw dropped
     saveSoon()
     return length
   }
