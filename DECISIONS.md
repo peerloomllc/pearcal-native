@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-28 - Autobase patch: an interrupted device switch is redone at the next start
+Tier: T2. Reported as holepunchto/autobase#392.
+Context: Two linked devices sometimes never confirmed the same history (TODO #260). Autobase saves a new set of devices in two steps. Closed in between, it reopens with one update too many in its list and makes the next switch one entry late, so the two devices build different views.
+Choice: Three lines in `patches/autobase+7.28.1.patch` mark the first save as unfinished, so the next start redoes the switch.
+Alternatives considered: Waiting for an Autobase release - rejected, new links stay at risk until then. Patching all apps - the others wait for Autobase.
+Consequences: No change to stored or sent data. Devices that already disagree are not repaired. Drop these lines once an Autobase release has the fix; `test/linkSwitchRestart.test.js` shows whether it does.
+
 ## 2026-12-28 - A device that lost its latest entries fetches them before writing
 Tier: T3 (pearpetal `proposals/2026-12-28-lost-entries-lock-up.md`, approved in PearPetal PR #207).
 Context: After a crash or power loss a device can hold fewer of its own entries than its peers. In `test/harness/lost-entries.js` a device that also lost its link and linked again forked its log and never synced again (2 of 2 runs), and a linked device no longer showed an event the others had (1 of 2).
