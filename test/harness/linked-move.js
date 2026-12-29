@@ -147,10 +147,14 @@ async function run (kind) {
     await all(names, stop)
     const metas = await all(names, meta)
     check('all hold the key, nothing of the old store is left', metas.every(m => m.enc === metas[0].enc && /^[0-9a-f]{64}$/.test(m.enc) && !m.old) && !(await all(names, n => holdsCore(n, oldKey))).some(Boolean), JSON.stringify(metas))
+    check('the phone is still the first device, the others are not', metas.every((m, i) => !!m.adoptedFromPair === (names[i] !== 'phone')))
     await all(names, n => launch(n, env.on))
     for (const n of names) { await put(n, 'after-' + n); await call(n, 'putPrivateNote', 'e3', 'from ' + n); await sleep(200) }
     await del(names.at(-1), 'e5')
     await same(names, 'after a restart all keep sharing', c => names.every(n => c.events.includes('after-' + n + '=after-' + n)) && !c.events.includes('e5=e5') && c.events.length === before + names.length - 1)
+    const group = (await call('phone', 'listGroups')).find(g => g.name === 'Family').id
+    for (const n of names) await call(n, 'putEvent:sync', group, { ...ev('shared-' + n), creatorId: (await call(n, 'getProfile')).id, groups: [group] })
+    check('events in a shared calendar reach every device', await until(async () => (await all(names, n => call(n, 'listEvents'))).every(l => names.every(n => l.some(e => e.id === 'shared-' + n))), 30000, 500))
   }
   let before = 24
 
