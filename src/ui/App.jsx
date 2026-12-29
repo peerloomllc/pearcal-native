@@ -1305,13 +1305,15 @@ export default function App ({ db, notifs, sync }) {
     }
   }, [db, notifs, sync, profile, events, myRsvps])
 
-  // A drag on the Day or Week view (TODO #206). Saves only this event, the
-  // way the form's "this event" choice does, and keeps its reminders.
+  // A drag on the Day or Week view (TODO #206), keeping the event's reminders.
+  // A new time on a repeating event asks which events to change, like the form
+  // (#516). A new day only ever moves this event.
   const moveEvent = useCallback(async (ev, { date, start, end }) => {
     window.__pearSync?.haptic('success')
     const reminders = (await db?.getReminders(ev.id).catch(() => null)) ?? []
-    saveEvent({ ...ev, date, start, end, endDate: '', ...(date !== ev.date ? { _prevDate: ev.date } : {}) },
-      'one', {}, reminders)
+    const moved = { ...ev, date, start, end, endDate: '', ...(date !== ev.date ? { _prevDate: ev.date } : {}) }
+    if (ev.recurrenceId && date === ev.date) { setScopeSheet({ ev: moved, reminders }); return }
+    saveEvent(moved, 'one', {}, reminders)
   }, [db, saveEvent])
 
   // Forward an event as busy-time into other groups the forwarder belongs to.
