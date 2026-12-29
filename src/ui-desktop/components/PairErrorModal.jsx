@@ -23,8 +23,8 @@ export function PairErrorModal ({ tokens, error, onClose, onConfirm }) {
         <div style={{ fontSize: 15, fontWeight: 600, color: tokens.text, marginBottom: 8 }}>{error.title}</div>
         <div style={{ fontSize: 13, color: tokens.muted, lineHeight: 1.5, marginBottom: 18 }}>{error.text}</div>
         <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
-          {onConfirm && <button onClick={onClose} style={{ ...button, border: `1px solid ${tokens.border}`, background: 'transparent', color: tokens.text }}>Cancel</button>}
-          <button autoFocus onClick={onConfirm ?? onClose} style={{ ...button, border: `1px solid ${tokens.accent}`, background: tokens.accent, color: tokens.bg }}>
+          {onConfirm && <button autoFocus={!!error.focusCancel} onClick={onClose} style={{ ...button, border: `1px solid ${tokens.border}`, background: 'transparent', color: tokens.text }}>Cancel</button>}
+          <button autoFocus={!error.focusCancel} onClick={onConfirm ?? onClose} style={{ ...button, border: `1px solid ${tokens.accent}`, background: tokens.accent, color: tokens.bg }}>
             {onConfirm ? error.confirmLabel : 'OK'}
           </button>
         </div>

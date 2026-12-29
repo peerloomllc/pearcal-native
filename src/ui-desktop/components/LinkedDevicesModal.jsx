@@ -17,6 +17,7 @@ import { useEffect, useState } from 'react'
 import { emitter } from '../../ui-shared/index.js'
 import { PairErrorModal } from './PairErrorModal.jsx'
 import { pairErrorText } from '../../ui-shared/lib/pairError.js'
+import { linkQuestion } from '../../ui-shared/lib/linkQuestion.js'
 import { START_OVER_LABEL, START_OVER_QUESTION, START_OVER_FAILED } from '../../ui-shared/lib/startLinkingOver.js'
 import { QRCodeCanvas } from './QRCode.jsx'
 
@@ -26,7 +27,7 @@ function formatDate (ts) {
   return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
+export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }) {
   const [devices,    setDevices]    = useState([])
   const [readOnly,   setReadOnly]   = useState(false)   // TODO #209
   const [loading,    setLoading]    = useState(true)
@@ -53,6 +54,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
   const [pairCopied, setPairCopied] = useState(false)
   const [pairBusy,   setPairBusy]   = useState(false)
   const [pairErr,    setPairErr]    = useState(null)   // { title, text }
+  const [askLink,    setAskLink]    = useState(false)
   const [startOver,  setStartOver]  = useState(null)   // null | 'ask' | 'busy'
   const [pairSuccess, setPairSuccess] = useState('')
   const [pasteUrl,   setPasteUrl]   = useState('')
@@ -221,8 +223,11 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
     setTimeout(() => setPairCopied(false), 1500)
   }
 
-  async function startGuestPairing () {
-    const url = pasteUrl.trim()
+  // A link opened from outside; the App has asked already.
+  useEffect(() => { if (openedLink) startGuestPairing(openedLink.url) }, [openedLink])
+
+  async function startGuestPairing (url) {
+    setAskLink(false)
     if (!url) return
     setPairMode('guest'); setPairBusy(true); setPairErr(null); setPairSuccess('')
     try {
@@ -440,7 +445,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
                             style={{ ...btnBase, flex: 1 }}>
                       Cancel
                     </button>
-                    <button onClick={startGuestPairing}
+                    <button onClick={() => setAskLink(true)}
                             disabled={!pasteUrl.trim()}
                             style={{
                               ...btnBase, flex: 1,
@@ -479,6 +484,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, onClose }) {
             </button>
           )}
           {startOver === 'ask' && <PairErrorModal tokens={tokens} error={START_OVER_QUESTION} onClose={() => setStartOver(null)} onConfirm={startLinkingOver} />}
+          {askLink && <PairErrorModal tokens={tokens} error={linkQuestion('computer')} onClose={() => setAskLink(false)} onConfirm={() => startGuestPairing(pasteUrl.trim())} />}
           {pairErr && <PairErrorModal tokens={tokens} error={pairErr} onClose={() => setPairErr(null)} />}
           {pairSuccess && (
             <div style={{ fontSize: 12, color: '#5DBF8A', marginTop: 8 }}>{pairSuccess}</div>

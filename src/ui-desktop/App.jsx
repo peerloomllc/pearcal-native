@@ -32,6 +32,8 @@ import { NewGroupModal } from './components/NewGroupModal.jsx'
 import { JoinGroupModal } from './components/JoinGroupModal.jsx'
 import { LinkedDevicesModal } from './components/LinkedDevicesModal.jsx'
 import { OnboardingScreen } from './components/OnboardingScreen.jsx'
+import { PairErrorModal } from './components/PairErrorModal.jsx'
+import { isPairLink, linkQuestion } from '../ui-shared/lib/linkQuestion.js'
 import { useViewState } from './hooks/useViewState.js'
 import { CalendarEditModal } from './components/CalendarEditModal.jsx'
 import { WebCalendarModal } from './components/WebCalendarModal.jsx'
@@ -147,6 +149,8 @@ export default function App ({ db, notifs, sync }) {
     return () => clearTimeout(t)
   }, [profile?.onboardingComplete])
   const [linkedDevicesOpen, setLinkedDevicesOpen] = useState(false)
+  const [pendingLink, setPendingLink] = useState('')      // a device link, until the person agrees
+  const [acceptedLink, setAcceptedLink] = useState(null)  // { url }, an object so the same link can be tried again
   // A message about a link: an event this person does not have, or PearOffice
   // not installed. { title, message, page? }
   const [linkNotice, setLinkNotice] = useState(null)
@@ -256,7 +260,7 @@ export default function App ({ db, notifs, sync }) {
     setModal(null); setInspector(null); setContextMenu(null); setPaletteOpen(false)
     setProfileOpen(false); setSettingsOpen(false); setAboutOpen(false); setGroupSettings(null)
     setNewGroupOpen(false); setJoinGroupOpen(false)
-    setLinkedDevicesOpen(false)
+    setLinkedDevicesOpen(false); setAcceptedLink(null)
   }, [])
 
   // A clicked invite link (main.jsx's __pearHandleInvite) opens the join modal
@@ -266,6 +270,7 @@ export default function App ({ db, notifs, sync }) {
       const url = window.__pearPendingJoin
       window.__pearPendingJoin = null
       if (!url) return
+      if (isPairLink(url)) { setPendingLink(url); return }
       closeAllTransient()
       setJoinUrl(url)
       setJoinGroupOpen(true)
@@ -647,14 +652,25 @@ export default function App ({ db, notifs, sync }) {
   // onboardingComplete flag (bare.js:5837); flipping it via updateProfile
   // (either inline here or via a successful pair handshake) drops the
   // user into the calendar.
+  const linkAsk = pendingLink && (
+    <PairErrorModal tokens={tokens} error={linkQuestion('computer')} onClose={() => setPendingLink('')}
+      onConfirm={() => {
+        if (profile.onboardingComplete) openLinkedDevices()
+        setAcceptedLink({ url: pendingLink }); setPendingLink('')
+      }} />
+  )
   if (!profile.onboardingComplete) {
     return (
-      <OnboardingScreen
-        tokens={tokens}
-        profile={profile}
-        db={db}
-        updateProfile={updateProfile}
-      />
+      <>
+        <OnboardingScreen
+          tokens={tokens}
+          profile={profile}
+          db={db}
+          updateProfile={updateProfile}
+          openedLink={acceptedLink}
+        />
+        {linkAsk}
+      </>
     )
   }
 
@@ -930,9 +946,11 @@ export default function App ({ db, notifs, sync }) {
           tokens={tokens}
           db={db}
           profile={profile}
-          onClose={() => setLinkedDevicesOpen(false)}
+          openedLink={acceptedLink}
+          onClose={() => { setLinkedDevicesOpen(false); setAcceptedLink(null) }}
         />
       )}
+      {linkAsk}
       {groupSettings && (
         <GroupSettingsModal
           tokens={tokens}

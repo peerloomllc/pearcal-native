@@ -6,7 +6,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const {
   isMemberRemovedInView,
-  shouldIgnoreSelfMemberLeft,
+  isUnfinishedJoin,
   canClaimOwnership,
   shouldHonorGroupDeleted,
 } = require('../src/lib/ownerGuard.js')
@@ -29,27 +29,21 @@ test('isMemberRemovedInView false when absent / empty / missing', () => {
   assert.equal(isMemberRemovedInView(null, SELF), false)
 })
 
-// ── shouldIgnoreSelfMemberLeft ────────────────────────────────────────────
-test('forged memberLeft is IGNORED when the readable view does not corroborate removal', () => {
-  // Attacker without the encryption key can't write us into removedMembers.
-  const viewGroup = { members: [{ id: SELF }], removedMembers: [] }
-  assert.equal(shouldIgnoreSelfMemberLeft({ viewGroup, blocked: false, selfId: SELF }), true)
+test('isMemberRemovedInView finds an entry kept under an older id', () => {
+  const view = { removedMembers: [{ id: 'old-id', identityPublicKey: 'ab' }] }
+  assert.equal(isMemberRemovedInView(view, SELF, 'ab'), true)
+  assert.equal(isMemberRemovedInView(view, SELF, 'cd'), false)
+  assert.equal(isMemberRemovedInView({ removedMembers: [{ id: 'other' }] }, SELF, undefined), false)
 })
 
-test('genuine owner removal is HONORED — self in authoritative removedMembers', () => {
-  const viewGroup = { members: [], removedMembers: [{ id: SELF }] }
-  assert.equal(shouldIgnoreSelfMemberLeft({ viewGroup, blocked: false, selfId: SELF }), false)
-})
-
-test('unreadable view falls through (best-effort) — do not ignore', () => {
-  // Undecryptable / not-yet-synced view: #198 covers the encrypted case at the
-  // connection layer, so falling through only affects legacy groups.
-  assert.equal(shouldIgnoreSelfMemberLeft({ viewGroup: null, blocked: false, selfId: SELF }), false)
-})
-
-test('a locally-recorded block honors the leave even if view lags', () => {
-  const viewGroup = { members: [{ id: SELF }], removedMembers: [] }
-  assert.equal(shouldIgnoreSelfMemberLeft({ viewGroup, blocked: true, selfId: SELF }), false)
+// ── isUnfinishedJoin ──────────────────────────────────────────────────────
+test('only a join that never finished counts as unfinished', () => {
+  const stub = { members: [{ id: SELF }, { id: 'o', name: 'Inviter' }] }
+  assert.equal(isUnfinishedJoin({ group: stub, writable: false, announced: false }), true)
+  assert.equal(isUnfinishedJoin({ group: stub, writable: true, announced: false }), false)
+  assert.equal(isUnfinishedJoin({ group: stub, writable: false, announced: true }), false)
+  assert.equal(isUnfinishedJoin({ group: { members: [{ id: SELF }, { id: 'o', name: 'Olga' }] }, writable: false, announced: false }), false)
+  assert.equal(isUnfinishedJoin({ group: null, writable: false, announced: false }), false)
 })
 
 // ── canClaimOwnership ─────────────────────────────────────────────────────

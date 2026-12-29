@@ -15,10 +15,11 @@ import { phraseWordsFrom, pickWord, unknownWords } from '../../ui-shared/lib/phr
 import { emitter } from '../../ui-shared/index.js'
 import { PairErrorModal } from './PairErrorModal.jsx'
 import { pairErrorText } from '../../ui-shared/lib/pairError.js'
+import { linkQuestion } from '../../ui-shared/lib/linkQuestion.js'
 
 const AVATAR_SUGGESTIONS = ['🍐', '🐝', '🌿', '🦊', '🌊', '🔥', '⭐', '🎯', '🍋', '🌸', '🐢', '🦋']
 
-export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
+export function OnboardingScreen ({ tokens, profile, db, updateProfile, openedLink }) {
   const [mode,    setMode]    = useState(null)        // null | 'fresh' | 'pair' | 'words'
   const [words,   setWords]   = useState(() => Array(12).fill(''))
   const [restored, setRestored] = useState(false)
@@ -28,6 +29,7 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
   const [busy,    setBusy]    = useState(false)
   const [err,     setErr]     = useState('')
   const [pairErr, setPairErr] = useState(null)   // { title, text }
+  const [askLink, setAskLink] = useState(false)
   const [pasteUrl, setPasteUrl] = useState('')
   const [pairWaiting, setPairWaiting] = useState(false)
   const nameRef = useRef(null)
@@ -79,8 +81,15 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
     }
   }
 
-  async function handlePairConsume () {
-    const url = pasteUrl.trim()
+  // A link opened from outside; the App has asked already.
+  useEffect(() => {
+    if (!openedLink) return
+    setMode('pair'); setPasteUrl(openedLink.url)
+    handlePairConsume(openedLink.url)
+  }, [openedLink])
+
+  async function handlePairConsume (url) {
+    setAskLink(false)
     if (!url) return
     setBusy(true); setPairErr(null)
     try {
@@ -140,7 +149,7 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
     } catch (e) {
       const m = e?.message || ''
       setErr(/invalid BIP39/i.test(m) ? "These words aren't a recovery phrase. Check each word and their order."
-        : /different id/i.test(m) ? 'This device already has calendars under someone else. Restore on a fresh install.'
+        : /different id/i.test(m) ? 'This device already has calendars. Reset PearCal first, then enter your words.'
         : 'Could not restore: ' + (m || 'unknown error'))
     }
     setBusy(false)
@@ -334,13 +343,14 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile }) {
                     rows={3}
                     style={{ ...inputBase, fontFamily: 'ui-monospace, monospace', fontSize: 11, resize: 'none' }} />
                 </div>
+                {askLink && <PairErrorModal tokens={tokens} error={linkQuestion('computer')} onClose={() => setAskLink(false)} onConfirm={() => handlePairConsume(pasteUrl.trim())} />}
                 {pairErr && <PairErrorModal tokens={tokens} error={pairErr} onClose={() => setPairErr(null)} />}
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 18 }}>
                   <button onClick={() => { setMode(null); setPasteUrl(''); setErr('') }} disabled={busy}
                           style={{ ...btnBase, minWidth: 140, opacity: busy ? 0.5 : 1 }}>
                     Back
                   </button>
-                  <button onClick={handlePairConsume}
+                  <button onClick={() => setAskLink(true)}
                           disabled={busy || !pasteUrl.trim()}
                           style={{
                             ...accentBtn, minWidth: 140,

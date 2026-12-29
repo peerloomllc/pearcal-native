@@ -35,6 +35,7 @@ import { useFormFields } from '../ui-shared/hooks/useFormFields.js'
 import { defaultReminders, defaultRemindersUpdate, deriveReminderLabel } from '../lib/reminders.js'
 import { FORM_FIELDS, hiddenFields, setFieldShown, remindersFilled } from '../ui-shared/lib/formFields.js'
 import { pairErrorText } from '../ui-shared/lib/pairError.js'
+import { isPairLink, linkQuestion, webLink } from '../ui-shared/lib/linkQuestion.js'
 import { START_OVER_LABEL, START_OVER_QUESTION, START_OVER_FAILED } from '../ui-shared/lib/startLinkingOver.js'
 import { useHourHeight } from '../ui-shared/hooks/useHourHeight.js'
 import { SNAP_MIN, canDragEvent, dragModeAt, snapMinutes, dragResult, createResult } from '../ui-shared/lib/eventDrag.js'
@@ -240,6 +241,11 @@ function timedRangeLabel (ev, use24h) {
   if (!isTimedMultiDay(ev)) return `${formatTime(ev.start, use24h)} – ${formatTime(ev.end, use24h)}`
   const day = d => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month:'short', day:'numeric' })
   return `${day(ev.date)}, ${formatTime(ev.start, use24h)} – ${day(timedEndDate(ev))}, ${formatTime(ev.end, use24h)}`
+}
+
+function openWebLink (link) {
+  const url = webLink(link)
+  if (url) window.__pearSync?.openURL(url)
 }
 
 function extractURLs (text) {
@@ -605,6 +611,7 @@ export default function App ({ db, notifs, sync }) {
   const [joinOpen,       setJoinOpen]       = useState(false)
   const [joinPasteMode,  setJoinPasteMode]  = useState(false)
   const [pendingJoin,    setPendingJoin]    = useState(null)  // { url, groupName }
+  const [pendingLink,    setPendingLink]    = useState(null)  // a device link, until the person agrees
   const closePendingJoinRef = useRef(null)
   const groupsRef = useRef(groups)
   useEffect(() => { groupsRef.current = groups }, [groups])
@@ -1089,13 +1096,7 @@ export default function App ({ db, notifs, sync }) {
         return
       }
       if (mode === 'pair') {
-        // Pair-mode: URL must be pearcal://pair. Hand to bare worklet which
-        // verifies the handshake, installs the mnemonic + personal base, and
-        // emits pairingCompleted / pairingFailed. The OnboardingModal is the
-        // caller in this PR; it subscribes to those events to advance slides.
-        db.consumePairLink(url).catch(e => {
-          emitter.emit('pairingFailed', { message: e?.message })
-        })
+        askToLink(url)
         return
       }
       openPendingJoin(url)
@@ -1592,7 +1593,24 @@ export default function App ({ db, notifs, sync }) {
     try { return !!new URL(url.replace(/^pear:\/\//, 'https://')).searchParams.get('enc') } catch { return false }
   }
 
+  function askToLink (url) {
+    if (isPairLink(url)) setPendingLink(url)
+    else emitter.emit('pairingFailed', { message: 'wrong_scheme' })
+  }
+
+  // The person agreed to a device link. The bare worklet verifies the handshake,
+  // installs the mnemonic + personal base, and emits pairingStarted, then
+  // pairingCompleted or pairingFailed. The welcome screen listens for those, or
+  // else the Profile tab, which has to be open for it.
+  function acceptPendingLink () {
+    const url = pendingLink
+    setPendingLink(null)
+    if (!showOnboarding) setTab('profile')
+    db.consumePairLink(url).catch(e => emitter.emit('pairingFailed', { message: e?.message }))
+  }
+
   function openPendingJoin(url) {
+    if (isPairLink(url)) { setPendingLink(url); return }
     // A link that cannot be read gets a plain message instead of an empty
     // "Join a group" sheet. Cold and warm links both arrive here.
     if (!checkIncomingInvite(url).ok) {
@@ -2314,7 +2332,7 @@ export default function App ({ db, notifs, sync }) {
         {showOnboarding && <OnboardingModal step={onboardStep} setStep={setOnboardStep}
           profile={profile} onUpdateProfile={updateProfile} db={db} sync={sync}
           qrScanModeRef={qrScanModeRef}
-          closeOnboardSubModeRef={closeOnboardSubModeRef}
+          closeOnboardSubModeRef={closeOnboardSubModeRef} onPairLink={askToLink}
           onComplete={async () => { await db.updateProfile({ onboardingComplete: true, tourPending: true, encryptionNoticeSeen: true }); const p = await db.getProfile(); setProfile(p) }} />}
         {profile?.tourPending && !showOnboarding && (
           <Tour
@@ -2403,6 +2421,7 @@ export default function App ({ db, notifs, sync }) {
               setReadyGroupKeys(prev => { const s = new Set(prev); s.add(g.id); return s })
             }} />
         )}
+        {pendingLink && <LinkDeviceModal onConfirm={acceptPendingLink} onClose={() => setPendingLink(null)} />}
         {pendingJoin && (
           <NicknameBeforeJoinSheet groupName={pendingJoin.groupName}
             defaultName={profile?.name ?? ''} closeRef={closePendingJoinRef}
@@ -3292,7 +3311,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
                     {isTimedMultiDay(ev) ? timedRangeLabel(ev, use24h) : <>{formatTime(ev.start, use24h)}{ev.end ? ` – ${formatTime(ev.end, use24h)}` : ''}</>}
                   </div>
                   {ev.meetingLink && (
-                    <div onClick={e2 => { e2.stopPropagation(); window.__pearSync?.openURL(ev.meetingLink.trim()) }}
+                    <div onClick={e2 => { e2.stopPropagation(); openWebLink(ev.meetingLink) }}
                       style={{ display:'flex', alignItems:'center', gap:3, marginTop:2, cursor:'pointer', minWidth:0 }}>
                       <ArrowSquareOut size={10} weight="regular" color="var(--color-accent)" style={{ flexShrink:0 }} />
                       <span style={{ fontSize:10, color:colors.primary, textDecoration:'underline',
@@ -4331,7 +4350,7 @@ function useScreenSecure (on) {
 function restoreErrorText (e) {
   const m = e?.message || String(e || '')
   if (/invalid BIP39/i.test(m)) return "These words aren't a recovery phrase. Check each word and their order."
-  if (/different id/i.test(m)) return 'This device already has calendars under someone else. Restore on a fresh install.'
+  if (/different id/i.test(m)) return 'This device already has calendars. Reset PearCal first, then enter your words.'
   return m || 'Something went wrong. Try again.'
 }
 
@@ -4452,7 +4471,7 @@ function PhraseEntry ({ onSubmit, onBack }) {
   )
 }
 
-function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, qrScanModeRef, closeOnboardSubModeRef, onComplete }) {
+function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, qrScanModeRef, closeOnboardSubModeRef, onPairLink, onComplete }) {
   const [name, setName] = useState(profile?.name ?? '')
   const [saving, setSaving] = useState(false)
   const [photoSaving, setPhotoSaving] = useState(false)
@@ -4534,18 +4553,13 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
     }
   }
 
-  async function submitPairPaste () {
+  // The App asks first. Then the pairingStarted, pairingCompleted and
+  // pairingFailed listeners above take over.
+  function submitPairPaste () {
     const url = lowerScheme(pairInput.trim())
     if (!url) return
     setRestoreError(null)
-    try {
-      // pairingStarted listener flips UI to 'pair-waiting' once the swarm joins.
-      await db.consumePairLink(url)
-      // Success flows through pairingCompleted listener above.
-    } catch (e) {
-      setRestoreMode('pair')
-      setRestoreError(pairErrorText(e))
-    }
+    onPairLink(url)
   }
 
 
@@ -4990,7 +5004,7 @@ function EventCard ({ ev, onClick, compact, isPast, use24h, myRsvpStatus, myProf
         </div>
         {addedBy ? <div style={{ fontSize:11, color:colors.text.muted, marginTop:2 }}>Added by {addedBy}</div> : null}
         {!compact && ev.meetingLink ? (
-          <div onClick={e => { e.stopPropagation(); window.__pearSync?.openURL(ev.meetingLink.trim()) }}
+          <div onClick={e => { e.stopPropagation(); openWebLink(ev.meetingLink) }}
             style={{ display:'flex', alignItems:'center', gap:4, marginTop:4, cursor:'pointer', minWidth:0 }}>
             <ArrowSquareOut size={12} weight="regular" color="var(--color-accent)" style={{ flexShrink:0 }} />
             <span style={{ fontSize:11, color:colors.primary, textDecoration:'underline',
@@ -5524,7 +5538,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               <span style={{ minWidth:0, overflowWrap:'anywhere' }}>{ev.location}</span></div>
           ) : null}
           {ev.meetingLink ? (
-            <div style={{ ...row, cursor:'pointer' }} onClick={() => window.__pearSync?.openURL(ev.meetingLink.trim())}>
+            <div style={{ ...row, cursor:'pointer' }} onClick={() => openWebLink(ev.meetingLink)}>
               <ArrowSquareOut size={18} weight="regular" color="var(--color-accent)" style={{ flexShrink:0, marginTop:1 }} />
               <span style={{ color:colors.primary, textDecoration:'underline', minWidth:0, overflowWrap:'anywhere' }}>
                 {ev.meetingLink.trim().replace(/^https?:\/\//, '')}</span></div>
@@ -6726,6 +6740,27 @@ function SeederModal ({ title, text, busy = false, confirmLabel, danger = false,
       </div>
     </div>
   )
+}
+
+// Asked before this phone links to another device. Back or a tap outside cancels.
+function LinkDeviceModal ({ onConfirm, onClose }) {
+  useBackHandler(true, onClose)
+  const { title, text, confirmLabel } = linkQuestion('phone')
+  return createPortal(
+    <div data-testid="link-device-modal" role="alertdialog" aria-label={title} onClick={onClose}
+      style={{ position:'fixed', inset:0, zIndex:1000, display:'flex',
+        alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.55)', padding:24, fontFamily:FONT, animation:'pearFadeIn 180ms ease' }}>
+      <div onClick={e => e.stopPropagation()}
+        style={{ background: colors.surface.elevated, borderRadius:14, padding:20, maxWidth:400, width:'100%', animation:'pearPopIn 200ms var(--easing)',
+          border:`1px solid ${colors.border}`, textAlign:'center' }}>
+        <div style={{ fontSize:16, color: colors.text.primary, marginBottom:8 }}>{title}</div>
+        <div style={{ fontSize:13, color: colors.text.muted, lineHeight:1.5 }}>{text}</div>
+        <div style={{ marginTop:18, display:'flex', gap:10 }}>
+          <Button variant="secondary" onClick={onClose} style={{ flex:1 }}>Cancel</Button>
+          <Button data-haptic="medium" onClick={onConfirm} style={{ flex:1, border:`1px solid ${colors.primary}` }}>{confirmLabel}</Button>
+        </div>
+      </div>
+    </div>, document.body)
 }
 
 // ─── Group Settings Modal ─────────────────────────────────────────────────────
