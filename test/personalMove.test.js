@@ -9,8 +9,8 @@ const hex = b => Buffer.from(b).toString('hex')
 const A = 'aa'.repeat(32)
 const B = 'bb'.repeat(32)
 
-test('the move is switched off', () => {
-  assert.equal(move.MOVE_LINKED_DEVICES, false)
+test('the move is switched on', () => {
+  assert.equal(move.MOVE_LINKED_DEVICES, true)
 })
 
 test('a sealed key opens for its own device only', () => {

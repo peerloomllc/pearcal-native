@@ -17,9 +17,8 @@
 //   CASE=large   4000 more events, so that the second device lacks parts of the
 //                store when it is alone. Takes a few minutes, not in a run of all.
 //
-// The move is switched off in the app (MOVE_LINKED_DEVICES). The devices here run
-// a copy of bare.js with it on, src/.bare-move-*.tmp.js, deleted afterwards. In
-// "rows" they do everything but start a move.
+// The devices here run a copy of bare.js with shorter turns, src/.bare-move-*.tmp.js,
+// deleted afterwards. In "rows" they do everything but start a move.
 const fs = require('fs')
 const path = require('path')
 const { spawn } = require('child_process')
@@ -42,8 +41,6 @@ function variant (name, edits) {
 
 async function run (kind) {
   const on = [
-    ['  MOVE_LINKED_DEVICES, CAN_MOVE, MOVE_PREFIX,\n', '  CAN_MOVE, MOVE_PREFIX,\n'],
-    ["} = require('./lib/personalMove.js')\n", "} = require('./lib/personalMove.js')\nconst MOVE_LINKED_DEVICES = true\n"],
     ['const MOVE_TURN_MS = 60 * 1000\n', 'const MOVE_TURN_MS = 4000\n'],
   ]
   const files = [variant('on', on), variant('rows', [...on, ['personalBase.writable) await startMove()', 'personalBase.writable && false) await startMove()']])]
