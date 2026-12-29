@@ -241,10 +241,8 @@ window.__pearResolveAvatar = function (hash) {
   return p
 }
 
-// Deep link — pair URLs go straight to bare's consumePairLink, join URLs
-// surface as a CustomEvent the App can pick up. Same split mobile uses
-// in app/index.tsx:434-439 (electron's main process branches the URL
-// before injecting __pearHandleInvite vs __pearHandlePair).
+// Deep link — invites and device links surface as a CustomEvent the App can
+// pick up; it asks before anything happens.
 // pearcal://day and pearcal://event links open a day or an event instead
 // (proposals/2026-10-26-pearcal-pearoffice-links.md in the suite root).
 // Buffered for a cold launch from a link, until <App> has its listener.
@@ -262,12 +260,6 @@ window.__pearHandleInvite = function(url) {
   // Kept for a cold launch from an invite link, until <App> has its listener.
   window.__pearPendingJoin = url
   window.dispatchEvent(new CustomEvent('pear:pendingJoin', { detail: url }))
-}
-window.__pearHandlePair = function(url) {
-  if (!url || !window.__pearDB) return
-  window.__pearDB.call('consumePairLink', url).catch(e => {
-    console.warn('[pair] consumePairLink failed:', e?.message ?? e)
-  })
 }
 
 const root = createRoot(document.getElementById('root'))

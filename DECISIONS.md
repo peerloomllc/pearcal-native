@@ -2,6 +2,16 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-29 - A calendar's own record decides, damaged entries are skipped, linking asks first
+Tier: T2.
+Context: Four small rules that several parts of PearCal now rely on.
+Choice:
+- Being removed from a calendar only counts once the calendar's own record says so. The message about it makes PearCal look for that record for up to a minute (`leaveIfRemoved`). A record that arrives later is still acted on.
+- Taking over another identity (linking, or typing the recovery phrase) is checked before the phrase is saved (`refuseOtherIdentity`).
+- `src/lib/badEntry.js` decides which entries `apply()` skips. It looks only at the entry itself, so every device skips the same ones. Storage errors still reach Autobase: no try/catch around whole entries. A calendar that stops anyway is marked `broken-local`.
+- A device link is always confirmed in the app first, also when scanned or pasted. Links in events open as web pages only.
+Consequences: No change to stored or sent data. Someone removed while offline sees it after their next sync. A new entry type, or a new list in one, needs a look at `badEntry.js`.
+
 ## 2026-12-29 - Autobase patch: save the bookkeeping before the views
 Tier: T2. Reported as holepunchto/autobase#394.
 Context: Autobase saves an update in two steps, first the views and then its own list of updates (TODO #256). Closed in between, it reopens with views ahead of that list, builds a different view from the linked device, and the two never confirm the same history again. Events still sync, but old data is never cleaned up.

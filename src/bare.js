@@ -31,7 +31,8 @@ const { summariseSeederCoverage, seederCoverageLabel } = require('./lib/blindPee
 const { raceAppend, withTimeout, APPEND_TIMEOUT_MS } = require('./lib/appendTimeout.js')
 const { shouldSwallowFault, parseConflictLog } = require('./lib/conflictSeatbelt.js')
 const { guardOwnLog } = require('./lib/ownLog.js')
-const { shouldIgnoreSelfMemberLeft, canClaimOwnership, shouldHonorGroupDeleted } = require('./lib/ownerGuard.js')
+const { badEntry, isWriterKey } = require('./lib/badEntry.js')
+const { isMemberRemovedInView, isUnfinishedJoin, canClaimOwnership, shouldHonorGroupDeleted } = require('./lib/ownerGuard.js')
 const { buildSeedInvite, buildSeedBundle } = require('./lib/seedInvite.js')
 const { buildInviteLink, buildReinviteLink } = require('./lib/inviteLink.js')
 const {
@@ -920,6 +921,8 @@ async function restoreMnemonic (mnemonic) {
   if (!bip39.validateMnemonic(normalised)) {
     throw new Error('restoreMnemonic: invalid BIP39 phrase')
   }
+  const restored = await IdentityKey.from({ mnemonic: normalised })
+  await refuseOtherIdentity(restored.identityPublicKey)
   await nativeRequest('setMnemonic', [normalised])
   _identity = null
   _writerProofs.clear()
@@ -933,17 +936,6 @@ async function restoreMnemonic (mnemonic) {
   const newId  = deriveProfileIdFromIdentity(_identity.identityPublicKey)
   const existing = await db.get(NS.profile).catch(() => null)
   if (existing?.value) {
-    // Refuse to rebrand a profile that already has local groups/events —
-    // rewriting id here would orphan every invitee/RSVP/member reference.
-    // Onboarding restore runs before any groups exist, so this is only a
-    // guardrail against accidentally hitting this path later.
-    let hasGroups = false
-    for await (const _ of db.createReadStream({ gt: NS.groups, lt: NS.groups + 'ÿ', limit: 1 })) {
-      hasGroups = true; break
-    }
-    if (hasGroups && existing.value.id !== newId) {
-      throw new Error('restoreMnemonic: local groups exist under a different id; wipe before restore')
-    }
     await db.put(NS.profile, {
       ...existing.value,
       id: newId,
@@ -953,6 +945,17 @@ async function restoreMnemonic (mnemonic) {
   }
 
   return { identityPublicKey: idHex }
+}
+
+// Taking over another identity rewrites profile.id, which would orphan every
+// member, invitee and RSVP entry of the calendars already here. Call this before
+// anything is saved: the old phrase cannot be brought back.
+async function refuseOtherIdentity (identityPublicKey) {
+  const profile = (await db.get(NS.profile).catch(() => null))?.value
+  if (!profile || profile.id === deriveProfileIdFromIdentity(identityPublicKey)) return
+  for await (const _ of db.createReadStream({ gt: NS.groups, lt: NS.groups + 'ÿ', limit: 1 })) {
+    throw new Error('this device already has calendars under a different id')
+  }
 }
 
 // Deterministic profile.id derived from identityPublicKey so the same seed
@@ -3423,7 +3426,7 @@ function runLiveShareTick () {
 // Returns true when the device is a writer afterwards (or already was), so
 // callers can record knownWriter exactly as before.
 async function grantGroupWriter (base, groupId, writerKey, label) {
-  if (!base) return false
+  if (!base || !isWriterKey(writerKey)) return false
   // Not loaded yet means "don't know", and the answer to "don't know" is to
   // wait: callers retry on the next announce. A restarted device used to
   // re-grant every writer here because the system was not open yet.
@@ -4151,7 +4154,13 @@ async function _joinGroupImpl (group) {
   // failures (e.g., Hypercore "Truncation breaks prologue" during drain),
   // killing the bare runtime. The listener turns those into recoverable
   // events so the runtime stays alive and other groups keep working.
-  base.on('error', e => console.error('[group] base error (joinGroup):', group.id, e?.message))
+  // By then Autobase has closed the base, so the calendar says that it stopped
+  // until it opens again.
+  base.on('error', e => {
+    console.error('[group] base error (joinGroup):', group.id, e?.message)
+    if (bases.get(group.id) !== base) return // still opening: joinGroup's caller marks it
+    markGroupBroken(group.id, e).then(() => emitSync(group.id, { groupChanged: true })).catch(() => {})
+  })
   findCheckpointFromEnd(base)
   watchFastForward('viewCopied:' + group.id, base, fastForwarded => copyViewToLocal(group.id, base, fastForwarded))
 
@@ -4489,6 +4498,42 @@ function armJoinWatchdog (groupId) {
   }).catch(() => {})
 }
 
+// A message that says this person was removed is only a hint: the calendar's own
+// record decides. The message can arrive before the record does, so look for a
+// minute. A record that arrives later is acted on in makeApply.
+const REMOVAL_LOOK_MS = 3000
+const REMOVAL_LOOKS = 20
+const _removalChecks = new Set()
+async function leaveIfRemoved (groupId, { ownerName, event }) {
+  if (!groupId || _removalChecks.has(groupId)) return
+  _removalChecks.add(groupId)
+  try {
+    for (let i = 0; i < REMOVAL_LOOKS; i++) {
+      if (i) await new Promise(r => setTimeout(r, REMOVAL_LOOK_MS))
+      const group = await getGroup(groupId)
+      const profile = await getProfile()
+      if (!group || !profile?.id) return
+      const base = bases.get(groupId)
+      if (!base || base.closing) continue
+      await base.update().catch(() => {})
+      const recorded = (await base.view.get(NS.groups + groupId).catch(() => null))?.value
+      if (!isMemberRemovedInView(recorded, profile.id, profile.identityPublicKey)) continue
+      send({ type: 'event', event: 'syncNotify', data: {
+        title: (ownerName || (group.members ?? []).find(m => m.id === group.ownerId)?.name || 'The owner') +
+          ' removed you from ' + (group.name || 'a group'),
+        body: 'You no longer have access to this group',
+        tab: 'groups'
+      }})
+      await db.put('blockedFromGroup:' + groupId, { ts: Date.now() }).catch(() => {})
+      await deleteGroup(groupId).catch(() => {})
+      await leaveGroup(groupId).catch(() => {})
+      send({ type: 'event', event, data: groupId })
+      return
+    }
+    console.warn('[removal] not in the calendar\'s own record, ignored:', groupId)
+  } finally { _removalChecks.delete(groupId) }
+}
+
 async function leaveGroup (groupId, { leftElsewhere = false } = {}) {
   if (!leftElsewhere) _leaving.delete(groupId)
   groupLookAgain.stop(groupId)
@@ -4559,6 +4604,8 @@ function makePersonalApply () {
     for (const node of nodes) {
       const val = node.value
       if (!val) continue
+      const bad = badEntry(val, { nullValue: val.type === 'reminders' })
+      if (bad) { console.warn('[personal] skipped a damaged entry:', bad); continue }
 
       if (val.addWriter) {
         const blocked = await db.get('blockedWriter:personal:' + val.addWriter).catch(() => null)
@@ -6174,6 +6221,8 @@ async function consumePairLink (url) {
   if (!parsed.ok) throw new Error('consumePairLink: ' + parsed.error)
   const { topic, handshake, identity, expiresMs } = parsed
   if (Date.now() >= expiresMs) throw new Error('consumePairLink: link expired')
+  await refuseOtherIdentity(b4a.from(identity, 'hex'))
+  if (_pairSession) throw new Error('consumePairLink: another pair session in progress')
 
   const topicBuf = b4a.from(topic, 'hex')
   const challengeHex = _hex32()
@@ -6332,6 +6381,14 @@ async function _handlePairGranted (parsed, replySend) {
       throw new Error('signature verify failed')
     }
 
+    // Check the words before saving them: they belong to the identity in the
+    // link, and this device has no calendars under another one.
+    const granted = await IdentityKey.from({ mnemonic: parsed.mnemonic })
+    if (b4a.toString(granted.identityPublicKey, 'hex') !== _pairSession.identityHex.toLowerCase()) {
+      throw new Error('identity mismatch vs recovery phrase')
+    }
+    await refuseOtherIdentity(granted.identityPublicKey)
+
     // Persist mnemonic + re-derive identity so profile.id matches across devices.
     await nativeRequest('setMnemonic', [parsed.mnemonic])
     _identity = null
@@ -6341,16 +6398,6 @@ async function _handlePairGranted (parsed, replySend) {
     const newId  = deriveProfileIdFromIdentity(_identity.identityPublicKey)
     const existing = await db.get(NS.profile).catch(() => null)
     if (existing?.value) {
-      // Mirror the restoreMnemonic guard: refuse if local groups exist under
-      // a different id — would orphan invitee/RSVP references. Fresh pair
-      // (canonical flow) has no groups so this passes.
-      let hasGroups = false
-      for await (const _ of db.createReadStream({ gt: NS.groups, lt: NS.groups + 'ÿ', limit: 1 })) {
-        hasGroups = true; break
-      }
-      if (hasGroups && existing.value.id !== newId) {
-        throw new Error('local groups exist under a different id; wipe before pairing')
-      }
       await db.put(NS.profile, {
         ...existing.value,
         id: newId,
@@ -8151,6 +8198,8 @@ function makeApply (groupId) {
     for (const node of nodes) {
       const val = node.value
       if (!val) continue
+      const bad = badEntry(val)
+      if (bad) { console.warn('[group] skipped a damaged entry:', groupId, bad); continue }
 
       // Writer announcement — add them as a writer
       if (val.addWriter) {
@@ -10955,39 +11004,7 @@ async function _doInit (dir, attempt = 0) {
                 const profile = await getProfile()
                 // If we are the removed member, treat as group deletion
                 if (profile && memberId === profile.id) {
-                  // Fix 2 guard: `memberLeft` is UNAUTHENTICATED plaintext over
-                  // the control channel — any connected peer could forge
-                  // memberLeft(us) to make us self-delete (the EncTestv-class
-                  // corruption). A genuine removal is recorded in the group's
-                  // authoritative view (`removedMembers`) by an authorized writer,
-                  // which — for an encrypted group — a peer without the key cannot
-                  // forge. So corroborate against the view before acting; if we can
-                  // read it and are NOT actually removed, ignore the message.
-                  const _base = bases.get(groupId)
-                  if (_base) {
-                    try {
-                      await _base.update()
-                      const _vn = await _base.view.get(NS.groups + groupId).catch(() => null)
-                      const _blocked = await db.get('blockedFromGroup:' + groupId).catch(() => null)
-                      if (shouldIgnoreSelfMemberLeft({ viewGroup: _vn?.value ?? null, blocked: !!_blocked?.value, selfId: profile.id })) {
-                        console.warn('[memberLeft] ignoring unauthenticated self-remove for', groupId, '— not in authoritative removedMembers')
-                        return
-                      }
-                    } catch (e) { /* unreadable view: fall through (legacy/best-effort) */ }
-                  }
-                  // Notify removed member before deleting group
-                  const ownerMember = (group?.members ?? []).find(m => m.id === group?.ownerId)
-                  const ownerName = ownerMember?.name || 'The owner'
-                  const groupName = group?.name || 'a group'
-                  send({ type: 'event', event: 'syncNotify', data: {
-                    title: ownerName + ' removed you from ' + groupName,
-                    body: 'You no longer have access to this group.',
-                    tab: 'groups'
-                  }})
-                  await db.put('blockedFromGroup:' + groupId, { ts: Date.now() }).catch(() => {})
-                  await deleteGroup(groupId)
-                  await leaveGroup(groupId)
-                  send({ type: 'event', event: 'groupDeleted', data: groupId })
+                  leaveIfRemoved(groupId, { event: 'groupDeleted' }).catch(e => console.warn('[removal]', e?.message))
                   return
                 }
                 if (group && profile && group.ownerId === profile.id) {
@@ -11036,21 +11053,8 @@ async function _doInit (dir, attempt = 0) {
             }
             // Handle blocked message — owner rejected our writer key (we were removed)
             if (parsed.blocked) {
-              const gid = parsed.groupId
-              if (gid) {
-                const blockedGroup = await getGroup(gid).catch(() => null)
-                const blockedOwnerName = parsed.ownerName || 'The owner'
-                const blockedGroupName = blockedGroup?.name || 'a group'
-                send({ type: 'event', event: 'syncNotify', data: {
-                  title: blockedOwnerName + ' removed you from ' + blockedGroupName,
-                  body: 'You no longer have access to this group',
-                  tab: 'groups'
-                }})
-                await db.put('blockedFromGroup:' + gid, { ts: Date.now() }).catch(() => {})
-                await deleteGroup(gid).catch(() => {})
-                await leaveGroup(gid).catch(() => {})
-                send({ type: 'event', event: 'inviteBlocked', data: gid })
-              }
+              leaveIfRemoved(parsed.groupId, { ownerName: parsed.ownerName, event: 'inviteBlocked' })
+                .catch(e => console.warn('[removal]', e?.message))
               return
             }
             // Handle admission rejection — the owner (or any member) refused our
@@ -11058,11 +11062,15 @@ async function _doInit (dir, attempt = 0) {
             // this since v1.0.32 but NOTHING consumed it, so a refused joiner sat
             // on the "Inviter" placeholder forever with no error, no spinner and
             // no timeout (TODO #119). Surface it and clean up the half-joined
-            // stub, mirroring the `blocked` path above.
+            // stub. Only a stub: a calendar this device already takes part in stays.
             if (parsed.rejected) {
               const gid = parsed.groupId
-              if (gid) {
-                const rejGroup = await getGroup(gid).catch(() => null)
+              const rejGroup = gid ? await getGroup(gid).catch(() => null) : null
+              if (isUnfinishedJoin({
+                group: rejGroup,
+                writable: !!bases.get(gid)?.writable,
+                announced: !!(await db.get('selfBroadcasted:' + gid).catch(() => null)),
+              })) {
                 const rejName = rejGroup?.name || 'that group'
                 const reason = parsed.rejected === 'missing_identity_proof'
                   ? 'This device could not prove its identity to the group. Update PearCal on both devices, then ask for a fresh invite.'

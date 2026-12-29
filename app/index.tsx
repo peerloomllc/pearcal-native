@@ -766,18 +766,11 @@ export default function Root () {
   }, [dbReady, webViewReady])
 
   // Inject pending invite link when WebView, DB, and WebView DOM are all ready.
-  // Device-pair URLs (pearcal://pair?...) bypass the WebView and go straight to
-  // the bare worklet — pairing is backend-only in PR #B (no UI surface yet).
+  // Device links (pearcal://pair?...) go the same way: the UI asks first.
   useEffect(() => {
     if (pendingInvite && dbReady && webViewReady && webViewRef.current) {
       const url = pendingInvite
       setPendingInvite(null)
-      if (url.startsWith('pearcal://pair') || url.startsWith('pear://pearcal/pair')) {
-        const bareId = _nextId++
-        _pending.set(bareId, () => {})
-        sendToWorklet({ method: 'consumePairLink', args: [url], id: bareId })
-        return
-      }
       // TODO #148 - this used to be `if(window.__pearHandleInvite){…}`, which is
       // a SILENT no-op when the WebView's DOM has loaded but its bundle has not
       // run yet. By this point the link is already gone from native

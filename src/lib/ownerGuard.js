@@ -16,34 +16,20 @@
 
 'use strict'
 
-// Is `selfId` present in the view record's removedMembers list? removedMembers
-// entries are sometimes bare ids and sometimes { id, ... } objects.
-function isMemberRemovedInView (viewGroup, selfId) {
+// Is this person in the view record's removedMembers list? Entries are
+// sometimes bare ids and sometimes { id, ... } objects. `identity` also finds an
+// entry kept under an older id of the same person.
+function isMemberRemovedInView (viewGroup, selfId, identity = null) {
   const removed = viewGroup?.removedMembers ?? []
-  return removed.some(m => (m?.id ?? m) === selfId)
+  return removed.some(m => (m?.id ?? m) === selfId || (!!identity && m?.identityPublicKey === identity))
 }
 
-// Decide whether an incoming `memberLeft(self)` control message — which is
-// UNAUTHENTICATED plaintext over the writer-announce channel, so any connected
-// peer could forge memberLeft(us) to make us self-delete — should be IGNORED.
-//
-// Ignore only when we can positively read the authoritative view AND it does
-// NOT corroborate our removal (not in removedMembers, and we haven't already
-// recorded a local block). If the view is unreadable (`viewGroup` null —
-// undecryptable / not yet synced), return false so we fall through to the
-// legacy best-effort behavior; #198 already covers the encrypted case at the
-// connection layer, so falling through only affects legacy groups.
-//
-// A genuine owner-initiated removal still propagates: the owner also writes the
-// victim into the authoritative removedMembers, so `isMemberRemovedInView` is
-// true and this returns false (proceed to self-delete). Even in the race where
-// the plaintext message beats the base record, the message is ignored here and
-// the authoritative self-removal auto-leave path fires once the record
-// replicates — so removal is never lost, only ever gated.
-function shouldIgnoreSelfMemberLeft ({ viewGroup, blocked, selfId }) {
-  if (!viewGroup) return false            // unreadable view → best-effort fall-through
-  if (blocked) return false               // already recorded as blocked → proceed
-  return !isMemberRemovedInView(viewGroup, selfId) // readable & not removed → forged, ignore
+// Is `group` a join that has not finished: the invite's placeholder is still
+// there, this device cannot write and never announced itself? Only then does a
+// `rejected` message clean the calendar up.
+function isUnfinishedJoin ({ group, writable, announced }) {
+  if (!group || writable || announced) return false
+  return (group.members ?? []).some(m => m?.name === 'Inviter')
 }
 
 // Decide whether a non-owner ownership claim is justified, judged strictly from
@@ -88,7 +74,7 @@ function shouldHonorGroupDeleted ({ viewGroup }) {
 
 module.exports = {
   isMemberRemovedInView,
-  shouldIgnoreSelfMemberLeft,
+  isUnfinishedJoin,
   canClaimOwnership,
   shouldHonorGroupDeleted,
 }

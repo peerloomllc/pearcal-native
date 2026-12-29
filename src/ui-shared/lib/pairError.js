@@ -6,6 +6,7 @@ export function pairErrorText (e) {
   if (/expired/.test(t)) return { title: 'This pairing link has expired', text: 'Make a new one on your other device.' }
   if (/invalid_|wrong_scheme|missing_params/.test(t)) return { title: 'This is not a PearCal pairing link', text: 'Copy it again from your other device.' }
   if (/in progress/.test(t)) return { title: 'PearCal is already pairing', text: 'Cancel that first.' }
+  if (/already has calendars/.test(t)) return { title: 'This device already has calendars', text: 'Make the link on this device instead and open it on the other one, or reset PearCal here first.' }
   if (/not ready/.test(t)) return { title: 'PearCal is still starting', text: 'Try again in a moment.' }
   return { title: 'Pairing did not work', text: 'Make a new link and try again.' }
 }
