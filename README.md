@@ -120,7 +120,7 @@ Pairing on desktop uses the same `pearcal://pair?topic=…` URL the mobile app g
 The full architecture pivot from the original Pear runtime to Electron is documented at `docs/superpowers/plans/2026-04-27-pear-desktop-electron-pivot.md` - that's the canonical reference for build pipeline, signing posture, native module replacements and what survives vs. what was replaced.
 
 Known coverage gaps:
-- **Linux distro coverage**: only Debian (`.deb` via apt) has been verified end-to-end. The AppImage and other distros (Fedora, Arch) are likely fine but not yet smoke-tested.
+- **Linux distro coverage**: on Ubuntu, Debian and Linux Mint, use the `.deb`. The AppImage does not open on a fresh Ubuntu 24.04: it needs `libfuse2t64`, and Ubuntu blocks the sandbox it uses. On other distros, use the AppImage.
 - **UI density**: the calendar UI still renders as a stretched mobile layout on a wide window. A desktop-tailored multi-pane redesign is tracked separately and not part of this beta.
 
 ---
