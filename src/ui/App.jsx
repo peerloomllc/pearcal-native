@@ -35,6 +35,7 @@ import { useFormFields } from '../ui-shared/hooks/useFormFields.js'
 import { defaultReminders, defaultRemindersUpdate, deriveReminderLabel } from '../lib/reminders.js'
 import { FORM_FIELDS, hiddenFields, setFieldShown, remindersFilled } from '../ui-shared/lib/formFields.js'
 import { pairErrorText } from '../ui-shared/lib/pairError.js'
+import { deviceWaitsText } from '../ui-shared/lib/deviceWaits.js'
 import { isPairLink, linkQuestion, webLink } from '../ui-shared/lib/linkQuestion.js'
 import { START_OVER_LABEL, START_OVER_QUESTION, START_OVER_FAILED } from '../ui-shared/lib/startLinkingOver.js'
 import { useHourHeight } from '../ui-shared/hooks/useHourHeight.js'
@@ -9453,6 +9454,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                           <div style={{ fontSize:11, color:colors.text.muted, marginTop:2 }}>
                             {subtitle}
                           </div>
+                          {d.waitsFor && <div style={{ fontSize:12, color:colors.text.primary, marginTop:4, lineHeight:1.4 }}>{deviceWaitsText(d)}</div>}
                         </div>
                         {d.isThisDevice ? (
                           <CaretRight size={14} weight="regular" color="var(--color-muted)" />
