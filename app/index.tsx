@@ -57,6 +57,8 @@ const {
 let _worklet: any = null
 let _workletReady = false // 'ready' has arrived from the current worklet
 let _workletStarted = false
+let _workletStopping = false // told to shut down, no new init sent yet
+let _currentMount = 0
 let _ensureWorkletStarted: null | (() => Promise<any>) = null
 let _terminateTimer: any = null                 // pending delayed terminate from a prior Activity teardown
 let _notifyReady: null | (() => void) = null    // current mount's dbReady setter (routes 'ready' to the live component)
@@ -946,6 +948,7 @@ export default function Root () {
   }, [])
 
   useEffect(() => {
+    const mount = ++_currentMount
     let buf = ''
 
     // Adopt a worklet that survived a quick Activity teardown (force-close →
@@ -1033,6 +1036,7 @@ export default function Root () {
         // terminate was cancelled at the top of this effect). The teardown's
         // `shutdown` closed its DB, so re-init to reopen it; init() → 'ready'
         // then reaches THIS mount via _notifyReady.
+        _workletStopping = false
         sendToWorklet({ method: 'init', dataDir, platform: Platform.OS })
         return
       }
@@ -1104,6 +1108,7 @@ export default function Root () {
         if (mod?.writeCache) mod.writeCache(JSON.stringify(payload)).catch?.(() => {})
       })
       onEvent('ready', () => {
+        if (_workletStopping) return // sent just before the shutdown; the next init sends its own
         // Registered once per process, so route to the CURRENT mount via
         // _notifyReady rather than this closure's (possibly stale) setDbReady —
         // otherwise a warm remount's fresh component never leaves the loading screen.
@@ -1257,6 +1262,9 @@ export default function Root () {
 
     start().catch(e => setError(e.message))
     return () => {
+      // Android can start the new window before it removes this one. The worklet
+      // is then the new window's: leave it alone (TODO #261).
+      if (mount !== _currentMount) return
       // This mount is going away; stop routing 'ready' into its (now stale)
       // setter. A reopen re-sends init and installs its own _notifyReady, so the
       // fresh mount gets the 'ready' that leaves the loading screen.
@@ -1266,6 +1274,7 @@ export default function Root () {
       _notifyError = null
       _autoExportDbReady = false  // the shutdown below closes the database
       if (_worklet) {
+        _workletStopping = true
         sendToWorklet({ method: 'shutdown', args: [], id: -1 })
         // Delay the terminate so a quick reopen can adopt the worklet and CANCEL
         // this timer (see the effect top) — otherwise it would kill the worklet
@@ -1275,6 +1284,7 @@ export default function Root () {
           try { _worklet?.terminate() } catch(e) {}
           _worklet = null
           _workletStarted = false
+          _workletStopping = false
           _ensureWorkletStarted = null
         }, 3000)
       }

@@ -479,7 +479,7 @@ async function handle (method, args) {
     case 'consumePairLink':   return consumePairLink(args[0])
     case 'getPairingStatus':  return getPairingStatus()
     case 'resetAppData':   return resetAppData(args[0] ?? {})
-    case 'shutdown':       return shutdown()
+    case 'shutdown':       return stopAfterInit()
     default: throw new Error('Unknown method: ' + method)
   }
 }
@@ -10094,6 +10094,19 @@ async function shutdown () {
   _shuttingDown = _doShutdown()
   try { await _shuttingDown } finally { _shuttingDown = null }
 }
+// The shell's shutdown. It can arrive while init() is still running, and a new
+// window's init right behind it (Android recreated the window). So finish that
+// init first; the next one waits for this (TODO #261).
+let _stopping = null
+function stopAfterInit () {
+  if (!_stopping) {
+    _stopping = (async () => {
+      try { await _initPromise } catch {}
+      try { await shutdown() } finally { _stopping = null }
+    })()
+  }
+  return _stopping
+}
 // Run one teardown step without letting it strand the ones after it.
 //
 // LOAD-BEARING, and the reason this file no longer closes in a single try:
@@ -10545,8 +10558,9 @@ async function init (dir, opts = {}, attempt = 0) {
   if (_initPromise && attempt === 0) {
     console.log('Init already in progress, waiting...')
     await _initPromise
-    return
+    if (!_stopping) return
   }
+  if (_stopping && attempt === 0) await _stopping
   // If already initialized, shut down first to release DB locks cleanly
   if (db) {
     console.log('Re-init requested, shutting down first...')
@@ -11773,7 +11787,7 @@ async function _doInit (dir, attempt = 0) {
     ensurePersonalBase()
       .then(() => resumePendingPair())
       .catch(e => console.warn('[personal] ensure/resume error:', e.message))
-    send({ type: 'event', event: 'ready' })
+    if (!_stopping) send({ type: 'event', event: 'ready' })
     // Rebuild the widget cache as soon as the DB is up. Nothing did this on a
     // cold start: the refresh ran on a mutation, on a sync that applied one, or
     // when the app came BACK to the foreground, and a launch from cold is none
