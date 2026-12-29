@@ -47,7 +47,7 @@ index aab542b..a961f46 100644
        if (len === -1) {
          if (!allowGC && writerInfo === null) {
 diff --git a/node_modules/autobase/lib/apply-state.js b/node_modules/autobase/lib/apply-state.js
-index e400684..8d1692f 100644
+index e400684..95e7f5a 100644
 --- a/node_modules/autobase/lib/apply-state.js
 +++ b/node_modules/autobase/lib/apply-state.js
 @@ -98,7 +98,7 @@ class CheckpointCore {
@@ -107,6 +107,24 @@ index e400684..8d1692f 100644
  
        const viewIndex = view.mappedIndex
        promises[viewIndex] = this._signViewCore(view.ref.atomicBatch, indexedLength)
+@@ -967,7 +972,7 @@ module.exports = class ApplyState extends ReadyResource {
+     await this.close()
+   }
+ 
+-  async _flush(localNodes) {
++  async _flush(localNodes, migrated = false) {
+     if (localNodes) await this._appendLocalNodes(localNodes)
+ 
+     if (this.localCheckpoint) {
+@@ -982,7 +987,7 @@ module.exports = class ApplyState extends ReadyResource {
+       version: BOOT_RECORD_VERSION,
+       key: this.key,
+       systemLength: this.systemView.indexedLength,
+-      indexersUpdated: false,
++      indexersUpdated: migrated,
+       fastForwarding: false,
+       recoveries: this.base.recoveries
+     })
 @@ -1144,7 +1149,10 @@ module.exports = class ApplyState extends ReadyResource {
    _startTrace(node) {
      this.systemRef.tracer.start()
@@ -138,6 +156,15 @@ index e400684..8d1692f 100644
        view.core.download({ blocks })
      }
  
+@@ -1370,7 +1381,7 @@ module.exports = class ApplyState extends ReadyResource {
+       await this.base._handlers.update(this.view, this.changes)
+     }
+ 
+-    await this._flush(localNodes)
++    await this._flush(localNodes, migrated)
+ 
+     return {
+       reboot: migrated,
 diff --git a/node_modules/autobase/lib/system.js b/node_modules/autobase/lib/system.js
 index df460c3..19885ca 100644
 --- a/node_modules/autobase/lib/system.js
