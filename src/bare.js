@@ -2929,6 +2929,22 @@ async function _deleteAllRsvps (eventId) {
   for (const k of keys) await db.del(k).catch(() => {})
 }
 
+// Event id -> reminder, for events saved before reminders had rows of their own.
+// Read once for all: computeUpcomingReminders asks for every event.
+let _legacyReminders = null
+function legacyReminders () {
+  _legacyReminders ??= readLegacyReminders().catch(e => { _legacyReminders = null; throw e })
+  return _legacyReminders
+}
+
+async function readLegacyReminders () {
+  const out = new Map()
+  for await (const { value } of db.createReadStream({ gt: NS.events, lt: NS.events + '\xff' })) {
+    if (value?.reminder > 0) out.set(value.id, value.reminder)
+  }
+  return out
+}
+
 async function getReminders (eventId) {
   const id = reminderKeyId(eventId)
   const node = await db.get('reminders:' + id)
@@ -2944,10 +2960,7 @@ async function getReminders (eventId) {
     }
   }
   // One-time migration: seed from legacy event.reminder field
-  let legacyReminder = 0
-  for await (const { value } of db.createReadStream({ gt: NS.events, lt: NS.events + '\xff' })) {
-    if (value.id === eventId) { legacyReminder = value.reminder ?? 0; break }
-  }
+  const legacyReminder = (await legacyReminders()).get(eventId) ?? 0
   if (legacyReminder > 0) {
     const migrated = [legacyReminder]
     await db.put('reminders:' + id, migrated)
