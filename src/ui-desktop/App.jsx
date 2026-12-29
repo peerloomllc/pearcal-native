@@ -473,6 +473,8 @@ export default function App ({ db, notifs, sync }) {
 
   // A repeating event asks which ones to delete first (#257).
   const [deletePrompt, setDeletePrompt] = useState(null)
+  // A repeating event dragged to a new time, waiting for that answer (#516).
+  const [dragPrompt, setDragPrompt] = useState(null)
   function requestDelete (ev) {
     if (ev.recurrenceId) setDeletePrompt(ev)
     else deleteEvent(ev.id)
@@ -524,7 +526,9 @@ export default function App ({ db, notifs, sync }) {
       newStart = startMin
       newEnd   = Math.max(startMin + 30, Math.min(24 * 60, endMin + deltaMin))
     }
-    saveEvent({ ...ev, start: fromMin(newStart), end: fromMin(newEnd) }, {})
+    const moved = { ...ev, start: fromMin(newStart), end: fromMin(newEnd) }
+    if (ev.recurrenceId) { setDragPrompt(moved); return }
+    saveEvent(moved, {})
   }
 
   const interactions = {
@@ -770,6 +774,11 @@ export default function App ({ db, notifs, sync }) {
         <ScopePrompt tokens={tokens} title="Delete which events?" danger
                      onChoose={scope => { deleteEvent(deletePrompt.id, scope); setDeletePrompt(null) }}
                      onCancel={() => setDeletePrompt(null)} />
+      )}
+      {dragPrompt && (
+        <ScopePrompt tokens={tokens} title="Apply changes to…"
+                     onChoose={scope => { saveEvent(dragPrompt, { scope }); setDragPrompt(null) }}
+                     onCancel={() => setDragPrompt(null)} />
       )}
       {linkNotice && (
         <div onMouseDown={() => setLinkNotice(null)} style={{
