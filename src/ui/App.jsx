@@ -4497,11 +4497,11 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
       if (!data || data.role !== 'secondary') return
       setRestoreMode(null)
       setRestoreError(null)
-      // Skip name + photo slides — both sync from the primary device via the
+      // Done here: name and photo sync from the primary device via the
       // identityProfile keyspace (PR #134) within seconds of personal-base
-      // open. Land on slide 4 ("Groups & Invites") which is informational for
-      // a freshly-paired secondary, then "Let's go" finishes onboarding.
-      setSlideDir(1); setStep(4)
+      // open. Waiting for "Let's go!" showed the welcome screen again when the
+      // app was closed first.
+      onComplete()
     }
     function onPairingFailed (data) {
       setRestoreMode('pair')
