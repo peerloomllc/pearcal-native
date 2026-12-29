@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-29 - Autobase patch: save the bookkeeping before the views
+Tier: T2. Reported as holepunchto/autobase#394.
+Context: Autobase saves an update in two steps, first the views and then its own list of updates (TODO #256). Closed in between, it reopens with views ahead of that list, builds a different view from the linked device, and the two never confirm the same history again. Events still sync, but old data is never cleaned up.
+Choice: Move the boot record and `localState.flush()` in `ApplyState._flush` before the first `store.flush()`, in `patches/autobase+7.28.1.patch`.
+Alternatives considered: Waiting for an Autobase release - rejected, 7.28.2 has the same gap.
+Consequences: No change to stored or sent data. Devices that already disagree are not repaired. Drop this part once an Autobase release has a fix; `test/savedTogether.test.js` shows whether it does (without the fix it fails in most runs, not all).
+
 ## 2026-12-28 - Autobase patch: an interrupted device switch is redone at the next start
 Tier: T2. Reported as holepunchto/autobase#392.
 Context: Two linked devices sometimes never confirmed the same history (TODO #260). Autobase saves a new set of devices in two steps. Closed in between, it reopens with one update too many in its list and makes the next switch one entry late, so the two devices build different views.

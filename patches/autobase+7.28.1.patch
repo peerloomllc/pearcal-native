@@ -47,7 +47,7 @@ index aab542b..a961f46 100644
        if (len === -1) {
          if (!allowGC && writerInfo === null) {
 diff --git a/node_modules/autobase/lib/apply-state.js b/node_modules/autobase/lib/apply-state.js
-index e400684..95e7f5a 100644
+index e400684..a39b5d0 100644
 --- a/node_modules/autobase/lib/apply-state.js
 +++ b/node_modules/autobase/lib/apply-state.js
 @@ -98,7 +98,7 @@ class CheckpointCore {
@@ -107,7 +107,7 @@ index e400684..95e7f5a 100644
  
        const viewIndex = view.mappedIndex
        promises[viewIndex] = this._signViewCore(view.ref.atomicBatch, indexedLength)
-@@ -967,7 +972,7 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -967,28 +972,30 @@ module.exports = class ApplyState extends ReadyResource {
      await this.close()
    }
  
@@ -115,8 +115,17 @@ index e400684..95e7f5a 100644
 +  async _flush(localNodes, migrated = false) {
      if (localNodes) await this._appendLocalNodes(localNodes)
  
-     if (this.localCheckpoint) {
-@@ -982,7 +987,7 @@ module.exports = class ApplyState extends ReadyResource {
+-    if (this.localCheckpoint) {
+-      // we have to flush here so the chkpoint can update
+-      // could run the checkpoint on the batch but also no big dead
+-      // as the "should we sign" check is rerun on boot...
+-      await this.store.flush()
+-      await this.localCheckpoint.update()
+-    }
+-
++    // PearCal patch: before the first store.flush() below, so an app killed
++    // between the two does not reopen with views ahead of this.updates (#256)
+     this.localState.setBootRecord({
        version: BOOT_RECORD_VERSION,
        key: this.key,
        systemLength: this.systemView.indexedLength,
@@ -125,7 +134,21 @@ index e400684..95e7f5a 100644
        fastForwarding: false,
        recoveries: this.base.recoveries
      })
-@@ -1144,7 +1149,10 @@ module.exports = class ApplyState extends ReadyResource {
+ 
+     await this.localState.flush()
+ 
++    if (this.localCheckpoint) {
++      // we have to flush here so the chkpoint can update
++      // could run the checkpoint on the batch but also no big dead
++      // as the "should we sign" check is rerun on boot...
++      await this.store.flush()
++      await this.localCheckpoint.update()
++    }
++
+     if (this.pendingViews) {
+       const views = this.pendingViews
+       this.pendingViews = null
+@@ -1144,7 +1151,10 @@ module.exports = class ApplyState extends ReadyResource {
    _startTrace(node) {
      this.systemRef.tracer.start()
      this.encryptionView.ref.tracer.start()
@@ -137,7 +160,7 @@ index e400684..95e7f5a 100644
    }
  
    _endTrace(node) {
-@@ -1155,7 +1163,9 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -1155,7 +1165,9 @@ module.exports = class ApplyState extends ReadyResource {
      }
  
      for (let i = 0; i < this.views.length; i++) {
@@ -148,7 +171,7 @@ index e400684..95e7f5a 100644
        if (blocks.length) trace.user.push({ view: i, blocks })
      }
  
-@@ -1233,6 +1243,7 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -1233,6 +1245,7 @@ module.exports = class ApplyState extends ReadyResource {
        if (!blocks) continue
  
        const view = this.views[k]
@@ -156,7 +179,7 @@ index e400684..95e7f5a 100644
        view.core.download({ blocks })
      }
  
-@@ -1370,7 +1381,7 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -1370,7 +1383,7 @@ module.exports = class ApplyState extends ReadyResource {
        await this.base._handlers.update(this.view, this.changes)
      }
  
