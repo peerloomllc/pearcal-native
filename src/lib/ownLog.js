@@ -120,7 +120,8 @@ function guardOwnLog (base, { waitMs = WAIT_MS, saveMs = SAVE_MS } = {}) {
     watched = base.local
     watched.on('append', onlength)
   }
-  base.ready().then(watch, () => {})
+  // The log can already have grown while the base was opening.
+  base.ready().then(() => { watch(); onlength() }, () => {})
 
   // Refresh an outdated state before Autobase works with it.
   const drain = base._drain
