@@ -68,9 +68,11 @@ async function main () {
   }
   try {
     if (CASE === 'late') return await late()
-    await start('phone'); await start('desk')
+    await launch('phone', CASE === 'repair' ? on(OLD) : env.phone); await start('desk')
     await peers.phone.call('updateProfile', { name: 'Phone', onboardingComplete: true })
     await peers.phone.call('enablePersonalSync')
+    // An old device can only link to a store from before encryption.
+    if (CASE === 'repair') await restart('phone')
     await peers.desk.call('updateProfile', { name: 'Desk', onboardingComplete: true })
     if (CASE !== 'healthy') {
       await peers.desk.call('enablePersonalSync')

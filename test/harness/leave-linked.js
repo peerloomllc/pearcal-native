@@ -22,8 +22,10 @@ async function run (kind) {
   const has = async (n, id) => !!(await call(n, 'getGroup', id))
   try {
     await launch('owner'); await call('owner', 'updateProfile', { name: 'Olga', onboardingComplete: true })
-    await launch('ben'); await call('ben', 'updateProfile', { name: 'Ben', onboardingComplete: true })
+    await launch('ben', second); await call('ben', 'updateProfile', { name: 'Ben', onboardingComplete: true })
     await call('ben', 'enablePersonalSync')
+    // An old device can only link to a store from before encryption.
+    if (kind === 'old') { await stop('ben'); await launch('ben') }
     await launch('desk', second)
     let linked = false
     for (let i = 0; i < 4 && !linked; i++) {

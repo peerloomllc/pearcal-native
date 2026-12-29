@@ -51,9 +51,11 @@ async function main () {
     check(tag + ': group event leaves the joined device', !!await has(peers.phone, tag + '-gdesk', 60000))
   }
   try {
-    await launch('phone'); await launch('desk', env)
+    await launch('phone', env); await launch('desk', env)
     await peers.phone.call('updateProfile', { name: 'Phone', onboardingComplete: true })
     await peers.phone.call('enablePersonalSync')
+    // An old device can only link to a store from before encryption.
+    if (OLD) { await stop('phone'); await launch('phone') }
     const family = await makeGroup('Family')
     // "Pair another device", then cancel: this creates the device's own base.
     await peers.desk.call('updateProfile', { name: 'Desk', onboardingComplete: true })

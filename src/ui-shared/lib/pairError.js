@@ -3,6 +3,7 @@
 export function pairErrorText (e) {
   const t = [e?.reason, e?.message].filter(Boolean).join(' ')
   console.warn('[pair] failed:', t)
+  if (/update_needed/.test(t)) return { title: 'The other device needs an update', text: 'Update PearCal on the other device first. Then make a new link here.' }
   if (/expired/.test(t)) return { title: 'This pairing link has expired', text: 'Make a new one on your other device.' }
   if (/invalid_|wrong_scheme|missing_params/.test(t)) return { title: 'This is not a PearCal pairing link', text: 'Copy it again from your other device.' }
   if (/in progress/.test(t)) return { title: 'PearCal is already pairing', text: 'Cancel that first.' }

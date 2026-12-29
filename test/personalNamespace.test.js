@@ -1,7 +1,7 @@
 // TODO #210: a device with its own personal base joins another device's.
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { personalNamespace, joinedMeta, reusedOwnCore, holdsGrant } = require('../src/lib/personalNamespace.js')
+const { personalAddress, personalNamespace, joinedMeta, reusedOwnCore, holdsGrant } = require('../src/lib/personalNamespace.js')
 
 const A = 'aa'.repeat(32)
 const B = 'bb'.repeat(32)
@@ -37,6 +37,15 @@ test('only a joined device on the core of its own base counts as stuck', () => {
   assert.equal(reusedOwnCore(joined, A, null), false)
   assert.equal(reusedOwnCore({ key: A }, A, A), false)
   assert.equal(reusedOwnCore({ ...joined, ns: 'personal:' + B }, A, A), false)
+})
+
+test('an encrypted base has an address of its own, an older one uses its key', () => {
+  const key = Buffer.from(B, 'hex')
+  const address = personalAddress({ key, encryptionKey: Buffer.alloc(32, 1) })
+  assert.match(address, /^[0-9a-f]{64}$/)
+  assert.notEqual(address, B)
+  assert.equal(address, personalAddress({ key, encryptionKey: Buffer.alloc(32, 2) }))
+  assert.equal(personalAddress({ key, encryptionKey: null }), B)
 })
 
 test('the device that created the base is never stuck, even after pairing again', () => {

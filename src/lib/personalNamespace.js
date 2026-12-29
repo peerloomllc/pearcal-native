@@ -12,7 +12,7 @@
 // still has on the other devices, and nobody can tell it in time.
 
 const b4a = require('b4a')
-const { randomBytes } = require('hypercore-crypto')
+const { randomBytes, hash } = require('hypercore-crypto')
 
 const DEFAULT_NS = 'personal'
 
@@ -54,4 +54,11 @@ function holdsGrant (peer, grantedAt, length) {
   return false
 }
 
-module.exports = { personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore, holdsGrant }
+// Where linked devices find each other, as hex. An encrypted base has an address
+// of its own, a base from before encryption uses its key.
+function personalAddress (base) {
+  const address = base.encryptionKey ? hash([b4a.from('pearcal-personal-topic-v1:'), base.key]) : base.key
+  return b4a.toString(address, 'hex')
+}
+
+module.exports = { personalAddress, personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore, holdsGrant }
