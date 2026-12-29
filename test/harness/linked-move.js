@@ -14,6 +14,8 @@
 //                that makes the new store, and on the one that follows
 //   CASE=mixed   one device stays on the release: nothing moves until it is hidden
 //   CASE=late    a device is linked to one that has not heard of the move yet
+//   CASE=large   4000 more events, so that the second device lacks parts of the
+//                store when it is alone. Takes a few minutes, not in a run of all.
 //
 // The move is switched off in the app (MOVE_LINKED_DEVICES). The devices here run
 // a copy of bare.js with it on, src/.bare-move-*.tmp.js, deleted afterwards. In
@@ -108,7 +110,8 @@ async function run (kind) {
     }
     return false
   }
-  async function setUp (names, { linkFirst = false } = {}) {
+  async function setUp (names, { linkFirst = false, extra = 0 } = {}) {
+    before = 24 + extra
     await all(names, n => launch(n, env.old))
     await call('phone', 'updateProfile', { name: 'Tim', onboardingComplete: true })
     await call('phone', 'enablePersonalSync')
@@ -116,12 +119,13 @@ async function run (kind) {
     if (linkFirst) await linkAll()
     await call('phone', 'createGroup', 'Family', { name: 'Tim', avatar: 'T' })
     for (let i = 0; i < 25; i++) await put('phone', 'e' + i)
+    for (let i = 0; i < extra; i++) { await put('phone', 'x' + i); await call('phone', 'putReminders', 'x' + i, []) }
     await call('phone', 'putPrivateNote', 'e1', 'note one'); await call('phone', 'putReminders', 'e1', [10]); await call('phone', 'putReminders', 'e2', [20])
     await call('phone', 'putPersonalCalendar', { id: 'work', name: 'Work', color: '#5DBF8A' })
     await call('phone', 'putSubscription', { id: 'web1', name: 'Matches', url: 'https://example.com/a.ics', color: '#5DBF8A' })
     if (!linkFirst) await linkAll()
     await del('phone', 'e24')
-    await same(names, 'everything is on every device before', c => c.events.length === 24 && c.groups.length === 1)
+    await same(names, 'everything is on every device before', c => c.events.length === before && c.groups.length === 1, 180000)
     await sleep(2000)
     const key = (await call('phone', 'getPersonalSyncStatus')).bootstrap
     await all(names, stop)
@@ -158,7 +162,44 @@ async function run (kind) {
   }
   let before = 24
 
+  // Asks a device for its profile until the returned function is called, which
+  // gives the longest it took to answer.
+  function watchAnswers (n) {
+    let on = true
+    let worst = 0
+    const done = (async () => {
+      while (on) {
+        const start = Date.now()
+        await call(n, 'getProfile').catch(() => {})
+        worst = Math.max(worst, Date.now() - start)
+        await sleep(100)
+      }
+    })()
+    return async () => { on = false; await done; return worst }
+  }
+
   const tests = {
+    async large () {
+      const two = ['phone', 'desk']; const old = await setUp(two, { extra: 4000 })
+      const updated = Date.now()
+      await launch('desk', env.old); await launch('phone', env.on)
+      check('the desk hears that the phone can move', await until(async () => (await call('desk', 'listLinkedDevices')).some(d => !d.isThisDevice && d.updatedAt > updated), 60000, 500))
+      await all(two, stop)
+      await launch('desk', env.on)
+      await sleep(40000)
+      check('the desk waits for nobody, and lacks parts of the store', !(await call('desk', 'listLinkedDevices')).some(d => d.waitsFor) && /\[move\].*timed out/.test(log('desk')))
+      const answers = p => Promise.race([p.then(() => true), sleep(5000)])
+      check('starting a link answers meanwhile', await answers(call('desk', 'startPairing')))
+      await call('desk', 'cancelPairing')
+      await sleep(15000)
+      check('closing the app is quick meanwhile', await answers(call('desk', 'shutdown')))
+      await stop('desk')
+      await launch('desk', env.on); await launch('phone', env.on)
+      const watched = two.map(watchAnswers)
+      await until(async () => two.every(n => /\[move\] done/.test(log(n))), 120000, 500)
+      console.log('longest wait for an answer:', (await Promise.all(watched.map(w => w()))).map((ms, i) => two[i] + ' ' + ms + ' ms').join(', '))
+      await ends(two, old)
+    },
     async single () {
       const old = await setUp(['phone'])
       await launch('phone', env.on)

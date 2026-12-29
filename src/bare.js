@@ -4775,6 +4775,10 @@ function makePersonalApply ({ viewOnly = false } = {}) {
         const incomingTs = val.value?.updatedAt ?? 0
         if (incomingTs < prevTs) continue
         await db.put(val.key, val.value).catch(() => {})
+        if (canMove(val.value) && !canMove(prevDb) && rowWriter !== keyToHex(personalBase?.local?.key ?? b4a.alloc(0))) {
+          _moveRowAgain = true
+          scheduleMoveCheck(1000)
+        }
         // A fresh deviceMeta put unmutes the device — covers a removed device
         // coming back online (factory-reset return, user rename after remove).
         // A row the app repeats by itself does not.
@@ -5179,10 +5183,16 @@ async function ensurePersonalBase () {
 const MOVE_TURN_MS = 60 * 1000
 const MOVE_ROW_REPEAT_MS = 7 * 24 * 60 * 60 * 1000
 const MOVE_BATCH = 200
+// This device can lack parts of a large view that only the others have. A check
+// gives up on them after this time and the next one goes on: closing the app and
+// starting a link wait for a running check.
+const MOVE_READ = { timeout: 2000 }
+const MOVE_CLOSE_MS = 2500
 const keyToHex = key => b4a.toString(key, 'hex')
 let _moveRun = null // settles when the running check is done
 let _moveTimer = null
 let _moveReadySince = 0
+let _moveRowAgain = false // another device may have skipped this one's row
 
 function scheduleMoveCheck (ms) {
   if (!MOVE_LINKED_DEVICES) return
@@ -5216,18 +5226,20 @@ async function _checkMove () {
 async function movesOf (base) {
   const moves = []
   if (!base) return moves
-  for await (const { value } of base.view.createReadStream({ gt: MOVE_PREFIX, lt: MOVE_PREFIX + '\xff' })) moves.push(value)
+  for await (const { value } of base.view.createReadStream({ gt: MOVE_PREFIX, lt: MOVE_PREFIX + '\xff' }, MOVE_READ)) moves.push(value)
   return moves
 }
 
 // This device's list row, with what a move needs to know. True once it is there.
-// Repeated each week: a device that was fast-forwarded past it has not seen it.
+// Repeated when another device's first row arrives, and each week: a device that
+// was fast-forwarded past it has not seen it.
 async function publishMoveRow (meta) {
   if (!personalBase.writable) return false
   const row = (await db.get('deviceMeta:' + keyToHex(personalBase.local.key)))?.value
   const was = meta.old?.writer
-  if (canMove(row) && row.sealKey === keyToHex(personalBase.local.keyPair.publicKey) && (!was || row.was === was) &&
+  if (!_moveRowAgain && canMove(row) && row.sealKey === keyToHex(personalBase.local.keyPair.publicKey) && (!was || row.was === was) &&
       Date.now() - row.updatedAt < MOVE_ROW_REPEAT_MS) return true
+  _moveRowAgain = false
   await personalBaseAppendDeviceMeta({ ...(row ? {} : meta.old?.row), was, refresh: true })
   return false
 }
@@ -5297,7 +5309,7 @@ async function startMove () {
   try {
     await base.ready()
     const ops = []
-    for await (const { key, value } of view.createReadStream()) {
+    for await (const { key, value } of view.createReadStream({}, MOVE_READ)) {
       const type = key.startsWith(LEFT_PREFIX) ? 'groupMembership' : personalRowType(key)
       if (type) ops.push({ op: 'put', type, key, value })
     }
@@ -5369,7 +5381,7 @@ async function followMove (source, move, meta) {
 // Without that, one deleted on the new store would count as made here and unsent.
 async function markViewPublished (base) {
   const batch = db.batch()
-  for await (const { key, value } of base.view.createReadStream()) {
+  for await (const { key, value } of base.view.createReadStream({}, MOVE_READ)) {
     const type = personalRowType(key)
     if (type === 'event' || type === 'note') await batch.put(publishedKey(type, key), { updatedAt: value?.updatedAt ?? 0 })
     if (type === 'reminders') await batch.put(publishedKey(type, key), { token: JSON.stringify(value) })
@@ -5405,7 +5417,7 @@ async function sendCarried () {
   if (!personalBase.writable) return false
   await personalBase.update()
   const ops = []
-  for (const op of carry) if (shouldCarry(op, (await personalBase.view.get(op.key))?.value)) ops.push(op)
+  for (const op of carry) if (shouldCarry(op, (await personalBase.view.get(op.key, MOVE_READ))?.value)) ops.push(op)
   if (!await appendAll(personalBase, ops)) return false
   await db.del('personalMeta:carry')
   console.log('[move] sent', ops.length, 'of', carry.length, 'own entries again')
@@ -6384,7 +6396,7 @@ async function setDeviceNickname (nickname) {
 }
 
 async function closePersonalBase () {
-  await _moveRun
+  if (_moveRun) await Promise.race([_moveRun, new Promise(resolve => setTimeout(resolve, MOVE_CLOSE_MS))])
   if (oldPersonalBase) {
     try { await oldPersonalBase.close() } catch (e) { console.warn('[personal] close error:', e.message) }
     oldPersonalBase = null
