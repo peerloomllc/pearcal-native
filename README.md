@@ -53,10 +53,11 @@ report only counts - bytes, blocks, writers and peers - never contents. It holds
 no key that could decrypt an event. The group admits a seeder explicitly and can
 revoke it group-wide.
 
-Packaging lives in [`seeder-launcher/`](seeder-launcher/), including an Umbrel
-app manifest and a script that builds the Start9 `.s9pk`. Running one is entirely
-optional; PearCal
-works without it.
+Install [PeerLoom Seeder](https://github.com/peerloomllc/peerloom-seeder) for
+this. It runs on Linux, macOS, Windows, Umbrel and Start9 and serves every
+PeerLoom app. Running one is entirely optional; PearCal works without it.
+The older PearCal-only seeder in [`seeder-launcher/`](seeder-launcher/) is
+retired.
 
 ### When phones can't reach each other directly
 Most of the time your devices connect straight to one another. Some mobile

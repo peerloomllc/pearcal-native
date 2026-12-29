@@ -1,5 +1,11 @@
 # PearCal Seeder Launcher
 
+> **Retired.** This seeder is no longer released.
+> [PeerLoom Seeder](https://github.com/peerloomllc/peerloom-seeder) replaces it
+> for PearCal and the other PeerLoom apps. If you still run this one, pair your
+> phone with PeerLoom Seeder, then uninstall this one. This folder is kept for
+> reference.
+
 An always-on background service that keeps a PearCal group's data online when no
 member device is.
 
