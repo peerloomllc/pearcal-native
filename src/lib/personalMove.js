@@ -12,9 +12,8 @@ const b4a = require('b4a')
 const calendarsLib = require('./calendars.js')
 const webCalLib = require('./webCalendars.js')
 
-// Off: no device moves, and none says that it could. Turning it on cannot be
-// undone for devices that have moved.
-const MOVE_LINKED_DEVICES = false
+// Turning it off again does not bring devices back that have moved.
+const MOVE_LINKED_DEVICES = true
 
 // A device whose list row carries this can follow a move.
 const CAN_MOVE = 'moveStore1'
