@@ -3,7 +3,7 @@
 // (bugfix/build-invite-in-engine)
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { buildInviteLink, buildReinviteLink, parseInviteLink } = require('../src/lib/inviteLink.js')
+const { buildInviteLink, buildReinviteLink, parseInviteLink, plainInvite } = require('../src/lib/inviteLink.js')
 
 const ID = 'gry5nws'
 const KEY = 'b0'.repeat(32)
@@ -78,4 +78,31 @@ test('a seed invite is not accepted as a member invite', () => {
   // member (#124), so the path check has to hold.
   const seed = buildInviteLink(encrypted, ME).replace('/join?', '/seed?')
   assert.equal(parseInviteLink(seed).error, 'wrong_path')
+})
+
+// ── values behind "#" ─────────────────────────────────────────────────────
+const behindHash = link => link.replace('?', '#')
+
+test('a link with its values behind "#" reads the same', () => {
+  for (const build of [buildInviteLink, buildReinviteLink]) {
+    for (const group of [encrypted, unencrypted, { ...encrypted, name: 'Us & them #1? 50/50 + é' }]) {
+      const link = build(group, ME)
+      const want = parseInviteLink(link)
+      assert.equal(want.ok, true)
+      for (const start of ['https://peerloomllc.com/join', 'pear://pearcal/join', 'pearcal://join']) {
+        const url = start + behindHash(link).slice('https://peerloomllc.com/join'.length)
+        assert.deepEqual(parseInviteLink(url), want, url)
+        assert.equal(plainInvite(url), start + link.slice('https://peerloomllc.com/join'.length))
+      }
+    }
+  }
+})
+test('something added behind "?" does not hide the values behind "#"', () => {
+  const link = behindHash(buildInviteLink(encrypted, ME)).replace('#', '?utm_source=chat#')
+  assert.equal(parseInviteLink(link).encryptionKey, ENC)
+})
+test('other links are left as they are', () => {
+  const link = buildInviteLink(encrypted, ME)
+  for (const url of [link, link + '#top', 'https://peerloomllc.com/join#top', 'pear://pearcal/join#garbage', '', null]) assert.equal(plainInvite(url), url)
+  assert.equal(parseInviteLink('https://peerloomllc.com/join#group=abc').error, 'missing_params')
 })

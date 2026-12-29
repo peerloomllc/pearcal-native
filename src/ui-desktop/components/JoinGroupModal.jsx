@@ -9,7 +9,7 @@
 // { ok, group, error } shape.
 
 import { useEffect, useRef, useState } from 'react'
-import { handleInviteLink } from '../../invite.js'
+import { handleInviteLink, plainInvite } from '../../invite.js'
 
 const VALID_PREFIXES = [
   'https://peerloomllc.com/join',
@@ -39,7 +39,7 @@ export function JoinGroupModal ({ tokens, profile, db, sync, onJoined, onClose, 
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const trimmedUrl = url.trim()
+  const trimmedUrl = plainInvite(url.trim())
   const valid      = looksLikeInvite(trimmedUrl)
   const groupName  = valid ? nameFromUrl(trimmedUrl) : ''
 
