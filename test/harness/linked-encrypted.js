@@ -15,7 +15,7 @@ const day = '2027-01-05'
 const ev = (id, title) => ({ id, title, date: day, allDay: false, start: '10:00', end: '11:00', groups: [], invitees: [], color: '#5DBF8A', creatorId: 'x', recurrence: 'none', updatedAt: Date.now() })
 
 async function main () {
-  const { root, peers, launch, stop, check, until, finish } = await createEngines({ prefix: 'linkenc' })
+  const { root, peers, launch, stop, check, until, finish, failures } = await createEngines({ prefix: 'linkenc' })
   const call = (n, ...a) => peers[n].call(...a)
   const has = (n, id) => until(async () => (await call(n, 'listEvents')).some(e => e.id === id), 60000, 300)
   // The stored link of a stopped device.
@@ -87,6 +87,6 @@ async function main () {
     await launch('late', old)
     const res3 = await link('oldHost', 'late'); check('updated host, old store: an old guest still links', res3 === null, res3)
   }
-  try { await Promise.all([sameVersion(), OLD && mixed()]) } catch (e) { check('no error', false, e.stack) } finally { await finish() }
+  try { await Promise.all([sameVersion(), OLD && mixed()]) } catch (e) { check('no error', false, e.stack) } finally { await finish(failures() ? 1 : 0) }
 }
 main().catch(e => { console.error(e); process.exit(1) })
