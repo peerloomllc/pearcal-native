@@ -95,7 +95,7 @@ const {
 } = require('./lib/migration.js')
 
 // Hyperswarm can swap a working connection for a dead one; see src/lib/hyperswarmDupPatch.js.
-require('./lib/hyperswarmDupPatch').applyDupFix(Hyperswarm)
+require('./lib/hyperswarmDupPatch.js').applyDupFix(Hyperswarm)
 
 // Mobile shells inject `BareKit.IPC` (a duplex over the worklet bridge).
 // Pear's bare worker exposes the same shape via `Pear.worker.pipe()`. Pick once
