@@ -901,6 +901,7 @@ export default function App ({ db, notifs, sync }) {
                 recurrenceNth: ev.recurrenceNth ?? 0, recurrenceWeekday: ev.recurrenceWeekday ?? 0,
                 recurrenceInterval: ev.recurrenceInterval ?? 1,
                 ...(ev.recurrenceDays && { recurrenceDays: ev.recurrenceDays }),
+                ...(ev.skipDates && { skipDates: ev.skipDates }),
                 repeatForever: !!ev.repeatForever, rsvpEnabled: false,
                 editPermission: keptGroups.length ? 'everyone' : 'creator',
                 creatorId: profile?.id ?? 'unknown',

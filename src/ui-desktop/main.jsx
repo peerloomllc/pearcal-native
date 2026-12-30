@@ -71,6 +71,7 @@ const db = {
   deleteEvent:   (d, id)     => window.__pearDB.call('deleteEvent', d, id),
   deleteEventSeries: (rid)   => window.__pearDB.call('deleteEventSeries', rid),
   localDeleteEvent: (d, id)  => window.__pearDB.call('localDeleteEvent', d, id),
+  addHolidays:      (evs)    => window.__pearDB.call('addHolidays', evs),
   getGroup:      (id)        => window.__pearDB.call('getGroup', id),
   // #164 - the link is built by the WORKLET, from the authoritative group
   // record. A UI copy can be missing the local-only encryptionKey and would

@@ -611,6 +611,20 @@ export function holidayEventId (h) {
   return 'holiday-' + h.date + '-' + holidaySlug(h.title)
 }
 
+// The event stored for holiday `h` of a country in HOLIDAY_COUNTRIES.
+export function holidayEvent (country, h, updatedAt = Date.now()) {
+  return {
+    id: holidayEventId(h), title: h.title, date: h.date, allDay: true,
+    start: '00:00', end: '00:00', reminder: -1,
+    groups: [], invitees: [],
+    color: country?.color ?? '#CF3535', colors: country?.colors ?? [],
+    desc: country?.desc ?? 'Public Holiday', location: '',
+    creatorId: 'system', recurrence: 'none',
+    recurrenceId: '', recurrenceEnd: '', recurrenceNth: 0, recurrenceWeekday: 0,
+    editPermission: 'everyone', updatedAt,
+  }
+}
+
 function holidaySlug (title) { return title.replace(/\s+/g, '-').toLowerCase() }
 
 const HOLIDAY_ID_RE = /^holiday-(\d{4})-\d{2}-\d{2}-(.+)$/
@@ -636,6 +650,37 @@ export function strayHolidayEvents (events, fn, years, keepIds = new Set()) {
     const m = HOLIDAY_ID_RE.exec(e.id ?? '')
     return !!m && years.includes(Number(m[1])) && slugs.has(m[2])
   })
+}
+
+// The holidays to add for the `years` a switched-on calendar does not reach yet
+// (TODO #278). A year is only added after one that is there: switching a
+// calendar off removes its events on every linked device, but the setting stays
+// on the device where it was changed. Judged by the holidays no other country
+// has, since many share New Year's Day.
+export function planNewHolidayYears (events, activeCodes, years, countries = HOLIDAY_COUNTRIES) {
+  const ids = new Set((events ?? []).map(e => e.id))
+  const keys = new Set((events ?? []).map(e => e.date + '|' + e.title))
+  const puts = []
+  for (const c of countries) {
+    if (!(activeCodes ?? []).includes(c.code)) continue
+    const has = y => {
+      const others = new Set(countries.filter(o => o !== c).flatMap(o => [...holidayCalendarIds(o.fn, [y])]))
+      return [...holidayCalendarIds(c.fn, [y])].some(id => ids.has(id) && !others.has(id))
+    }
+    for (const y of years) {
+      if (!has(y - 1) || has(y)) continue
+      for (const h of c.fn(y)) {
+        const key = h.date + '|' + h.title
+        if (ids.has(holidayEventId(h)) || keys.has(key)) continue
+        // An old time, so that any change made by the user counts as newer.
+        const ev = holidayEvent(c, h, 1)
+        ids.add(ev.id)
+        keys.add(key)
+        puts.push(ev)
+      }
+    }
+  }
+  return puts
 }
 
 // Bring already-stored holiday events onto the dates the calendars now compute,

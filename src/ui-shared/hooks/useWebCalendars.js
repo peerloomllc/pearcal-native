@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { icsCalendarName } from '../lib/ics.js'
-import { feedEvents, DEFAULT_FEED_COLOR } from '../lib/feedEvents.js'
+import { feedEvents, readFeed, DEFAULT_FEED_COLOR } from '../lib/feedEvents.js'
 import webCalLib from '../../lib/webCalendars.js'
 
 const { isFeedDue, normalizeFeedUrl } = webCalLib
@@ -93,11 +93,17 @@ export function useWebCalendars (db, notifs, defaultReminders) {
     return () => clearInterval(t)
   }, [supported, subs, refreshDue])
 
-  const events = useMemo(() => {
+  // `cut`: id -> true for a calendar too large to show completely.
+  const { events, cut } = useMemo(() => {
     const today = new Date()
-    const out = []
-    for (const s of subs) out.push(...feedEvents(s, feeds[s.id]?.text, today))
-    return out
+    const events = []
+    const cut = {}
+    for (const s of subs) {
+      const feed = readFeed(s, feeds[s.id]?.text, today)
+      for (const ev of feed.events) events.push(ev)
+      if (feed.left) cut[s.id] = true
+    }
+    return { events, cut }
   }, [subs, feeds])
 
   // Schedule the alerts again when anything they are built from changes, and
@@ -149,6 +155,7 @@ export function useWebCalendars (db, notifs, defaultReminders) {
     feeds,
     busy,
     events,
+    cut,
     refresh,
     addSubscription,
     updateSubscription,

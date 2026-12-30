@@ -45,7 +45,7 @@ import { ACCENTS, BACKGROUNDS, accentOf, backgroundOf, phoneColorVars } from '..
 import { FONT, colors, injectGlobalStyles, setTheme as applyTheme } from './theme.js'
 import { NoServersPicture } from './OnboardingPicture.jsx'
 import {
-  parseIcs, icsCalendarName, generateIcs, icsFileGroups, routeIcsImport, isEncryptedBackup,
+  parseIcs, icsCalendarName, generateIcs, icsFileGroups, routeIcsImport, fitEvents, MAX_CALENDAR_EVENTS, isEncryptedBackup,
   MAX_COLOR_SEGMENTS,
   eventColors, memberColorFor, memberColorIndexed, derivedEventColors,
   stripeBackground, leftStripeStyle, dotBackground,
@@ -54,7 +54,7 @@ import {
   withBirthdayTitle, parseBirthday, birthdayEvent, listBirthdays, planForeverExtensions,
   formatTime, formatRelativeTime, todayStr, dateStr, formatBytes,
   getUSFederalHolidays, getCanadaHolidays, getBitcoinHolidays, getUKHolidays, HOLIDAY_COUNTRIES, filterHolidayCountries,
-  holidayEventId, holidayCalendarIds, strayHolidayEvents,
+  holidayEventId, holidayEvent, holidayCalendarIds, strayHolidayEvents,
   useProfile, useRsvps, useGroups, useEvents, useHolidayRepair, useCalendars, useWebCalendars,
   emitter, Tour, WhatsNew, readWhatsNew,
   KeylessNotice, SyncHealthNotice, QuorumStalledNotice, PendingApprovalNotice, RecoveryNotice,
@@ -2242,6 +2242,7 @@ export default function App ({ db, notifs, sync }) {
                   recurrenceNth: ev.recurrenceNth ?? 0, recurrenceWeekday: ev.recurrenceWeekday ?? 0,
                   recurrenceInterval: ev.recurrenceInterval ?? 1, repeatForever: !!ev.repeatForever,
                   ...(ev.recurrenceDays && { recurrenceDays: ev.recurrenceDays }),
+                  ...(ev.skipDates && { skipDates: ev.skipDates }),
                   editPermission: 'everyone', creatorId: profile?.id ?? '',
                   ...(keptGroups.length === 0 && calId !== 'default' ? { calendarId: calId } : {}),
                   ...(keptGroups.length === 0 && calColor ? { color: calColor } : {}),
@@ -3385,7 +3386,7 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
     ? events.filter(e => (e.groups ?? []).some(gid => filterGroupIds.has(gid)))
     : events).filter(e => !isShadowHidden(e, events, myProfileId))
   const toDate = s => new Date(s + 'T12:00:00')
-  const fromDate = d => d.toISOString().slice(0, 10)
+  const fromDate = fmtDate
   const addDays = (d, n) => { const r = new Date(d); r.setDate(d.getDate() + n); return r }
   const diffDays = (a, b) => Math.round((toDate(b) - toDate(a)) / 86400000)
 
@@ -3988,7 +3989,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
       {(() => {
         if (!eventsReady.current) return null
         const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 30)
-        const cutoffStr = cutoff.toISOString().slice(0,10)
+        const cutoffStr = fmtDate(cutoff)
         const seen = new Map()
         const days = []
         const filteredEvents = (filterGroupIds.size > 0
@@ -4009,7 +4010,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
             const total = Math.round((end - start) / 86400000) + 1
             for (let i = 0; i < total; i++) {
               const d = new Date(start); d.setDate(start.getDate() + i)
-              const ds = d.toISOString().slice(0,10)
+              const ds = fmtDate(d)
               if (ds < cutoffStr) continue
               if (!seen.has(ds)) { seen.set(ds, []); days.push(ds) }
               seen.get(ds).push({ ...e, _dayIndex: i + 1, _dayTotal: total })
@@ -5765,6 +5766,11 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                     )}
                   </div>
                   {timeErr && <div style={{ fontSize:12, color:'#D45F7A', marginTop:4 }}>{timeErr}</div>}
+                </div>
+              )}
+              {!ev.allDay && ev.start && (ev.groups ?? []).length > 0 && (
+                <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.4 }}>
+                  Everyone sees this time as {formatTime(ev.start, profile?.use24h)}, also in other time zones.
                 </div>
               )}
               {(modal.mode === 'create' || !ev.recurrenceId) && fields.shown('repeat') && (
@@ -7988,6 +7994,11 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
             <Toggle val={!!webEditing.reminders} onChange={v => setWebEditing(x => ({ ...x, reminders: v }))} accent={colors.primary} />
           </div>
           {status && <div style={{ fontSize:12, color: feed?.error ? 'var(--color-destructive)' : colors.text.muted, marginBottom:10, lineHeight:1.5 }}>{status}</div>}
+          {web.cut?.[webEditing.id] && (
+            <div style={{ fontSize:12, color:'var(--color-destructive)', marginBottom:10, lineHeight:1.5 }}>
+              This calendar is too large. PearCal shows {MAX_CALENDAR_EVENTS.toLocaleString()} of its events.
+            </div>
+          )}
           {webErr && <div style={{ fontSize:12, color:'var(--color-destructive)', marginBottom:10, lineHeight:1.5 }}>{webErr}</div>}
           <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
             <button disabled={busy || !webEditing.url.trim()} onClick={saveWeb}
@@ -8139,7 +8150,8 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
     calName || String(filename ?? '').replace(/\.(ics|ical)$/i, '').trim() || 'Imported')
 
   // Compute routing per event
-  const routed = routeIcsImport(events, { dest, groupIds: memberIds, existingEventIds })
+  const { events: fitting, left } = useMemo(() => fitEvents(events), [events])
+  const routed = routeIcsImport(fitting, { dest, groupIds: memberIds, existingEventIds })
   const toImport = routed.filter(r => !r.skipped)
   const skippedCount = routed.length - toImport.length
   // Summary: per-group counts + personal
@@ -8251,6 +8263,11 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
                 <div style={{ fontSize:13, color:colors.text.muted }}>{row.count}</div>
               </div>
             ))}
+          </div>
+        )}
+        {left > 0 && (
+          <div style={{ fontSize:12, color:'var(--color-destructive)', marginBottom:12 }}>
+            This calendar is too large. PearCal imports {MAX_CALENDAR_EVENTS.toLocaleString()} of its events.
           </div>
         )}
         {skippedCount > 0 && (
@@ -9191,9 +9208,6 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         async function toggleCountry (code, fn, on) {
           setHolidayWorking(true)
           const meta = allCountries.find(c => c.code === code)
-          const color = meta?.color ?? '#CF3535'
-          const colors = meta?.colors ?? []
-          const desc  = meta?.desc  ?? 'Public Holiday'
           const newActive = new Set(activeCountries)
           // IDs the calendars that stay on after this toggle still need.
           const otherIds = () => {
@@ -9223,15 +9237,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 const id = makeId(h)
                 const key = h.date + '|' + h.title
                 if (existingIds.has(id) || existingKeys.has(key)) continue
-                const ev = {
-                  id, title: h.title, date: h.date, allDay: true,
-                  start: '00:00', end: '00:00', reminder: -1,
-                  groups: [], invitees: [], color, colors,
-                  desc, location: '',
-                  creatorId: 'system', recurrence: 'none',
-                  recurrenceId: '', recurrenceEnd: '', recurrenceNth: 0, recurrenceWeekday: 0,
-                  editPermission: 'everyone', updatedAt: Date.now(),
-                }
+                const ev = holidayEvent(meta, h)
                 await db?.putEvent(ev).catch(() => {})
                 setEvents(prev => prev.find(e => e.id === ev.id) ? prev : [...prev, ev])
                 existingIds.add(id)

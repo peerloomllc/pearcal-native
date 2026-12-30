@@ -3,7 +3,7 @@
 // no React, no DOM. React hooks live alongside in ./hooks/ once D1
 // extracts them.
 
-export { parseIcs, icsCalendarName, generateIcs, icsFileGroups, routeIcsImport, autoExportFiles, icsFingerprint, planAutoExport } from './lib/ics.js'
+export { parseIcs, icsCalendarName, generateIcs, icsFileGroups, routeIcsImport, fitEvents, MAX_CALENDAR_EVENTS, autoExportFiles, icsFingerprint, planAutoExport } from './lib/ics.js'
 export { isEncryptedBackup } from './lib/backupEnvelope.js'
 export {
   MAX_COLOR_SEGMENTS,
@@ -60,6 +60,7 @@ export {
   HOLIDAY_COUNTRIES,
   filterHolidayCountries,
   holidayEventId,
+  holidayEvent,
   holidayCalendarIds,
   strayHolidayEvents,
   planHolidayRepair,

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { ToggleSwitch } from './SettingsModal.jsx'
+import { MAX_CALENDAR_EVENTS } from '../../ui-shared/index.js'
 
 const COLORS = ['#4BBDCC','#A97FD4','#F5C842','#E07B54','#6C9BF5','#5DBF8A','#E5864A','#D45F7A']
 
@@ -109,6 +110,11 @@ export function WebCalendarModal ({ tokens, web, subscription, onClose }) {
           <ToggleSwitch tokens={tokens} value={reminders} onChange={setReminders} />
         </div>
         {status && <div style={{ fontSize: 12, color: feed?.error ? '#E5484D' : tokens.muted, marginBottom: 10, lineHeight: 1.5 }}>{status}</div>}
+        {!isNew && web.cut?.[subscription.id] && (
+          <div style={{ fontSize: 12, color: '#E5484D', marginBottom: 10, lineHeight: 1.5 }}>
+            This calendar is too large. PearCal shows {MAX_CALENDAR_EVENTS.toLocaleString()} of its events.
+          </div>
+        )}
         {err && <div style={{ fontSize: 12, color: '#E5484D', marginBottom: 10, lineHeight: 1.5 }}>{err}</div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           {!isNew && (

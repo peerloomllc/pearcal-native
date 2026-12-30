@@ -13,7 +13,7 @@
 // on sibling-device sync, never on local writes.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { HOLIDAY_COUNTRIES, filterHolidayCountries, holidayEventId, holidayCalendarIds, strayHolidayEvents, generateIcs, parseIcs, icsCalendarName, isEncryptedBackup } from '../../ui-shared/index.js'
+import { HOLIDAY_COUNTRIES, filterHolidayCountries, holidayEventId, holidayEvent, holidayCalendarIds, strayHolidayEvents, generateIcs, parseIcs, icsCalendarName, isEncryptedBackup } from '../../ui-shared/index.js'
 import { defaultReminders, defaultRemindersUpdate } from '../../lib/reminders.js'
 import { ReminderRows } from './ReminderRows.jsx'
 import { relayUsageLine } from '../../lib/relayUsage.js'
@@ -157,9 +157,6 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
   async function toggleCountry (code, fn, on) {
     setHolidayWorking(true)
     const meta = HOLIDAY_COUNTRIES.find(c => c.code === code)
-    const color = meta?.color ?? '#CF3535'
-    const colors = meta?.colors ?? []
-    const desc  = meta?.desc  ?? 'Public Holiday'
     const thisYear = new Date().getFullYear()
     const years = [thisYear, thisYear + 1]
     const newActive = new Set(activeCountries)
@@ -191,14 +188,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
             const id = holidayEventId(h)
             const key = h.date + '|' + h.title
             if (existingIds.has(id) || existingKeys.has(key)) continue
-            const ev = {
-              id, title: h.title, date: h.date, allDay: true,
-              start: '00:00', end: '00:00', reminder: -1,
-              groups: [], invitees: [], color, colors, desc, location: '',
-              creatorId: 'system', recurrence: 'none',
-              recurrenceId: '', recurrenceEnd: '', recurrenceNth: 0, recurrenceWeekday: 0,
-              editPermission: 'everyone', updatedAt: Date.now(),
-            }
+            const ev = holidayEvent(meta, h)
             await db?.putEvent(ev).catch(() => {})
             setEvents?.(prev => prev.find(e => e.id === ev.id) ? prev : [...prev, ev])
             existingIds.add(id)

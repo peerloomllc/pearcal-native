@@ -36,8 +36,10 @@ const _WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
 // accepted, since that is how Yandex and others write a plain yearly date.
 // A forever series whose DTSTART is years back starts from the first
 // occurrence this year instead, the way a new birthday does, so the calendar
-// is not filled from 1990 one year at a time.
-export function rruleToRecurrence (rrule, date, today = new Date()) {
+// is not filled from 1990 one year at a time. `budget.steps` limits how many
+// dates may be counted through for that, over a whole file (TODO #281).
+const MAX_RULE_STEPS = 2000000
+export function rruleToRecurrence (rrule, date, today = new Date(), budget = { steps: MAX_RULE_STEPS }) {
   const parts = {}
   for (const kv of String(rrule || '').split(';')) {
     const eq = kv.indexOf('=')
@@ -101,12 +103,15 @@ export function rruleToRecurrence (rrule, date, today = new Date()) {
     const count = parseInt(parts.COUNT, 10)
     if (!(count >= 1)) return null
     const cur = new Date(start)
-    for (let i = 1; i < count; i++) stepRecurrenceDate(cur, rec)
+    for (let i = 1; i < Math.min(count, 10000) && budget.steps-- > 0; i++) stepRecurrenceDate(cur, rec)
     return { ...rec, date, recurrenceEnd: fmtDate(cur), repeatForever: false }
   }
   const yearStart = new Date(today.getFullYear(), 0, 1)
   const cur = new Date(start)
-  while (cur < yearStart) stepRecurrenceDate(cur, rec)
+  while (cur < yearStart) {
+    if (budget.steps-- <= 0) return null
+    stepRecurrenceDate(cur, rec)
+  }
   return { ...rec, date: fmtDate(cur), recurrenceEnd: '', repeatForever: true }
 }
 
@@ -126,6 +131,7 @@ function _seriesToLocal (ev) {
   const days = Math.round((parseDate(out.date) - parseDate(ev.date)) / 86400000)
   if (!days) return out
   if (out.recurrenceEnd) out.recurrenceEnd = addDays(out.recurrenceEnd, days)
+  if (out.skipDates) out.skipDates = new Set([...out.skipDates].map(d => addDays(d, days)))
   if (out.recurrence === 'monthly-nth') {
     const d = parseDate(out.date)
     out.recurrenceNth = Math.min(4, Math.ceil(d.getDate() / 7))
@@ -149,49 +155,78 @@ function _seriesToLocal (ev) {
 // `keepZone` is set: then they stay as written, with the event's `zone`, for a
 // caller that repeats the event first and converts each date (eventToLocal).
 export function parseIcs (text, today = new Date(), { keepZone = false } = {}) {
+  const entries = _readEntries(text)
+  // A series, and the entries that replace one of its dates (RECURRENCE-ID).
+  const series = new Map()
+  for (const cur of entries) if (cur.uid && !cur.replaces) series.set(cur.uid, cur)
+  for (const cur of entries) {
+    const of = cur.replaces && series.get(cur.uid)
+    if (!of) continue
+    of.skips.push(cur.replaces)
+    if (!cur.title) cur.title = of.title
+  }
+
+  const events = []
+  const budget = { steps: MAX_RULE_STEPS }
+  for (const cur of entries) {
+    if (cur.cancelled || !cur.title || !cur.date) continue
+    const { rrule, skips, replaces, cancelled, _endDay: endDay, _endZone, ...ev } = cur
+    let _endDay = endDay
+    if (ev.zone && _endZone && _endZone !== ev.zone && ev.end) {
+      const e = convertTime(_endDay, ev.end, _endZone, ev.zone)
+      _endDay = e.date
+      ev.end = e.time
+    }
+    if (ev.allDay && !(ev.endDate > ev.date)) delete ev.endDate
+    // A one-off timed event that ends on a later day (TODO #198).
+    if (!rrule && !ev.allDay && _endDay && _endDay > ev.date) ev.endDate = _endDay
+    if (replaces && ev.uid) {
+      ev.seriesUid = ev.uid
+      ev.uid += '_' + _icsDate(_dayInZone(replaces, series.get(ev.uid)?.zone))
+    }
+    // The dates without an occurrence, in the event's own zone.
+    const skipDates = new Set(skips.map(d => _dayInZone(d, ev.zone)))
+    // UNTIL is in UTC; its day counts in the event's own zone.
+    const rule = ev.zone && rrule
+      ? rrule.replace(/UNTIL=(\d{8}T\d{6})Z/i, (_, u) => {
+        const w = _icsParseDateTime(u)
+        return 'UNTIL=' + _icsDate(convertTime(w.date, w.time, 'UTC', ev.zone).date)
+      })
+      : rrule
+    const rec = rule ? rruleToRecurrence(rule, ev.date, today, budget) : null
+    if (!rec && skipDates.has(ev.date)) continue
+    if (rec && ev.endDate && rec.date !== ev.date) {
+      // A forever series moved its start up to this year; keep the span.
+      const days = Math.round((parseDate(rec.date) - parseDate(ev.date)) / 86400000)
+      ev.endDate = addDays(ev.endDate, days)
+    }
+    const full = rec ? { ...ev, ...rec, ...(skipDates.size && { skipDates }) } : ev
+    events.push(keepZone || !full.zone ? full : rec ? _seriesToLocal(full) : eventToLocal(full))
+  }
+  return events
+}
+
+// The day a date from the file falls on in `zone`.
+function _dayInZone (d, zone) {
+  return d.zone && zone && d.zone !== zone ? convertTime(d.date, d.time, d.zone, zone).date : d.date
+}
+
+// The file's VEVENTs as written, one object each.
+function _readEntries (text) {
   // Unfold folded lines (continuation lines begin with space or tab)
   const unfolded = text.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '')
   const lines = unfolded.split(/\r\n|\r|\n/)
-  const events = []
-  let inEvent = false
+  const entries = []
   let cur = null
+  let inside = null // a part of an event with its own properties, such as VALARM
 
   for (const raw of lines) {
-    if (raw.trim() === 'BEGIN:VEVENT') { inEvent = true; cur = {}; continue }
-    if (raw.trim() === 'END:VEVENT') {
-      inEvent = false
-      if (cur && cur.title && cur.date) {
-        const { rrule, _endDay: endDay, _endZone, ...ev } = cur
-        let _endDay = endDay
-        if (ev.zone && _endZone && _endZone !== ev.zone && ev.end) {
-          const e = convertTime(_endDay, ev.end, _endZone, ev.zone)
-          _endDay = e.date
-          ev.end = e.time
-        }
-        // A one-off timed event that ends on a later day (TODO #198).
-        if (!rrule && !ev.allDay && _endDay && _endDay > ev.date) ev.endDate = _endDay
-        // UNTIL is in UTC; its day counts in the event's own zone.
-        const rule = ev.zone && rrule
-          ? rrule.replace(/UNTIL=(\d{8}T\d{6})Z/i, (_, u) => {
-            const w = _icsParseDateTime(u)
-            return 'UNTIL=' + _icsDate(convertTime(w.date, w.time, 'UTC', ev.zone).date)
-          })
-          : rrule
-        const rec = rule ? rruleToRecurrence(rule, ev.date, today) : null
-        if (rec && ev.endDate && rec.date !== ev.date) {
-          // A forever series moved its start up to this year; keep the span.
-          const days = Math.round((parseDate(rec.date) - parseDate(ev.date)) / 86400000)
-          const end = parseDate(ev.endDate)
-          end.setDate(end.getDate() + days)
-          rec.endDate = fmtDate(end)
-        }
-        const full = rec ? { ...ev, ...rec } : ev
-        events.push(keepZone || !full.zone ? full : rec ? _seriesToLocal(full) : eventToLocal(full))
-      }
-      cur = null
-      continue
-    }
-    if (!inEvent || !cur) continue
+    const line = raw.trim()
+    if (line === 'BEGIN:VEVENT') { cur = { skips: [] }; inside = null; continue }
+    if (line === 'END:VEVENT') { if (cur) entries.push(cur); cur = null; continue }
+    if (!cur) continue
+    if (inside) { if (line === 'END:' + inside) inside = null; continue }
+    if (line.startsWith('BEGIN:')) { inside = line.slice(6); continue }
 
     const colonIdx = raw.indexOf(':')
     if (colonIdx < 0) continue
@@ -226,11 +261,7 @@ export function parseIcs (text, today = new Date(), { keepZone = false } = {}) {
       const allDay = params.includes('VALUE=DATE') || /^\d{8}$/.test(value)
       if (allDay) {
         // DTEND is exclusive for DATE values — subtract one day to get inclusive end
-        const excl = _icsParseDate(value)
-        const d = new Date(excl + 'T12:00:00')
-        d.setDate(d.getDate() - 1)
-        const incl = d.toISOString().slice(0, 10)
-        if (incl !== cur.date) cur.endDate = incl
+        cur.endDate = addDays(_icsParseDate(value), -1)
       } else {
         const p = _icsParseDateTime(value, params)
         cur.end = p.time
@@ -238,8 +269,31 @@ export function parseIcs (text, today = new Date(), { keepZone = false } = {}) {
         cur._endZone = p.zone
       }
     }
+    else if (key === 'STATUS')        { cur.cancelled = /^CANCELLED$/i.test(value.trim()) }
+    else if (key === 'EXDATE')        { for (const d of value.split(',')) cur.skips.push(_icsParseDateTime(d.trim(), params)) }
+    else if (key === 'RECURRENCE-ID') { cur.replaces = _icsParseDateTime(value.trim(), params) }
   }
-  return events
+  return entries
+}
+
+// The most events one calendar file or web calendar may bring in (TODO #281).
+export const MAX_CALENDAR_EVENTS = 20000
+
+// The events that fit and all their occurrences, in the order of the file, and
+// how many events were left out. Those that ended longest ago go first.
+export function fitEvents (events, max = MAX_CALENDAR_EVENTS) {
+  const last = events.map(ev => ev.repeatForever ? '9999' : ev.recurrenceEnd || ev.endDate || ev.date)
+  const order = events.map((_, i) => i).sort((a, b) => last[a] === last[b] ? a - b : last[a] < last[b] ? 1 : -1)
+  const fits = []
+  let n = 0
+  for (const i of order) {
+    const occs = expandRecurring(events[i])
+    if (n + occs.length > max) break
+    n += occs.length
+    fits[i] = occs
+  }
+  const kept = events.filter((_, i) => fits[i])
+  return { events: kept, occurrences: fits.filter(Boolean).flat(), left: events.length - kept.length }
 }
 
 // Which of the groups named by the file (X-PEARCAL-GROUPS) we are actually a
@@ -270,7 +324,8 @@ export function routeIcsImport (events, { dest = 'personal', groupIds = [], exis
   const existing = existingEventIds instanceof Set ? existingEventIds : new Set(existingEventIds ?? [])
   return (events ?? []).map(ev => {
     const uid = ev.uid ? ev.uid.replace(/@pearcal$/, '') : null
-    const skipped = !!(uid && existing.has(uid))
+    // A changed date of a series that is here already would show twice.
+    const skipped = !!(uid && (existing.has(uid) || existing.has(ev.seriesUid)))
     let keptGroups
     if (dest === 'file') {
       keptGroups = Array.isArray(ev.groups) ? ev.groups.filter(gid => memberIds.has(gid)) : []
@@ -319,9 +374,8 @@ function _expectedOccurrences (first, last) {
 
 // One series as a single VEVENT + RRULE, or null when its stored occurrences
 // no longer match the rule (one was edited, moved or deleted on its own). Those
-// series export one VEVENT per occurrence as before: EXDATE and RECURRENCE-ID
-// would describe them exactly, but our own importer does not read either yet,
-// so a round trip would duplicate the edited dates.
+// series export one VEVENT per occurrence, which older versions read too. They
+// don't know EXDATE and RECURRENCE-ID and would show the edited dates twice.
 function _collapseSeries (occs) {
   const sorted = [...occs].sort((a, b) => a.date.localeCompare(b.date))
   const first = sorted[0]
@@ -394,11 +448,8 @@ export function generateIcs (events) {
     lines.push('DTSTAMP:' + now)
     if (ev.allDay) {
       lines.push('DTSTART;VALUE=DATE:' + _icsDate(ev.date))
-      const endDate = ev.endDate || ev.date
       // DTEND is exclusive for all-day events
-      const d = new Date(endDate + 'T12:00:00')
-      d.setDate(d.getDate() + 1)
-      lines.push('DTEND;VALUE=DATE:' + d.toISOString().slice(0,10).replace(/-/g,''))
+      lines.push('DTEND;VALUE=DATE:' + _icsDate(addDays(ev.endDate || ev.date, 1)))
     } else {
       lines.push('DTSTART:' + _icsDateTime(ev.date, ev.start || '00:00'))
       if (ev.end) lines.push('DTEND:' + _icsDateTime(timedEndDate(ev), ev.end))

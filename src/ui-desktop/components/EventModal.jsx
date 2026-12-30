@@ -12,6 +12,7 @@ import { defaultReminders } from '../../lib/reminders.js'
 import { ReminderRows } from './ReminderRows.jsx'
 import { DEFAULT_EVENT_COLOR } from '../../ui-shared/lib/colors.js'
 import { addDays, timedEndDate, endsBeforeStart, moveStartKeepLength } from '../../ui-shared/lib/timedSpan.js'
+import { formatTime } from '../../ui-shared/lib/time.js'
 import { withRepeatDays, moveRepeatDay, parseDate } from '../../ui-shared/lib/recurring.js'
 import { TitleInput } from './TitleInput.jsx'
 import { ScopePrompt } from './ScopePrompt.jsx'
@@ -478,6 +479,12 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
                    onChange={e => { setTimeErr(''); setEndDate(e.target.value === date ? '' : e.target.value) }}
                    style={inputBase} />
             {timeErr && <div style={{ fontSize: 12, color: '#D45F7A', marginTop: 4 }}>{timeErr}</div>}
+          </div>
+        )}
+
+        {!allDay && start && groupIds.length > 0 && (
+          <div style={{ fontSize: 12, color: tokens.muted, marginBottom: 12, lineHeight: 1.4 }}>
+            Everyone sees this time as {formatTime(start, use24h)}, also in other time zones.
           </div>
         )}
 
