@@ -21,12 +21,26 @@ class NotificationsModule: NSObject {
     NotificationsModule.ensurePermission()
     guard
       let id = opts["id"] as? Int,
-      let fireAtMs = opts["fireAt"] as? Double,
-      let title = opts["title"] as? String
+      let request = NotificationsModule.request("\(id)", opts)
     else {
       reject("INVALID_ARGS", "Missing required fields", nil)
       return
     }
+
+    UNUserNotificationCenter.current().add(request) { error in
+      if let error = error {
+        reject("SCHEDULE_ERROR", error.localizedDescription, error)
+      } else {
+        resolve(nil)
+      }
+    }
+  }
+
+  private static func request(_ identifier: String, _ opts: NSDictionary) -> UNNotificationRequest? {
+    guard
+      let fireAtMs = opts["fireAt"] as? Double,
+      let title = opts["title"] as? String
+    else { return nil }
     let body = opts["body"] as? String ?? ""
     let tab = opts["tab"] as? String ?? ""
     let eventId = opts["eventId"] as? String ?? ""
@@ -43,18 +57,42 @@ class NotificationsModule: NSObject {
       from: fireDate
     )
     let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-    let request = UNNotificationRequest(
-      identifier: "\(id)",
-      content: content,
-      trigger: trigger
-    )
+    return UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+  }
 
-    UNUserNotificationCenter.current().add(request) { error in
-      if let error = error {
-        reject("SCHEDULE_ERROR", error.localizedDescription, error)
-      } else {
-        resolve(nil)
+  // The whole list of reminders. Those waiting that are not in it are removed and
+  // only new ones are added. One already shown stays on the screen.
+  @objc func setReminders(
+    _ list: NSArray,
+    resolve: @escaping RCTPromiseResolveBlock,
+    reject: @escaping RCTPromiseRejectBlock
+  ) {
+    var wanted: [UNNotificationRequest] = []
+    let now = Date().timeIntervalSince1970 * 1000
+    for case let opts as NSDictionary in list {
+      guard let fireAt = opts["fireAt"] as? Double, fireAt > now else { continue }
+      let eventId = opts["eventId"] as? String ?? ""
+      if let r = NotificationsModule.request("rem|\(eventId)|\(Int64(fireAt))", opts) { wanted.append(r) }
+    }
+    if !wanted.isEmpty { NotificationsModule.ensurePermission() }
+    let center = UNUserNotificationCenter.current()
+    center.getPendingNotificationRequests { pending in
+      let ids = Set(wanted.map { $0.identifier })
+      var before: [String: UNNotificationRequest] = [:]
+      var stale: [String] = []
+      for p in pending {
+        // Not reminders: "now-" ones and the morning summary.
+        if p.identifier.hasPrefix("now-") || (900000..<900100).contains(Int(p.identifier) ?? 0) { continue }
+        if ids.contains(p.identifier) { before[p.identifier] = p } else { stale.append(p.identifier) }
       }
+      center.removePendingNotificationRequests(withIdentifiers: stale)
+      let done = DispatchGroup()
+      for r in wanted {
+        if let b = before[r.identifier]?.content, b.title == r.content.title, b.body == r.content.body { continue }
+        done.enter()
+        center.add(r) { _ in done.leave() }
+      }
+      done.notify(queue: .main) { resolve(nil) }
     }
   }
 

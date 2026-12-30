@@ -77,7 +77,9 @@ const _bgSyncWake = createBgSyncWake({
   isActive: () => AppState.currentState === 'active',
   resume: () => { try { _worklet?.resume() } catch (e) {} },
   suspend: () => { try { _worklet?.suspend() } catch (e) {} },
-  sync: () => workletCall('sync').then(() => _bgSyncWake.finish(true), () => _bgSyncWake.finish(false)),
+  // Its answer comes after the reminders, which have to be set before iOS puts
+  // the app back to sleep.
+  sync: () => workletCall('sync').then(() => _remindersSet).then(() => _bgSyncWake.finish(true), () => _bgSyncWake.finish(false)),
   complete: (ok: boolean) => PearCalBGSync.completeBGSync(ok)
 })
 if (Platform.OS === 'ios' && PearCalBGSync) {
@@ -407,19 +409,16 @@ function formatTime12h (t: string | undefined): string {
 const MORNING_DIGEST_BASE = 900000
 const MORNING_DIGEST_SLOTS = 3
 
-// Top-K reminder/start-time alarm slots (TODO #82 Phase 2). Reserves a fixed
-// numeric range so reconciliation is a straight cancel-then-schedule over
-// the same IDs every pass — no per-event ID bookkeeping needed. iOS caps
-// pending local notifications at 64; we keep K=50 to leave headroom for the
-// digest (3 slots) plus ad-hoc.
-const TOPK_SCHEDULER_BASE = 800000
-const TOPK_SCHEDULER_SLOTS = 50
-
-// Serialize reconcileSchedule passes. Without this, two concurrent IPC
-// messages each cancel-then-schedule the same fixed-id range and can
-// interleave — the second pass's cancel runs while the first is still
-// scheduling, leaving stale alarms armed in the range.
-let _reconcileChain: Promise<void> = Promise.resolve()
+// The worklet sends every reminder that should be set (TODO #276). The native
+// side changes only those that differ, so one already set or shown stays. One
+// list at a time.
+let _remindersSet: Promise<void> = Promise.resolve()
+function setReminders (list: any[]) {
+  _remindersSet = _remindersSet
+    .then(() => PearCalNotifications?.setReminders?.(list))
+    .catch((e: any) => console.warn('[reminders] not set:', e?.message))
+  return _remindersSet
+}
 
 // Coalesce syncNotify bursts. When the phone wakes on charger overnight, Autobase
 // catch-up applies N buffered remote changes at once and each emits a syncNotify →
@@ -603,38 +602,6 @@ async function handleNotification (msg: any, webViewRef: any) {
       for (let i = 0; i < 4; i++) {
         await PearCalNotifications?.cancel?.(base + i).catch(() => {})
       }
-    } else if (msg.method === 'reconcileSchedule') {
-      // Top-K next-firings reconcile (TODO #82 Phase 2). Triples come from
-      // the worklet's `computeUpcomingReminders(K)` already sorted ascending
-      // by fireAt. Schedule into a fixed ID range so cancellation is just a
-      // tight loop over the same range; iOS's 64-slot quota stays honored
-      // regardless of how many recurring-series occurrences exist.
-      //
-      // Chained off `_reconcileChain` so two concurrent calls serialize.
-      const triples: any[] = msg.args?.[0] ?? []
-      _reconcileChain = _reconcileChain.then(async () => {
-        for (let i = 0; i < TOPK_SCHEDULER_SLOTS; i++) {
-          await PearCalNotifications?.cancel?.(TOPK_SCHEDULER_BASE + i).catch(() => {})
-        }
-        const now = Date.now()
-        for (let i = 0; i < Math.min(triples.length, TOPK_SCHEDULER_SLOTS); i++) {
-          const t = triples[i]
-          if (!t || !t.fireAt || t.fireAt <= now) continue
-          try {
-            await PearCalNotifications?.schedule?.({
-              id:      TOPK_SCHEDULER_BASE + i,
-              title:   t.title ?? '',
-              body:    t.body ?? '',
-              fireAt:  t.fireAt,
-              eventId: t.eventId ?? '',
-              tab:     t.tab ?? 'calendar',
-            })
-          } catch (e: any) {
-            console.log('Top-K reminder schedule error (non-fatal):', e?.message)
-          }
-        }
-      }).catch(() => {})
-      await _reconcileChain
     }
     webViewRef.current?.injectJavaScript(
       'window.__pearResponse(' + JSON.stringify({ id: msg.id, result: null }) + ');true;'
@@ -757,7 +724,9 @@ export default function Root () {
   // on ACTION_TIMEZONE_CHANGED / ACTION_TIME_CHANGED.
   useEffect(() => {
     if (!dbReady || !webViewReady) return
-    const sub = DeviceEventEmitter.addListener('pearcalTimezoneChanged', () => {
+    const sub = DeviceEventEmitter.addListener('pearcalTimezoneChanged', (zone?: string) => {
+      // Also without a screen, which the call below needs.
+      if (zone) sendToWorklet({ method: 'refreshReminders', id: -96, args: [zone] })
       webViewRef.current?.injectJavaScript(
         'if (window.__pearOnTimezoneChange) { window.__pearOnTimezoneChange(); } true;'
       )
@@ -808,7 +777,7 @@ export default function Root () {
     try {
       const msg = JSON.parse(e.nativeEvent.data)
 
-      if (['scheduleForEvent', 'cancelForEvent', 'restoreAll', 'reconcileSchedule'].includes(msg.method)) {
+      if (['scheduleForEvent', 'cancelForEvent', 'restoreAll'].includes(msg.method)) {
         handleNotification(msg, webViewRef)
         return
       }
@@ -1081,16 +1050,13 @@ export default function Root () {
         // 1. Cancel the scheduled OS alarms. Reminders live in AlarmManager /
         //    UNUserNotificationCenter, NOT in the database, so a wipe leaves
         //    them armed and the user keeps getting reminders for events that
-        //    no longer exist. Same fixed ID range reconcileSchedule owns, so
-        //    this is the cancel half of that loop.
+        //    no longer exist.
         // 2. Reload the WebView. It still holds the previous user's React
         //    state - profile, groups, the open settings sheet - and rendering
         //    that over an empty database is how you get a UI insisting on
         //    groups that are gone.
         ;(async () => {
-          for (let i = 0; i < TOPK_SCHEDULER_SLOTS; i++) {
-            await PearCalNotifications?.cancel?.(TOPK_SCHEDULER_BASE + i).catch(() => {})
-          }
+          await setReminders([])
           console.log('[reset] cleared scheduled reminders, remounting WebView (keepIdentity=' +
             !!data?.keepIdentity + ')')
           if (_remountWebView) _remountWebView()
@@ -1112,7 +1078,10 @@ export default function Root () {
         scheduleAutoExport()
         if (Platform.OS === 'ios') {
           PearCalBGSync?.checkPendingBGSync?.().then((pending: boolean) => {
-            if (pending) sendToWorklet({ method: 'sync', id: -99, args: [] })
+            if (pending) {
+              workletCall('sync').then(() => _remindersSet)
+                .then(() => PearCalBGSync.completeBGSync(true), () => PearCalBGSync.completeBGSync(false))
+            }
           }).catch(() => {})
         }
       })
@@ -1122,18 +1091,10 @@ export default function Root () {
         else setError(msg)
       })
       onEvent('groupKeyUpdated', (group: any) => { _injectEvent?.('groupKeyUpdated', group) })
-      onEvent('cancelNotification', (eventId: string) => {
-        const base = notifId(eventId)
-        for (let i = 0; i < 4; i++) {
-          PearCalNotifications?.cancel?.(base + i).catch(() => {})
-        }
-      })
+      onEvent('reminders', (list: any) => { setReminders(Array.isArray(list) ? list : []) })
       onEvent('sync', (payload: any) => {
         _injectEvent?.('sync', payload)
         scheduleAutoExport()
-        // No-op if no BGTask is pending; harmless for foreground syncs. One that
-        // woke the sleeping app ends with its own answer (_bgSyncWake).
-        if (Platform.OS === 'ios' && !_bgSyncWake.running()) PearCalBGSync?.completeBGSync?.(true)
       })
       onEvent('syncing', (data: any) => { _injectEvent?.('syncing', data) })
       onEvent('synced', (data: any) => { _injectEvent?.('synced', data) })

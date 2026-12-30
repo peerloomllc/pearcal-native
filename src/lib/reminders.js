@@ -61,14 +61,25 @@ function formatTime12h (t) {
 // crossed-timezones-alerts-off-by-an-hour bug: bare worklet's V8 snapshots
 // the OS TZ at engine init and never refreshes, so `new Date(y,mo-1,d,h,m)`
 // keeps interpreting wall-clock against the wrong zone after a flight.
+// Making a formatter is slow and every event needs one, so the last is kept.
+let _fmt = null
+let _fmtZone = null
+function _formatFor (tzName) {
+  if (_fmtZone !== tzName) {
+    _fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: tzName, hour12: false,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    })
+    _fmtZone = tzName
+  }
+  return _fmt
+}
+
 function _wallClockToUtcMs (y, mo, d, h, m, tzName) {
   if (!tzName) return new Date(y, mo - 1, d, h, m, 0, 0).getTime()
   const target = Date.UTC(y, mo - 1, d, h, m, 0)
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    timeZone: tzName, hour12: false,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  })
+  const fmt = _formatFor(tzName)
   let guess = target
   for (let i = 0; i < 3; i++) {
     const parts = {}
@@ -119,9 +130,29 @@ function buildStartBody (ev) {
   return formatTime12h(ev.start) + ' to ' + formatTime12h(ev.end)
 }
 
-// Phones schedule 50 alerts at most, so web calendars get a share of them and
-// cannot push out the user's own.
+// How many alerts a device sets ahead (TODO #277). iOS keeps 64 waiting per app
+// and drops the rest, and the morning summary needs three. Android allows an app
+// 500 alarms and throws at the next one.
+function alertLimit (platform) { return platform === 'ios' ? 60 : 400 }
+
+// Web calendars get a share of them and cannot push out the user's own.
 const WEB_ALERT_LIMIT = 20
+function webAlertLimit (limit) { return Math.floor(limit * WEB_ALERT_LIMIT / 50) }
+
+// The alerts to set, soonest first, and the time up to which they are complete:
+// null when that is all of them. `web` is sorted. An event alerts once at a
+// time: of `own`, the last of two at the same moment counts.
+function planAlerts (own, web, limit) {
+  const webLimit = webAlertLimit(limit)
+  const once = new Map()
+  for (const a of own) once.set(a.eventId + '|' + a.fireAt, a)
+  const all = [...once.values(), ...web.slice(0, webLimit)].sort((a, b) => a.fireAt - b.fireAt)
+  const alerts = all.slice(0, limit)
+  const ends = []
+  if (all.length > limit) ends.push(alerts[limit - 1].fireAt)
+  if (web.length > webLimit) ends.push(web[webLimit - 1].fireAt)
+  return { alerts, until: ends.length ? Math.min(...ends) : null }
+}
 
 // The soonest alerts for web calendar events: the default reminders
 // and, for timed events, the start. Finding the exact time is slow, so events
@@ -153,7 +184,11 @@ function webCalendarAlerts (events, reminders, now, tzName, limit = WEB_ALERT_LI
       ev => computeReminderFireTime(ev, reminder, tzName),
       ev => ({ title: ev.title, body: buildReminderBody(ev._ev ?? ev, reminder) })))
   }
-  return out.sort((a, b) => a.fireAt - b.fireAt).slice(0, limit)
+  // The starts come first, so one replaces a reminder at the same moment.
+  const seen = new Set()
+  return out
+    .filter(a => { const k = a.eventId + '|' + a.fireAt; return !seen.has(k) && seen.add(k) })
+    .sort((a, b) => a.fireAt - b.fireAt).slice(0, limit)
 }
 
 // The reminders a new event starts with, from the profile of this device
@@ -176,6 +211,9 @@ module.exports = {
   defaultReminders,
   defaultRemindersUpdate,
   WEB_ALERT_LIMIT,
+  alertLimit,
+  webAlertLimit,
+  planAlerts,
   webCalendarAlerts,
   MORNING_OF,
   DAY_BEFORE,

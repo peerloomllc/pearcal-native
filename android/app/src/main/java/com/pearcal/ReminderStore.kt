@@ -41,16 +41,18 @@ object ReminderStore {
         try { JSONObject(prefs(ctx).getString(KEY, "{}") ?: "{}") }
         catch (_: Exception) { JSONObject() }
 
+    private fun toJson(r: Reminder) = JSONObject().apply {
+        put("fireAt", r.fireAt)
+        put("title", r.title)
+        put("body", r.body)
+        put("eventId", r.eventId)
+        put("tab", r.tab)
+    }
+
     @Synchronized
     fun put(ctx: Context, r: Reminder) {
         val root = load(ctx)
-        root.put(r.id.toString(), JSONObject().apply {
-            put("fireAt", r.fireAt)
-            put("title", r.title)
-            put("body", r.body)
-            put("eventId", r.eventId)
-            put("tab", r.tab)
-        })
+        root.put(r.id.toString(), toJson(r))
         prefs(ctx).edit().putString(KEY, root.toString()).apply()
     }
 
@@ -88,6 +90,68 @@ object ReminderStore {
         } else {
             am.setExact(AlarmManager.RTC_WAKEUP, r.fireAt, pending)
         }
+    }
+
+    /** Cancel a single alarm. */
+    fun disarm(ctx: Context, id: Int) {
+        val pending = PendingIntent.getBroadcast(
+            ctx, id, Intent(ctx, NotificationReceiver::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) ?: return
+        (ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pending)
+    }
+
+    // The morning summary has its own ids and is not part of the list below.
+    private val DIGEST_IDS = 900000..900099
+    private val REMINDER_IDS = 800000..899999
+    private const val NEXT_ID = "nextId"
+
+    /**
+     * Make the alarms match `wanted`, touching only those that differ. A new one
+     * gets an id not used for long, because a notification still on the screen
+     * is replaced by the next one with its id.
+     */
+    @Synchronized
+    fun replaceAll(ctx: Context, wanted: List<Reminder>) {
+        val root = load(ctx)
+        val now = System.currentTimeMillis()
+        val keep = JSONObject()
+        val before = HashMap<List<Any>, String>()
+        val stale = ArrayList<Int>()
+        for (key in root.keys()) {
+            val o = root.optJSONObject(key) ?: continue
+            val id = key.toIntOrNull() ?: continue
+            if (id in DIGEST_IDS) { keep.put(key, o); continue }
+            val fireAt = o.optLong("fireAt", 0L)
+            // Due already. Not cancelled: a sleeping phone can show it a little late.
+            if (fireAt <= now) continue
+            val same = listOf(fireAt, o.optString("title"), o.optString("body"), o.optString("eventId"), o.optString("tab"))
+            before.put(same, key)?.let { stale.add(it.toInt()) }
+        }
+        val added = ArrayList<Reminder>()
+        for (r in wanted) {
+            if (r.fireAt <= now) continue
+            val key = before.remove(listOf(r.fireAt, r.title, r.body, r.eventId, r.tab))
+            if (key != null) keep.put(key, root.getJSONObject(key)) else added.add(r)
+        }
+        stale.addAll(before.values.map { it.toInt() })
+        for (id in stale) disarm(ctx, id)
+        var next = prefs(ctx).getInt(NEXT_ID, REMINDER_IDS.first)
+        for (r in added) {
+            while (keep.has(next.toString()) || next !in REMINDER_IDS) {
+                next = if (next >= REMINDER_IDS.last || next < REMINDER_IDS.first) REMINDER_IDS.first else next + 1
+            }
+            try { arm(ctx, r.copy(id = next)) }
+            catch (e: Exception) {
+                // The list is in order, so the soonest are set.
+                android.util.Log.w("ReminderStore", "alarm not set, ${keep.length()} are", e)
+                break
+            }
+            keep.put(next.toString(), toJson(r))
+            next++
+        }
+        prefs(ctx).edit().putString(KEY, keep.toString()).putInt(NEXT_ID, next).apply()
+        android.util.Log.d("ReminderStore", "set ${keep.length()} alarm(s): ${added.size} new, ${stale.size} cancelled")
     }
 
     /**

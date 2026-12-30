@@ -56,6 +56,7 @@ function peer () {
   const out = o => process.stdout.write('@@' + JSON.stringify(o) + '\n')
   const toBare = o => shim.sendToBare(Buffer.from(JSON.stringify(o) + '\n'))
   const events = []
+  const lastData = {} // event name -> what the last one carried
   let buf = ''
   shim.onBareOut(chunk => {
     buf += chunk.toString()
@@ -64,7 +65,7 @@ function peer () {
     for (const line of lines) {
       let m; try { m = JSON.parse(line) } catch (e) { continue }
       if (m.type === 'response') out(m)
-      if (m.type === 'event') events.push(m.event)
+      if (m.type === 'event') { events.push(m.event); lastData[m.event] = m.data }
       if (m.event === 'syncNotify') console.error('[notify] ' + m.data?.title)
       if (m.type === 'nativeRequest') {
         let result = null
@@ -95,13 +96,15 @@ function peer () {
       const m = JSON.parse(line)
       if (m.ctl === 'swarmKey') {
         out({ type: 'response', id: m.id, result: theSwarm ? theSwarm.keyPair.publicKey.toString('hex') : null })
+      } else if (m.ctl === 'lastData') {
+        out({ type: 'response', id: m.id, result: lastData[m.event] ?? null })
       } else if (m.ctl === 'block') {
         blocked.add(m.key)
         for (const c of theSwarm ? theSwarm.connections : []) if (c.remotePublicKey && c.remotePublicKey.toString('hex') === m.key) c.destroy()
         out({ type: 'response', id: m.id, result: true })
       } else if (m.ctl === 'start') {
         await waitEvent('bareReady', 30000)
-        toBare({ method: 'init', dataDir, platform: 'desktop' })
+        toBare({ method: 'init', dataDir, platform: process.env.PLATFORM || 'desktop' })
         await waitEvent('ready')
         out({ type: 'response', id: m.id, result: true })
       } else {

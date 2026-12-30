@@ -811,24 +811,6 @@ export default function App ({ db, notifs, sync }) {
   useEffect(() => {
     if (!db) return
 
-    function scheduleDefaultReminders (newEvents) {
-      if (!newEvents || newEvents.length === 0) return
-      ;(async () => {
-        const prof = await db.getProfile().catch(() => null)
-        const reminders = defaultReminders(prof)
-        if (reminders.length === 0) return
-        // Await each write so reconcile sees the latest state. Sequential
-        // is fine here — small N (newly-synced events in one delta).
-        for (const ev of newEvents) {
-          const existing = await db.getReminders(ev.id).catch(() => [])
-          if (!existing || existing.length === 0) {
-            await db.putReminders(ev.id, reminders).catch(() => {})
-          }
-        }
-        notifs?.reconcile?.()
-      })()
-    }
-
     function refreshGroupRecord (groupId) {
       if (!groupId) return
       db.getGroup(groupId).then(g => {
@@ -857,15 +839,7 @@ export default function App ({ db, notifs, sync }) {
         const seq = ++eventsLoadSeqRef.current
         const fresh = await db.listEvents()
         if (seq !== eventsLoadSeqRef.current) return
-        let added = []
-        setEvents(prev => {
-          const prevIds = new Set(prev.map(e => e.id))
-          added = fresh.filter(e =>
-            !prevIds.has(e.id) && (e.groups ?? []).includes(groupId) && !e.isShadow
-          )
-          return fresh
-        })
-        if (added.length) scheduleDefaultReminders(added)
+        setEvents(fresh)
         refreshGroupRecord(groupId)
         db.listMyRsvps().then(r => setMyRsvps(r ?? {})).catch(() => {})
         return
@@ -876,7 +850,6 @@ export default function App ({ db, notifs, sync }) {
       const removed = delta.removedIds ?? []
       if (changed.length || removed.length) {
         eventsLoadSeqRef.current++
-        let added = []
         setEvents(prev => {
           const removedSet = new Set(removed)
           const changedMap = new Map(changed.map(e => [e.id, e]))
@@ -888,16 +861,11 @@ export default function App ({ db, notifs, sync }) {
             const upsert = changedMap.get(e.id)
             next.push(upsert ?? e)
           }
-          const newEvents = []
           for (const e of changed) {
-            if (prevIds.has(e.id)) continue
-            next.push(e)
-            if ((e.groups ?? []).includes(groupId) && !e.isShadow) newEvents.push(e)
+            if (!prevIds.has(e.id)) next.push(e)
           }
-          added = newEvents
           return next
         })
-        if (added.length) scheduleDefaultReminders(added)
       }
       if (delta.groupChanged) refreshGroupRecord(groupId)
       if (delta.rsvpsChanged) {
@@ -5069,6 +5037,23 @@ function deriveCustomUnitFromMinutes (m) {
 
 // The editor on a Settings page. It keeps its own copy, because the profile
 // only changes once the save is done.
+// How far ahead the phone has its reminders, and when changes reach them (#277).
+function RemindersUntil ({ db }) {
+  const [until, setUntil] = useState(undefined)
+  useEffect(() => { db?.getRemindersUntil?.().then(setUntil).catch(() => {}) }, [db])
+  const day = until && new Date(until).toLocaleDateString('en-US', { month:'long', day:'numeric', year:'numeric' })
+  return (
+    <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.5, margin:'16px 4px 0' }}>
+      {until !== undefined && <div style={{ marginBottom:8 }}>
+        {day ? `Your reminders are set until ${day}. Open PearCal before then to set more.` : 'All your reminders are set.'}
+      </div>}
+      {window.__pearPlatform === 'ios'
+        ? 'In the background your iPhone lets PearCal look for changes only now and then. If you swipe PearCal away, changes from other people and your other devices arrive when you open it again.'
+        : 'If you swipe PearCal away, changes from other people and your other devices arrive when you open it again. Until then you are reminded at the old time.'}
+    </div>
+  )
+}
+
 function DefaultReminders ({ profile, onUpdateProfile }) {
   const [list, setList] = useState(() => defaultReminders(profile))
   return <RemindersEditor reminders={list}
@@ -9329,6 +9314,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
             New events on this device start with these reminders, up to three. Events you already have do not change.
           </div>
           <DefaultReminders profile={profile} onUpdateProfile={onUpdateProfile} />
+          <RemindersUntil db={db} />
         </>)}
         {page === 'birthdays' && (<>
       <BirthdaysSection events={events} saveEvent={saveEvent} deleteEventSeries={deleteEventSeries} />

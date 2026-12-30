@@ -94,6 +94,7 @@ const { TOMBSTONE_MS: PERSONAL_TOMBSTONE_MS } = require('./lib/personalKeyring.j
 const { groupCoverage, summarise: summariseCoverage } = require('./lib/seederCoverage.js')
 const {
   webCalendarAlerts, defaultReminders, computeReminderFireTime,
+  alertLimit, webAlertLimit, planAlerts,
   computeStartFireTime,
   buildReminderBody,
   buildStartBody,
@@ -409,6 +410,8 @@ async function handle (method, args) {
     case 'getReminders':     return getReminders(args[0])
     case 'putReminders':     return putReminders(args[0], args[1])
     case 'computeUpcomingReminders': return computeUpcomingReminders(args[0], args[1])
+    case 'refreshReminders': return refreshReminders(args[0])
+    case 'getRemindersUntil': return getRemindersUntil()
     case 'getRsvp':          return getRsvp(args[0], args[1])
     case 'listRsvps':        return listRsvps(args[0])
     case 'listMyRsvps':      return listMyRsvps()
@@ -2768,6 +2771,8 @@ async function deleteEventSeries (recurrenceId) {
 // via IPC event and writes it to the native widget cache location.
 let _widgetRefreshTimer = null
 function scheduleWidgetCacheRefresh () {
+  // Whatever changes the widgets can change a reminder too.
+  scheduleReminderRefresh()
   if (_widgetRefreshTimer) return
   _widgetRefreshTimer = setTimeout(() => {
     _widgetRefreshTimer = null
@@ -2929,6 +2934,7 @@ async function listMyRsvps () {
 async function putRsvp (eventId, memberId, status, groupIds = []) {
   const record = { eventId, memberId, status, updatedAt: Date.now() }
   await db.put(NS.rsvp + eventId + ':' + memberId, record)
+  scheduleReminderRefresh()
   // Broadcast to each group so all group members can see the response
   for (const gid of groupIds) {
     const base = bases.get(gid)
@@ -2965,7 +2971,8 @@ async function readLegacyReminders () {
   return out
 }
 
-async function getReminders (eventId) {
+// `ev`: the event itself, when the caller has it.
+async function getReminders (eventId, ev) {
   const id = reminderKeyId(eventId)
   const node = await db.get('reminders:' + id)
   if (node) return node.value
@@ -2980,7 +2987,7 @@ async function getReminders (eventId) {
     }
   }
   // One-time migration: seed from legacy event.reminder field
-  const legacyReminder = (await legacyReminders()).get(eventId) ?? 0
+  const legacyReminder = (ev ? ev.reminder : (await legacyReminders()).get(eventId)) ?? 0
   if (legacyReminder > 0) {
     const migrated = [legacyReminder]
     await db.put('reminders:' + id, migrated)
@@ -2992,6 +2999,7 @@ async function getReminders (eventId) {
 async function putReminders (eventId, reminders) {
   const id = reminderKeyId(eventId)
   await db.put('reminders:' + id, reminders)
+  scheduleReminderRefresh()
   const appended = await personalBaseAppendReminders(id, reminders).catch(() => false)
   pokePersonal()
   // Consolidation marker (backup-integrity): own records are already in our
@@ -3002,11 +3010,84 @@ async function putReminders (eventId, reminders) {
   }
 }
 
-// Top-K next firings across all events. The RN shell calls this on boot,
-// foreground, and after each save/delete, then schedules into a fixed
-// alarm-id range so the iOS 64-slot quota stays honored even with thousands
-// of recurring-series occurrences. See TODO #82 Phase 2.
+// ── Setting reminders ────────────────────────────────────────────────────────
+// The worklet works out the alerts after every change, its own and synced ones,
+// and sends the shell the whole list. The shell sets what differs. No screen is
+// needed for that: Android drops the WebView of an app in the background while
+// this worklet keeps syncing (TODO #276).
+const REMINDER_REFRESH_MS = 1000
+let _reminderRefreshTimer = null
+let _reminderRefresh = Promise.resolve()
+let _remindersUntil = null
+
+function scheduleReminderRefresh () {
+  if (_reminderRefreshTimer) return
+  _reminderRefreshTimer = setTimeout(() => {
+    _reminderRefreshTimer = null
+    refreshReminders().catch(e => console.warn('reminder refresh:', e.message))
+  }, REMINDER_REFRESH_MS)
+}
+
+// One at a time, so an older list never follows a newer one.
+function refreshReminders (tzName) {
+  if (tzName) _uiTimeZone = tzName
+  const run = _reminderRefresh.then(async () => {
+    if (!db || _stopping) return
+    await addDefaultReminders()
+    // Everything up to here is in this list.
+    clearTimeout(_reminderRefreshTimer)
+    _reminderRefreshTimer = null
+    const { alerts, until } = await upcomingReminders(alertLimit(_platform), _uiTimeZone)
+    if (_stopping) return
+    _remindersUntil = until
+    send({ type: 'event', event: 'reminders', data: alerts })
+  })
+  _reminderRefresh = run.catch(() => {})
+  return run
+}
+
+// Up to when reminders are set, or null when all of them are.
+async function getRemindersUntil () {
+  await _reminderRefresh
+  return _remindersUntil
+}
+
+// Events that arrived from other members and get this device's default
+// reminders. Added when the alerts are worked out, outside of apply(). Not on
+// desktop: there they only go on events made on it, as Settings says.
+const _arrivedEvents = new Map() // id -> event
+function noteArrivedEvent (ev) {
+  if (_platform === 'desktop' || !ev?.id || ev.isShadow) return
+  _arrivedEvents.set(ev.id, ev)
+}
+
+async function addDefaultReminders () {
+  if (!_arrivedEvents.size) return
+  const arrived = [..._arrivedEvents.values()]
+  _arrivedEvents.clear()
+  const profile = await getProfile().catch(() => null)
+  const reminders = defaultReminders(profile)
+  if (!reminders.length) return
+  const from = _isoDate(Date.now() - 2 * 24 * 3600 * 1000)
+  for (const ev of arrived) {
+    if (!(ev.date >= from) || (ev.creatorId && ev.creatorId === profile?.id)) continue
+    if ((await getReminders(ev.id, ev)).length) continue
+    // A row without reminders is a choice too: only an event without a row.
+    const id = reminderKeyId(ev.id)
+    if (await db.get('reminders:' + id)) continue
+    await db.put('reminders:' + id, reminders)
+    // Marked as published, so it stays on this device: sent to the linked ones it
+    // could replace a reminder someone chose there.
+    await db.put('cons:rem:' + id, { token: JSON.stringify(reminders) })
+  }
+}
+
+// The next K alerts across all events (TODO #82 Phase 2).
 async function computeUpcomingReminders (K, tzName) {
+  return (await upcomingReminders(K, tzName)).alerts
+}
+
+async function upcomingReminders (K, tzName) {
   const k = Number.isFinite(K) && K > 0 ? K : 50
   const profile = await getProfile().catch(() => null)
   const myId = profile?.id
@@ -3025,14 +3106,17 @@ async function computeUpcomingReminders (K, tzName) {
   async function remindersFor (ev) {
     const key = reminderKeyId(ev.id)
     if (reminderCache.has(key)) return reminderCache.get(key)
-    const r = await getReminders(ev.id).catch(() => [])
+    const r = await getReminders(ev.id, ev).catch(() => [])
     reminderCache.set(key, r || [])
     return r || []
   }
 
   // Dedupe stale duplicate event keys by id, keeping the newest updatedAt.
+  // Alerts never come after the day of the event, so older days are left out,
+  // with two days to spare for time zones.
   const dedupedEvents = new Map()
-  for await (const { value: ev } of db.createReadStream({ gt: NS.events, lt: NS.events + '\xff' })) {
+  const fromDate = _isoDate(now - 2 * 24 * 3600 * 1000)
+  for await (const { value: ev } of db.createReadStream({ gt: NS.events + fromDate, lt: NS.events + '\xff' })) {
     if (!ev || ev.isShadow) continue
     if (!isInvitedToEvent(ev, myId, ownedGroupIds)) continue
     const prev = dedupedEvents.get(ev.id)
@@ -3076,12 +3160,11 @@ async function computeUpcomingReminders (K, tzName) {
   if (tzName) _uiTimeZone = tzName
   const webEvents = await listWebEvents({ withReminders: true })
     .catch(e => { console.warn('web calendar reminders:', e.message); return [] })
-  if (webEvents.length) {
-    triples.push(...webCalendarAlerts(webEvents, defaultReminders(profile), now, tzName))
-  }
-
-  triples.sort((a, b) => a.fireAt - b.fireAt)
-  return triples.slice(0, k)
+  // One more than fits, to see whether there are more.
+  const web = webEvents.length
+    ? webCalendarAlerts(webEvents, defaultReminders(profile), now, tzName, webAlertLimit(k) + 1)
+    : []
+  return planAlerts(triples, web, k)
 }
 
 async function localDeleteEvent (date, id) {
@@ -4772,10 +4855,12 @@ function makePersonalApply ({ viewOnly = false } = {}) {
       if (val.op === 'put' && val.type === 'reminders' && val.key) {
         await db.put(val.key, val.value).catch(() => {})
         await markPublished('reminders', val.key, val.value)
+        scheduleReminderRefresh()
         continue
       }
       if (val.op === 'del' && val.type === 'reminders' && val.key) {
         await db.del(val.key).catch(() => {})
+        scheduleReminderRefresh()
         continue
       }
 
@@ -8367,8 +8452,8 @@ async function bgSync () {
     updates.push(base.update().catch(e => console.warn('[BGSYNC] update error:', e.message)))
   }
   await Promise.all(updates)
-  // Emit sync so completeBGSync is always called, even if no new data arrived.
-  // apply() may have already emitted sync events for changed groups; this is a no-op fallback.
+  // iOS puts the app to sleep once this answers, so not after a delay.
+  await refreshReminders().catch(e => console.warn('[BGSYNC] reminders:', e.message))
   emitSync(null)
 }
 
@@ -8528,6 +8613,7 @@ async function resyncGroup (groupId) {
           if (sameExceptUpdatedAt(existing.value, mergedEvent)) continue
         }
         await putStreamedRecord(key, mergedEvent, 'resyncGroup:event')
+        if (!existing?.value) noteArrivedEvent(mergedEvent)
         changedEvents.push(mergedEvent)
       } else if (key.startsWith(NS.avatars)) {
         // Repair missing avatar bytes. apply() mirrors avatars via mirrorToLocal
@@ -10212,6 +10298,7 @@ async function mirrorToLocal (type, key, value, groupId) {
         if (existing?.value && sameExceptUpdatedAt(existing.value, value)) return
         await db.put(key, value)
         emitSync(groupId, { rsvpsChanged: true })
+        scheduleReminderRefresh()
       }
       return
     }
@@ -10264,6 +10351,7 @@ async function mirrorToLocal (type, key, value, groupId) {
       const existing = await db.get(key).catch(() => null)
       if (existing?.value && sameExceptUpdatedAt(existing.value, next)) return
       await db.put(key, next)
+      if (groupId && !existing?.value && !_prevDate) noteArrivedEvent(next)
       emitSync(groupId, { changedEvents: [next] })
       scheduleWidgetCacheRefresh()
       return
@@ -10502,6 +10590,7 @@ async function deleteFromLocal (type, key) {
   try {
     await db.del(key)
     if (type === 'event') scheduleWidgetCacheRefresh()
+    if (type === 'rsvp') scheduleReminderRefresh()
   } catch(e) {}
 }
 
