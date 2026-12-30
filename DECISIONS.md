@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-30 - The desktop app installs only updates that carry our signature
+Tier: T3.
+Context: PearCal on Windows and the AppImage install their own updates, and relied on the release page alone for what is in them.
+Choice: The same check as PearGuard and the PeerLoom hosts. `scripts/release.sh` signs the checksum of every desktop file with the PeerLoom release key (`release_sign_checksum` in the shared library) and uploads `<name>.sha256` and `<name>.sha256.sig`. After a download `electron/src/main/update-verify.js` checks the signature, the checksum, the name and that the version is newer. Only then does the update install, also at quit. Otherwise the banner offers the download page.
+Alternatives considered: A certificate for Windows - still open, it costs money every year and does not cover Linux.
+Consequences: A release without the two files next to an installer cannot be installed from inside the app. The names in `update-verify.js` and in `scripts/release.sh` belong together. Version 1.0.67 and older update as before, the check starts with the update after this one.
+
 ## 2026-12-30 - The desktop app moves to a current Electron, and its page runs apart from it
 Tier: T2.
 Context: Electron 33 no longer gets fixes, and the page shared its globals with the preload.

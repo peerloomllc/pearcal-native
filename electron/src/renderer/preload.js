@@ -126,6 +126,22 @@ ipcRenderer.on('update-ready', (_event, info) => {
   bar.appendChild(later)
 })
 
+// The download could not be checked, so it is not installed.
+ipcRenderer.on('update-unchecked', (_event, info) => {
+  const bar = _updateBar()
+  bar.textContent = ''
+  const msg = document.createElement('span')
+  msg.textContent = 'PearCal ' + String(info?.version ?? '') + ' could not be checked, so it was not installed.'
+  msg.style.flex = '1'
+  bar.appendChild(msg)
+  const open = _updBtn('Open download page', true)
+  open.onclick = () => { ipcRenderer.invoke('update:open').catch(() => {}); bar.remove() }
+  const later = _updBtn('Later', false)
+  later.onclick = () => bar.remove()
+  bar.appendChild(open)
+  bar.appendChild(later)
+})
+
 // Toast channel — main sends short feedback strings (e.g. after nativeShare
 // copies to clipboard). Render a transient bottom-center pill so the user
 // gets the same feedback they'd get from a mobile share sheet pop.
