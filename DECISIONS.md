@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-30 - A calendar reads what was saved before it was open
+Tier: T2.
+Context: All calendars share one store, so a connection made for one calendar also brings news about writers of a calendar that is still being opened. Autobase only notices what comes in while it watches. Such an event stayed unread, also after a restart, until that writer wrote again (#306).
+Choice (`src/lib/savedEntries.js`): When a calendar is open, compare what the store has of each writer with what has been read, and let Autobase read the rest. Do the same for one writer when its log is opened later, because an entry can be saved just before Autobase starts to watch that log. The same code as in `@peerloom/core`, change it there first.
+Alternatives considered: Telling every device that shows up how far each writer is - rejected, it needs both devices on the new version, sends more, and does not help a device whose events are already saved.
+Consequences: Uses `base._wakeup._add` of Autobase, so check it when Autobase is updated (`test/savedEntries.test.js` fails then). Only the returning device needs the new version, and one that is missing events gets them when it is updated and another device is there. Nothing changes between versions or in stored data. It costs one look at each writer when a calendar opens (40 groups with 80 writers: at most 7 ms per group).
+
 ## 2026-12-30 - Announcements count only for devices a calendar knows
 Tier: T3.
 Context: Devices tell each other which device has something new (`protomux-wakeup`, since #211).
