@@ -31,7 +31,7 @@ function pendingLeaveTopicHex (row, keyEntry) {
 // Startup pass: reload every pendingLeave: row into `pending` and re-join the
 // topic, client only, for groups whose base is not open. Returns the topics
 // joined as hex strings.
-async function rejoinPendingLeaves ({ db, swarm, hasBase = () => false, pending = null }) {
+async function rejoinPendingLeaves ({ db, swarm, hasBase = () => false, pending = null, watch = null }) {
   const joined = []
   for await (const entry of db.createReadStream({ gt: 'pendingLeave:', lt: 'pendingLeave:~' })) {
     const row = entry.value || {}
@@ -45,6 +45,7 @@ async function rejoinPendingLeaves ({ db, swarm, hasBase = () => false, pending 
     try {
       swarm.join(b4a.from(topicHex, 'hex'), { server: false, client: true })
       joined.push(topicHex)
+      if (watch && row.groupKey) await watch(groupId, row.groupKey)
     } catch (e) {}
   }
   return joined

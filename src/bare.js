@@ -73,6 +73,8 @@ const { LEFT_PREFIX, hasLeft, isNewJoin, leaveTime, joinTime } = require('./lib/
 const { startLogRing, readLogTail } = require('./lib/logRing.js')
 const { personalAddress, personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore, holdsGrant } = require('./lib/personalNamespace.js')
 const { buildPersonalWriterRequest, checkPersonalWriterRequest } = require('./lib/personalWriterRequest.js')
+const { createSharedCalendars } = require('./lib/sharedCalendars.js')
+const { signedLeave, leaveSigner } = require('./lib/leaveNotice.js')
 const { decideIndexerChange } = require('./lib/indexerPolicy.js')
 const { buildLiveSeen, mergeLiveSeen, isRelayedLive, SHARE_INTERVAL_MS } = require('./lib/liveness.js')
 const { createKeyringSync } = require('./lib/keyringSync.js')
@@ -1293,9 +1295,11 @@ function _sendSeedLeave (pubkeyHex, groupIds) {
 // On a fresh seed-enroll channel, push a leave for every group this seeder is
 // currently revoked from. Any trusted member enforces — this is what makes the
 // seeder eventually leave even if the revoker is offline.
-async function _replaySeederLeaves (pubkeyHex) {
+// Deleted calendars only go to a seeder that has them.
+async function _replaySeederLeaves (pubkeyHex, mux) {
   const revoked = await _revokedGroupIdsForSeeder(pubkeyHex)
-  const deleted = await _deletedGroupIds()
+  const trusted = await _isAutoFollowSeeder(pubkeyHex)
+  const deleted = [...await _deletedGroupIds()].filter(id => trusted || sharedCalendars.has(mux, id))
   const all = new Set([...revoked, ...deleted])
   if (all.size) _sendSeedLeave(pubkeyHex, all)
 }
@@ -3432,7 +3436,7 @@ function runLiveShareTick () {
   if (now - _lastLiveShare < SHARE_INTERVAL_MS) return
   _lastLiveShare = now
   for (const [msg, connSet] of _channelWriters) {
-    const shared = new Set([...connSet].map(k => k.slice(0, k.indexOf(':'))))
+    const shared = new Set([...connSet].map(k => k.slice(0, k.indexOf(':'))).filter(id => sharedCalendars.has(activeChannels.get(msg), id)))
     const out = {}
     for (const groupId of shared) {
       const base = bases.get(groupId)
@@ -4019,7 +4023,33 @@ async function removeMember (groupId, memberId) {
 //   { type: 'writerAnnounce', groupId, writerKey }
 
 const pendingWriterAnnouncements = new Map() // groupId → Set of writerKey hex strings
-const activeChannels = new Set() // active writer-announce message objects
+const activeChannels = new Map() // active writer-announce message objects -> muxer of their connection
+
+// Only devices that have a calendar too hear anything about it (TODO #275).
+const introduceOn = new Map() // muxer -> function that introduces this device for one calendar
+const sharedCalendars = createSharedCalendars({
+  getStore: () => store,
+  async onShared (mux, groupId) {
+    try {
+      await introduceOn.get(mux)?.(groupId)
+      if (await db.get('deletedGroup:' + groupId)) _sendSeedLeave(_pairScanMuxes.get(mux), [groupId])
+    } catch (e) { console.warn('[WRITER-ANNOUNCE] introduce error:', e?.message) }
+  },
+})
+const channelsFor = (groupId) => [...activeChannels].filter(([, mux]) => sharedCalendars.has(mux, groupId))
+function sendToGroup (groupId, buf) {
+  for (const [ch] of channelsFor(groupId)) { try { ch.send(buf) } catch (e) {} }
+}
+
+// The person who leaves signs it, so that the owner knows it was them (TODO #296).
+async function memberLeftNotice (groupId, memberId, mux) {
+  const profile = await getProfile().catch(() => null)
+  const signed = memberId === profile?.id && _identity?.identityKeyPair && signedLeave({
+    groupId, memberId, connection: mux.stream.handshakeHash,
+    identityKeyPair: _identity.identityKeyPair, old: oldIdProof(profile),
+  })
+  return Buffer.from(JSON.stringify(signed || { memberLeft: memberId, groupId }))
+}
 const activeChannelPubkeys = new Map() // writer-announce msg → authenticated remote pubkey hex (for seeder-targeted re-announce)
 const seedEnrollChannels = new Map() // remote pubkey hex → seed-enroll send msg (member→seeder live enroll, #116 facet #3)
 const pendingGroupDeletes = new Set() // groupIds deleted by owner, pending broadcast to late-connecting peers
@@ -4288,6 +4318,7 @@ async function _joinGroupImpl (group) {
     }
   }
 
+  await sharedCalendars.watch(group.id, group.groupKey).catch(e => console.warn('[group] watch:', group.id, e?.message))
   bases.set(group.id, base)
   // Not awaited: the list can need blocks this device does not have.
   noteEarlierWriters(group.id, base).catch(e => console.warn('[author] earlier writers:', group.id, e?.message))
@@ -4451,9 +4482,7 @@ async function _joinGroupImpl (group) {
   // Announce our writer key to any already-connected peers
   const writerKey = b4a.toString(base.local.key, 'hex')
   const announceBuf = await buildWriterAnnounce(group.id, writerKey, profile?.id)
-  for (const ch of activeChannels) {
-    try { ch.send(announceBuf) } catch(e) {}
-  }
+  sendToGroup(group.id, announceBuf)
   // Live auto-follow (#116 facet #3): tell any already-connected auto-follow
   // seeder to mount this group over the existing connection. On its enroll ack
   // we re-announce the writer above so it picks up our writer core.
@@ -4604,6 +4633,7 @@ async function leaveGroup (groupId, { leftElsewhere = false } = {}) {
     const fallback = rec?.groupKey ? groupSwarmTopic(rec.groupKey, rec.encryptionKey) : null
     const keepLookingUp = [...pendingMemberLeaves].some((k) => { try { return JSON.parse(k).groupId === groupId } catch { return false } })
     await groupTopics.leave(groupId, { fallback, keepLookingUp })
+    if (!keepLookingUp && !pendingGroupDeletes.has(groupId)) await sharedCalendars.unwatch(groupId)
   } catch (e) { console.warn('[leave] swarm leave:', groupId, e?.message) }
   const pendingWatchdog = _joinWatchdogs.get(groupId)
   if (pendingWatchdog) {
@@ -5548,6 +5578,7 @@ async function purgeOldPersonalBase () {
 // Hypercore 11.26 has a broken session.purge(), so find the core's place in
 // storage and delete it there.
 async function purgeCore (discoveryKey) {
+  await sharedCalendars.release(discoveryKey)
   const core = store.get({ discoveryKey })
   await core.ready()
   const sessionStorage = core.state?.storage
@@ -7254,8 +7285,8 @@ async function commitRekey (oldGroupId) {
     createdAt: Date.now(),
   }).catch(() => {})
   try {
-    const buf = b4a.from(JSON.stringify({ groupMigration: marker }))
-    for (const ch of activeChannels) { try { ch.send(buf) } catch (e) {} }
+    await sharedCalendars.watch(oldGroupId, oldGroup.groupKey)
+    sendToGroup(oldGroupId, b4a.from(JSON.stringify({ groupMigration: marker })))
   } catch (e) {}
   // Apply should have added groupId to migratedGroups by now; belt-and-suspenders:
   migratedGroups.add(oldGroupId)
@@ -7971,7 +8002,7 @@ async function appendOrHold (groupId, base, op) {
       await db.del(held + op.key)
       if (from) op = { ...op, key: 'events:' + from + ':' + earlier.value.id }
       // The others never had it: nothing to tell them.
-      if (!await groupMayHave(base, op.key)) return
+      if (!await groupMayHave(groupId, op.key)) return
     }
   }
   await db.put(held + op.key, op)
@@ -7980,10 +8011,11 @@ async function appendOrHold (groupId, base, op) {
 }
 
 // Whether the group has this row. "Yes" when that cannot be read right now.
-function groupMayHave (base, key) {
-  if (!base) return true
+function groupMayHave (groupId, key) {
+  // Right after joining the calendar can still be opening.
+  const opening = bases.has(groupId) ? null : _joinInFlight.get(groupId)
   return Promise.race([
-    base.view.get(key).then(n => !!n, () => true),
+    Promise.resolve(opening).then(() => bases.get(groupId).view.get(key)).then(n => !!n, () => true),
     new Promise(resolve => setTimeout(resolve, 2000, true)),
   ])
 }
@@ -8049,6 +8081,7 @@ async function syncDeleteGroup (groupId) {
   // broadcast below (which stays as a fast-path nudge + for old-code peers). The
   // owner keeps its base open here (the UI purges local state via db.deleteGroup,
   // not leaveGroup), so this op flushes to peers + the seeder before any teardown.
+  const groupKey = (await getGroup(groupId).catch(() => null))?.groupKey
   const base = bases.get(groupId)
   if (base) {
     await safeAppend(base, { op: 'deleteGroup', groupId, ts: Date.now() }).catch(() => {})
@@ -8058,12 +8091,8 @@ async function syncDeleteGroup (groupId) {
   // connected right now, so record the deletion so a seeder that's offline (or on
   // a dropped connection) is still told to leave on its next connect
   // (_replaySeederLeaves). TTL-bounded; see _deletedGroupIds.
-  await db.put('deletedGroup:' + groupId, { deletedAt: Date.now() }).catch(() => {})
-  for (const ch of activeChannels) {
-    try {
-      ch.send(Buffer.from(JSON.stringify({ groupDeleted: groupId })))
-    } catch(e) {}
-  }
+  await db.put('deletedGroup:' + groupId, { deletedAt: Date.now(), groupKey }).catch(() => {})
+  sendToGroup(groupId, Buffer.from(JSON.stringify({ groupDeleted: groupId })))
   // A blind seeder never sees the groupDeleted broadcast (it only listens for
   // writer announces), so also tell trusted seeders to leave the group directly.
   await _tellSeedersGroupDeleted(groupId).catch(() => {})
@@ -8088,8 +8117,8 @@ async function syncMemberLeft (groupId, memberId) {
   const topicHex = group?.groupKey ? b4a.toString(groupSwarmTopic(group.groupKey, group.encryptionKey), 'hex') : null
   await db.put('pendingLeave:' + groupId + ':' + memberId, { groupId, memberId, groupKey: group?.groupKey, topicHex, ts: Date.now() }).catch(() => {})
   if (topicHex) await db.put('pendingLeaveKey:' + groupId, { topicHex }).catch(() => {})
-  for (const ch of activeChannels) {
-    try { ch.send(Buffer.from(JSON.stringify({ memberLeft: memberId, groupId }))) } catch(e) {}
+  for (const [ch, mux] of channelsFor(groupId)) {
+    try { ch.send(await memberLeftNotice(groupId, memberId, mux)) } catch(e) {}
   }
 }
 
@@ -8435,10 +8464,7 @@ async function resyncGroup (groupId) {
     try {
       const profile = await getProfile().catch(() => null)
       const writerKey = b4a.toString(base.local.key, 'hex')
-      const announce = await buildWriterAnnounce(groupId, writerKey, profile?.id)
-      for (const ch of activeChannels) {
-        try { ch.send(announce) } catch (e) {}
-      }
+      sendToGroup(groupId, await buildWriterAnnounce(groupId, writerKey, profile?.id))
     } catch (e) { console.warn('[RESYNC] announce:', e?.message) }
 
     // Eagerly download every writer's core to tip. Hypercore's default is
@@ -10904,8 +10930,7 @@ async function reannounceUnwritableGroups () {
       const writerKey = base.local?.key ? b4a.toString(base.local.key, 'hex') : null
       if (!writerKey) continue
       if (!profile) profile = await getProfile().catch(() => null)
-      const announceBuf = await buildWriterAnnounce(groupId, writerKey, profile?.id)
-      for (const ch of activeChannels) { try { ch.send(announceBuf) } catch (e) {} }
+      sendToGroup(groupId, await buildWriterAnnounce(groupId, writerKey, profile?.id))
     } catch (e) { /* per-group best-effort */ }
   }
 }
@@ -11058,11 +11083,15 @@ async function _doShutdown () {
   blind = null
   await closeStep('swarm', () => swarm && swarm.destroy())
   swarm = null
+  // Before the store: a calendar that is still open retries an entry it can no
+  // longer write forever, and nothing else gets to run.
+  await closeStep('calendars', () => Promise.all([...bases.values()].map(base => base.close())))
   await closeStep('store', () => store && store.close())
   store = null
   await closeStep('db', () => db && db.close())
   db = null
   bases.clear()
+  sharedCalendars.clear()
   pendingMemberLeaves.clear()
   console.log('Shutdown complete')
 }
@@ -11348,6 +11377,7 @@ function resetInMemoryState () {
   _pairScanMuxes.clear()
   pendingWriterAnnouncements.clear()
   activeChannels.clear()
+  introduceOn.clear()
   activeChannelPubkeys.clear()
   seedEnrollChannels.clear()
   pendingGroupDeletes.clear()
@@ -11701,7 +11731,7 @@ async function _doInit (dir, attempt = 0) {
               // seeder was revoked from. Ungated by auto-follow — a revoked seeder
               // has no local follow row — so ANY trusted member connecting enforces
               // the leave even if the original revoker is offline.
-              _replaySeederLeaves(_remotePubkeyHex).catch(() => {})
+              _replaySeederLeaves(_remotePubkeyHex, mux).catch(() => {})
             },
             onclose () {
               if (seedEnrollChannels.get(_remotePubkeyHex) === enrollMsg) {
@@ -11728,8 +11758,7 @@ async function _doInit (dir, attempt = 0) {
                     const base = bases.get(groupId)
                     if (!base?.local?.key) continue
                     const wk = b4a.toString(base.local.key, 'hex')
-                    const announce = await buildWriterAnnounce(groupId, wk, _p?.id)
-                    for (const ch of activeChannels) { try { ch.send(announce) } catch (e) {} }
+                    sendToGroup(groupId, await buildWriterAnnounce(groupId, wk, _p?.id))
                   }
                 } catch (e) {}
               },
@@ -11747,6 +11776,53 @@ async function _doInit (dir, attempt = 0) {
       const connLiveWriters = new Set()
       stream.on('close', () => releaseLiveWriters(connLiveWriters))
       let channelClosed = false
+      const introduced = new Set()
+      // Once this peer proved that it has the calendar too: our writer key, and
+      // what it may have missed about it.
+      const introduce = async (groupId) => {
+        if (introduced.has(groupId)) return
+        introduced.add(groupId)
+        const base = bases.get(groupId)
+        if (base?.local?.key) {
+          const profile = await getProfile().catch(() => null)
+          const announce = await buildWriterAnnounce(groupId, b4a.toString(base.local.key, 'hex'), profile?.id)
+          if (channelClosed) return
+          try { msg.send(announce) } catch (e) {}
+        }
+        if (pendingGroupDeletes.has(groupId)) {
+          try { msg.send(Buffer.from(JSON.stringify({ groupDeleted: groupId }))) } catch(e) {}
+        }
+        // Send any pending member leaves to this new peer and clear from DB after sending
+        for (const key of pendingMemberLeaves) {
+          if (channelClosed) return
+          try {
+            const { groupId: leftId, memberId } = JSON.parse(key)
+            if (leftId !== groupId) continue
+            msg.send(await memberLeftNotice(groupId, memberId, mux))
+            pendingMemberLeaves.delete(key)
+            const leaveRow = (await db.get('pendingLeave:' + groupId + ':' + memberId).catch(() => null))?.value || null
+            db.del('pendingLeave:' + groupId + ':' + memberId).catch(() => {})
+            // Leave the temporary swarm rejoin now that delivery is done.
+            // Same topic choice as the startup rejoin (rejoinPendingLeaves).
+            if (!bases.has(groupId)) {
+              const leaveEntry = await db.get('pendingLeaveKey:' + groupId).catch(() => null)
+              const topicHex = pendingLeaveTopicHex(leaveRow || {}, leaveEntry?.value)
+              if (topicHex) swarm.leave(b4a.from(topicHex, 'hex')).catch(() => {})
+              db.del('pendingLeaveKey:' + groupId).catch(() => {})
+              await sharedCalendars.unwatch(groupId)
+            }
+          } catch(e) {}
+        }
+        // #156: replay an active owner-signed migration marker so straggler
+        // members on a quorum-dead group still auto-adopt.
+        const moved = (await db.get('migrationMarker:' + groupId).catch(() => null))?.value
+        if (!moved?.marker) return
+        if (moved.createdAt && (Date.now() - moved.createdAt) > MIGRATION_GRACE_MS) {
+          db.del('migrationMarker:' + groupId).catch(() => {})
+          return
+        }
+        try { msg.send(b4a.from(JSON.stringify({ groupMigration: moved.marker }))) } catch (e) {}
+      }
       const channelOptions = {
         protocol: 'pearcal/writer-announce',
         id: Buffer.from('pearcal-writer-announce-v1'),
@@ -11759,65 +11835,19 @@ async function _doInit (dir, attempt = 0) {
               base.update().catch(e => console.warn('[REPL] initial update error:', e.message))
             }
 
-            // Send our writerKey for every group we've joined
-            const _announceProfile = await getProfile().catch(() => null)
-            const _announceMemberId = _announceProfile?.id ?? null
-            for (const [groupId, base] of bases) {
-              if (channelClosed) return
-              if (!base?.local?.key) continue
-              const writerKey = b4a.toString(base.local.key, 'hex')
-              const announce = await buildWriterAnnounce(groupId, writerKey, _announceMemberId)
-              if (channelClosed) return
-              try { msg.send(announce) } catch (e) {}
-            }
-            // Send any pending group deletes to this new peer
-            for (const groupId of pendingGroupDeletes) {
-              if (channelClosed) return
-              try { msg.send(Buffer.from(JSON.stringify({ groupDeleted: groupId }))) } catch(e) {}
-            }
-            // Send any pending member leaves to this new peer and clear from DB after sending
-            for (const key of pendingMemberLeaves) {
-              if (channelClosed) return
-              try {
-                const { groupId, memberId } = JSON.parse(key)
-                msg.send(Buffer.from(JSON.stringify({ memberLeft: memberId, groupId })))
-                pendingMemberLeaves.delete(key)
-                const leaveRow = (await db.get('pendingLeave:' + groupId + ':' + memberId).catch(() => null))?.value || null
-                db.del('pendingLeave:' + groupId + ':' + memberId).catch(() => {})
-                // Leave the temporary swarm rejoin now that delivery is done.
-                // Same topic choice as the startup rejoin (rejoinPendingLeaves).
-                if (!bases.has(groupId)) {
-                  const leaveEntry = await db.get('pendingLeaveKey:' + groupId).catch(() => null)
-                  const topicHex = pendingLeaveTopicHex(leaveRow || {}, leaveEntry?.value)
-                  if (topicHex) swarm.leave(b4a.from(topicHex, 'hex')).catch(() => {})
-                  db.del('pendingLeaveKey:' + groupId).catch(() => {})
-                }
-              } catch(e) {}
-            }
-            if (!channelClosed) {
-              activeChannels.add(msg)
-              _channelWriters.set(msg, connLiveWriters)
-              if (_remotePubkeyHex) activeChannelPubkeys.set(msg, _remotePubkeyHex)
-              // #156: replay any active owner-signed migration markers so
-              // straggler members on a quorum-dead group still auto-adopt.
-              try {
-                const now = Date.now()
-                for await (const { key, value } of db.createReadStream({ gt: 'migrationMarker:', lt: 'migrationMarker:\xff' })) {
-                  if (!value?.marker) continue
-                  if (value.createdAt && (now - value.createdAt) > MIGRATION_GRACE_MS) {
-                    db.del(key).catch(() => {})
-                    continue
-                  }
-                  try { msg.send(b4a.from(JSON.stringify({ groupMigration: value.marker }))) } catch (e) {}
-                }
-              } catch (e) {}
-            }
+            introduced.clear()
+            introduceOn.set(mux, introduce)
+            activeChannels.set(msg, mux)
+            _channelWriters.set(msg, connLiveWriters)
+            if (_remotePubkeyHex) activeChannelPubkeys.set(msg, _remotePubkeyHex)
+            for (const groupId of sharedCalendars.of(mux)) await introduce(groupId)
           } catch (e) {
             console.warn('[WRITER-ANNOUNCE] onopen error:', e?.message)
           }
         },
         onclose () {
           channelClosed = true
+          introduceOn.delete(mux)
           activeChannels.delete(msg)
           _channelWriters.delete(msg)
           activeChannelPubkeys.delete(msg)
@@ -11878,6 +11908,17 @@ async function _doInit (dir, attempt = 0) {
                   // Already processed — member is no longer in the group
                   if (!leavingMember) {
                     await db.del('pendingLeave:' + groupId + ':' + memberId).catch(() => {})
+                    return
+                  }
+                  const authors = await authorsOf(groupId)
+                  const signer = parsed.sig ? leaveSigner(parsed, mux.stream.handshakeHash) : null
+                  const theirs = signer && ownsMemberId(memberId, signer, {
+                    oldProven: parsed.old?.id === memberId && ownsOldId(parsed.old, signer),
+                    listed: leavingMember, authors,
+                  })
+                  // Members on older versions do not sign it.
+                  if (!theirs && (parsed.sig || hasProof(memberId, authors))) {
+                    console.warn('[MEMBER_LEFT] not from this member, ignoring:', groupId)
                     return
                   }
                   const updated = {
@@ -12619,6 +12660,7 @@ async function _doInit (dir, attempt = 0) {
           const mRow = await db.get('migrationMarker:' + g.id).catch(() => null)
           if (mRow?.value?.oldTopicHex && (!mRow.value.createdAt || (Date.now() - mRow.value.createdAt) <= MIGRATION_GRACE_MS)) {
             try { swarm?.join(b4a.from(mRow.value.oldTopicHex, 'hex'), { server: true, client: false }) } catch (e) {}
+            await sharedCalendars.watch(g.id, g.groupKey).catch(() => {})
           }
           continue
         }
@@ -12653,7 +12695,10 @@ async function _doInit (dir, attempt = 0) {
     // The topic comes from the row (src/lib/pendingLeaveTopic.js): the raw
     // groupKey is the wrong topic for an encrypted group.
     try {
-      await rejoinPendingLeaves({ db, swarm, hasBase: (id) => bases.has(id), pending: pendingMemberLeaves })
+      await rejoinPendingLeaves({ db, swarm, hasBase: (id) => bases.has(id), pending: pendingMemberLeaves, watch: sharedCalendars.watch })
+      for await (const { key, value } of db.createReadStream({ gt: 'deletedGroup:', lt: 'deletedGroup:\xff' })) {
+        if (value.groupKey) await sharedCalendars.watch(key.slice('deletedGroup:'.length), value.groupKey)
+      }
     } catch(e) {}
 
     console.log('DB ready; opening', groups.length, 'group(s) in background')
