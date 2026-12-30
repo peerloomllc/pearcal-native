@@ -67,7 +67,7 @@ export async function handleInviteLink (url, db, sync, onJoined, nickname = null
   }
 
   const existing = await db.getGroup(groupId)
-  if (existing && !isReinvite) {
+  if (existing) {
     // TODO #124: a member that lost the group's block-encryption key is stuck
     // forever - it opens the group unencrypted on the raw groupKey topic, so it
     // never meets a keyed peer, never syncs, and every invite it mints omits
@@ -87,13 +87,10 @@ export async function handleInviteLink (url, db, sync, onJoined, nickname = null
       // key-conflict and a reconcile-failure looked identical (TODO #145).
       return { ok: false, error: 'repair_failed', reason: res?.reason ?? 'reconcile-failed', group: existing }
     }
+    // A renewed invite: they were removed while this device was off. Everything
+    // here stays, and the others let them in again when they meet (TODO #286).
+    if (isReinvite) return { ok: true, group: existing }
     return { ok: false, error: 'already_member', group: existing }
-  }
-  // Reinvite + already have group: member was removed while offline (never got
-  // the blocked message). Delete stale local record so we can rejoin cleanly.
-  if (existing && isReinvite) {
-    await db.deleteGroup(groupId).catch(() => {})
-    await sync.leaveGroup(groupId).catch(() => {})
   }
 
   // 3. Build a local group record and persist it

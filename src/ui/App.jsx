@@ -2636,12 +2636,15 @@ function InfoRow ({ label, val }) {
   )
 }
 
+// A calendar's picture is part of its record. Anything else shows the emoji.
+const isPicture = icon => typeof icon === 'string' && icon.startsWith('data:')
+
 function GroupIcon ({ group, size = 42, radius = 12 }) {
   return (
     <div style={{ width:size, height:size, borderRadius:radius, background:group.color,
       overflow:'hidden', display:'flex', alignItems:'center', justifyContent:'center',
       fontSize:size * 0.5, flexShrink:0 }}>
-      {group.icon
+      {isPicture(group.icon)
         ? <img src={group.icon} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
         : group.emoji}
     </div>
@@ -5938,7 +5941,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                           display:'flex', alignItems:'center', gap:6 }}>
                         <span style={{ width:18, height:18, borderRadius:4, overflow:'hidden',
                           display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:14, flexShrink:0 }}>
-                          {g.icon
+                          {isPicture(g.icon)
                             ? <img src={g.icon} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
                             : g.emoji}
                         </span>
@@ -5976,7 +5979,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                           display:'flex', alignItems:'center', gap:6 }}>
                         <span style={{ width:18, height:18, borderRadius:4, overflow:'hidden',
                           display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:14, flexShrink:0 }}>
-                          {g.icon
+                          {isPicture(g.icon)
                             ? <img src={g.icon} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
                             : g.emoji}
                         </span>
@@ -8225,7 +8228,7 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
                     fontSize:13, cursor:'pointer', display:'flex', alignItems:'center', gap:6 }}>
                   <span style={{ width:18, height:18, borderRadius:4, overflow:'hidden',
                     display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:14, flexShrink:0 }}>
-                    {g.icon
+                    {isPicture(g.icon)
                       ? <img src={g.icon} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
                       : g.emoji}
                   </span>

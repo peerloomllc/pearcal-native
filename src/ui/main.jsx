@@ -123,7 +123,7 @@ const db = {
   deleteSubscription:     (id) => window.__pearDB.call('deleteSubscription', id),
   getSubscriptionFeeds:   ()  => window.__pearDB.call('getSubscriptionFeeds'),
   putSubscriptionFeed:    (id, f) => window.__pearDB.call('putSubscriptionFeed', id, f),
-  fetchCalendarUrl:       (url) => window.__pearDB.call('fetchCalendarUrl', url),
+  fetchCalendarUrl:       (url, opts) => window.__pearDB.call('fetchCalendarUrl', url, opts),
   getRelayStatus:     ()  => window.__pearDB.call('getRelayStatus'),
   setUseRelay:        (on) => window.__pearDB.call('setUseRelay', on),
   // Automatic .ics export to a folder (TODO #187, #197), handled in the RN shell.

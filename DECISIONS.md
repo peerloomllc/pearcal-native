@@ -2,6 +2,19 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-30 - Web calendars: https first, and no forward into the home network
+Tier: T2.
+Context: The desktop app downloaded a web calendar from wherever its address led.
+Choice (`src/lib/webCalendars.js`): An `http` address on the internet is tried as `https` first, then as entered. For a calendar added or given a new address from this version on (`checkForwards`), the desktop app does not follow a website into the home network or to this computer. An address that is in the home network itself always works, also when it forwards. A download may take 2 minutes.
+Alternatives considered: The same rule for calendars people already have - rejected by Tim, they must keep working as they are.
+Consequences: Phones cannot see where an address forwards, so the rule is for the desktop. Android refuses `http` anyway, and iPhones allow it only at home. The text of a calendar is saved only when it changed. The time and result of the last check are in `subFeedChecked:{id}`, so read feeds through `getSubscriptionFeeds`.
+
+## 2026-12-30 - New shared calendars have a longer id
+Tier: T3.
+Context: The id of a shared calendar was `g` and up to 6 characters, so two calendars could get the same one.
+Choice: `g` and 16 hex characters from the secure random source, for new calendars and for one that moves to a new key. Existing calendars keep their id.
+Consequences: Nothing may rely on the length of an id. Older versions and seeders accept the longer one (`1.0.67` tested both ways).
+
 ## 2026-12-30 - The desktop app installs only updates that carry our signature
 Tier: T3.
 Context: PearCal on Windows and the AppImage install their own updates, and relied on the release page alone for what is in them.

@@ -379,7 +379,7 @@ async function handle (method, args) {
     case 'keylessGroupStatus':      return keylessGroupStatus(args[0])
     case 'repairKeylessGroup':      return repairKeylessGroupFromInvite(args[0], args[1])
     case 'isBlockedFromGroup': return db.get('blockedFromGroup:' + args[0]).then(n => !!n).catch(() => false)
-    case 'clearBlockedFromGroup': return db.del('blockedFromGroup:' + args[0]).catch(() => {})
+    case 'clearBlockedFromGroup': return clearBlockedFromGroup(args[0])
     case 'buildInvite':      return buildInviteFor(args[0], { reinvite: false })
     case 'buildReinvite':    return buildInviteFor(args[0], { reinvite: true })
     case 'reinviteMember':   return reinviteMember(args[0], args[1])
@@ -765,7 +765,7 @@ async function writeSubscription (input) {
   const prev = (await db.get(key).catch(() => null))?.value ?? null
   const rec = webCalLib.makeSubscriptionRecord(input, prev)
   await db.put(key, rec)
-  if (rec.deleted) await db.del(webCalLib.feedKey(rec.id)).catch(() => {})
+  if (rec.deleted) await dropFeed(rec.id)
   if (await personalBaseAppendSubscription(rec).catch(() => false)) {
     await db.put('cons:sub:' + rec.id, { updatedAt: rec.updatedAt }).catch(() => {})
   }
@@ -785,16 +785,25 @@ async function deleteSubscription (id) {
   return writeSubscription({ id, deleted: true })
 }
 
+async function dropFeed (id) {
+  await db.del(webCalLib.feedKey(id)).catch(() => {})
+  await db.del(webCalLib.feedCheckedKey(id)).catch(() => {})
+}
+
 async function getSubscriptionFeeds () {
   const out = {}
   const p = webCalLib.FEED_KEY_PREFIX
   for await (const { key, value } of db.createReadStream({ gt: p, lt: p + '\xff' })) {
-    out[key.slice(p.length)] = value
+    const id = key.slice(p.length)
+    out[id] = webCalLib.withLastCheck(value, (await db.get(webCalLib.feedCheckedKey(id)).catch(() => null))?.value)
   }
   return out
 }
 
 // Written by the UI after the shell downloads a feed (or fails to). Local only.
+// The text goes to disk only when it changed: the storage keeps every version, so
+// saving the same calendar twice a day would make it grow (TODO #290). Otherwise
+// just the time goes into a small row of its own.
 async function putSubscriptionFeed (id, feed) {
   if (!id || typeof id !== 'string') throw new Error('putSubscriptionFeed: id required')
   const sub = (await db.get(webCalLib.subscriptionKey(id)).catch(() => null))?.value
@@ -803,19 +812,26 @@ async function putSubscriptionFeed (id, feed) {
     url: String(feed?.url ?? sub.url),
     attemptedAt: Number(feed?.attemptedAt ?? Date.now()),
   }
-  const prev = (await db.get(webCalLib.feedKey(id)).catch(() => null))?.value ?? null
+  const checkedKey = webCalLib.feedCheckedKey(id)
+  const checked = (await db.get(checkedKey).catch(() => null))?.value
+  const prev = webCalLib.withLastCheck((await db.get(webCalLib.feedKey(id)).catch(() => null))?.value, checked)
+  const kept = prev?.text && prev.url === value.url ? prev : null
   if (typeof feed?.text === 'string') {
     if (feed.text.length > webCalLib.MAX_FEED_BYTES) throw new Error('feed too large')
-    value.text = feed.text
     value.fetchedAt = value.attemptedAt
   } else {
     // A failed refresh keeps the last good copy so the events stay visible.
-    if (prev?.text && prev.url === value.url) { value.text = prev.text; value.fetchedAt = prev.fetchedAt }
+    if (kept) value.fetchedAt = kept.fetchedAt
     value.error = String(feed?.error ?? 'Download failed')
   }
-  await db.put(webCalLib.feedKey(id), value)
+  if (kept && (value.error || webCalLib.sameFeedText(kept.text, feed.text))) {
+    await db.put(checkedKey, value)
+  } else {
+    await db.put(webCalLib.feedKey(id), value.error ? value : { ...value, text: feed.text })
+    if (checked) await db.del(checkedKey)
+  }
   scheduleWidgetCacheRefresh()
-  return { ...value, text: undefined }
+  return value
 }
 
 // The web calendars' events for the widget and the alerts, read from the
@@ -3943,6 +3959,13 @@ async function reinviteMember (groupId, memberId) {
   await syncReinviteMember(groupId, memberId)
 }
 
+// The person opened a renewed invite. Their removal can still be on its way to a
+// device that was off, so it counts from now that they joined (TODO #286).
+async function clearBlockedFromGroup (groupId) {
+  await db.del('blockedFromGroup:' + groupId).catch(() => {})
+  if (await db.get('joinedAt:' + groupId).catch(() => null)) await db.put('joinedAt:' + groupId, { ts: Date.now() }).catch(() => {})
+}
+
 async function deleteGroup (id) {
   leftGroups.add(id)
   // Gone from this device: the calendar list backup marks it removed, so a
@@ -4179,7 +4202,7 @@ async function createGroup (name, metadata) {
   const profile = await getProfile()
   if (!profile?.id) throw new Error('createGroup: no profile')
 
-  const groupId = 'g' + Math.random().toString(36).slice(2, 8)
+  const groupId = makeGroupId()
   const groupStore = store.namespace(groupId)
 
   // Per-group block-encryption key — a random 32-byte secret, independent of
@@ -4909,7 +4932,7 @@ function makePersonalApply ({ viewOnly = false } = {}) {
         const prev = (await db.get(val.key).catch(() => null))?.value ?? null
         if (webCalLib.newerSubscription(prev, val.value) !== val.value) continue
         await db.put(val.key, val.value).catch(() => {})
-        if (val.value.deleted) await db.del(webCalLib.feedKey(val.value.id)).catch(() => {})
+        if (val.value.deleted) await dropFeed(val.value.id)
         send({ type: 'event', event: 'subscriptionsChanged', data: {} })
         scheduleWidgetCacheRefresh()
         continue
@@ -6695,6 +6718,9 @@ function _hex32 () {
   const b = b4a.alloc(32); sodium.randombytes_buf(b); return b4a.toString(b, 'hex')
 }
 
+// The id of a new shared calendar. Older ones are 'g' and 6 characters.
+function makeGroupId () { return 'g' + _hex32().slice(0, 16) }
+
 // Swarm topic for a group. ENCRYPTED groups (proposal 2026-07-15) use a
 // domain-separated blake2b topic so OLD-code peers — which join on groupKey and
 // can't decrypt — never even connect to an encrypted group, and so can't
@@ -7463,7 +7489,7 @@ async function rekeyGroup (oldGroupId, opts = {}) {
   const existing = await db.get('pendingMigration:' + oldGroupId).catch(() => null)
   if (existing?.value) return existing.value
 
-  const newGroupId = 'g' + Math.random().toString(36).slice(2, 8)
+  const newGroupId = makeGroupId()
   const encryptionKey = (opts.freshEncryptionKey && (oldGroup.encrypted || oldGroup.encryptionKey))
     ? _hex32()
     : null

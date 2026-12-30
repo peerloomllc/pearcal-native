@@ -637,6 +637,8 @@ function buildHtml (appBundleJs: string): string {
     '<html lang="en">',
     '<head>',
     '<meta charset="UTF-8" />',
+    // Pictures come with the calendar data, never from an address (as on the desktop).
+    '<meta http-equiv="Content-Security-Policy" content="img-src data: blob:" />',
     '<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />',
     '<style>',
     '* { box-sizing: border-box; margin: 0; padding: 0; }',
