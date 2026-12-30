@@ -20,7 +20,7 @@ const { planEventWrite, personalAppendValue } = require('./lib/eventMove.js')
 const calendarsLib = require('./lib/calendars.js')
 const webCalLib = require('./lib/webCalendars.js')
 const { mergeSyncDelta } = require('./lib/syncDelta.js')
-const { shouldCopyEvent, wasDeletedWhileAway, personalRowType, publishedKey, shouldCopyPersonal, wasDeletedOnSibling } = require('./lib/viewCatchUp.js')
+const { shouldCopyEvent, datedAhead, wasDeletedWhileAway, personalRowType, publishedKey, shouldCopyPersonal, wasDeletedOnSibling } = require('./lib/viewCatchUp.js')
 const { SEEDER_PAIR_SCAN_TIMEOUT_MS } = require('./lib/seederPairTiming.js')
 const {
   resolveGroupEncryptionKey, resolveGroupEncryptedFlag, classifyKeylessGroup, resolvedPeerCount,
@@ -32,6 +32,10 @@ const { raceAppend, withTimeout, APPEND_TIMEOUT_MS } = require('./lib/appendTime
 const { shouldSwallowFault, parseConflictLog } = require('./lib/conflictSeatbelt.js')
 const { guardOwnLog } = require('./lib/ownLog.js')
 const { badEntry, isWriterKey } = require('./lib/badEntry.js')
+const {
+  rowType, isLocked, fitsCalendar, ownsMemberId, personOf, hasProof, mayActAs, takeEvent, takeGroup,
+  mayManage, changeOwner, rowDigest, sameRow, groupLooksDifferent, fullGroup,
+} = require('./lib/whoWrote.js')
 const { isMemberRemovedInView, isUnfinishedJoin, canClaimOwnership, shouldHonorGroupDeleted } = require('./lib/ownerGuard.js')
 const { buildSeedInvite, buildSeedBundle } = require('./lib/seedInvite.js')
 const { buildInviteLink, buildReinviteLink } = require('./lib/inviteLink.js')
@@ -60,7 +64,7 @@ const { resetPlan } = require('./lib/resetPlan.js')
 const { classifySyncHealth, shouldStampSync } = require('./lib/syncHealth.js')
 const { classifyCalendarHealth } = require('./lib/calendarHealth.js')
 const { classifyRollout, REQUIRED_VERSION } = require('./lib/rolloutGate.js')
-const { memberMergeRecord, withViewMembers, withViewLook, outgoingLook, needsSelfRepair } = require('./lib/groupMemberMerge.js')
+const { putRow, memberMergeRecord, withViewMembers, withViewLook, outgoingLook, needsSelfRepair } = require('./lib/groupMemberMerge.js')
 const {
   MOVE_LINKED_DEVICES, CAN_MOVE, MOVE_PREFIX,
   sealFor, openSealed, pickMove, canMove, applyToPersonalView, shouldCarry,
@@ -231,7 +235,10 @@ const _wakeup = new Wakeup()
 async function safeAppend (base, op, label) {
   if (!base) return false
   if (_degradedBases.has(base)) return false
+  const groupId = _groupIdOf.get(base)
+  if (groupId) op = await signed(groupId, base, op)
   const { ok, timedOut } = await raceAppend(base.append(op), APPEND_TIMEOUT_MS)
+  if (ok && op?.who) _introduced.add(groupId)
   if (timedOut) {
     _degradedBases.add(base)
     console.warn('[bare] append timed out (' + (label || '') + '); base flagged, skipping further appends')
@@ -994,6 +1001,7 @@ async function getOrCreateWriterProof (groupId, writerKey) {
   ) {
     const buf = b4a.from(persisted.value.proofHex, 'hex')
     _writerProofs.set(groupId, buf)
+    await saveOwnAuthor(groupId, writerKey)
     return buf
   }
 
@@ -1009,7 +1017,13 @@ async function getOrCreateWriterProof (groupId, writerKey) {
     createdAt: Date.now(),
   }).catch(e => console.warn('[identity] writerProof persist failed:', e.message))
   console.log('[identity] minted writerProof for', groupId, '(' + writerKey.slice(0, 12) + '…)')
+  await saveOwnAuthor(groupId, writerKey)
   return proof
+}
+
+async function saveOwnAuthor (groupId, writerKey) {
+  const old = oldIdProof(await getProfile())
+  await saveAuthor(groupId, writerKey, { ids: [myIdentityHex()], sure: true, ...(old && { old: old.id }) })
 }
 
 // Multi-device self-authorship check (TODO #11 Phase 4). Returns true iff the
@@ -1080,6 +1094,8 @@ async function buildWriterAnnounce (groupId, writerKey, memberId) {
     if (proof && _identity) {
       payload.identityPublicKey = b4a.toString(_identity.identityPublicKey, 'hex')
       payload.proof = b4a.toString(proof, 'hex')
+      const old = oldIdProof(await getProfile())
+      if (old) payload.old = old
     }
   } catch (e) {
     console.warn('[identity] buildWriterAnnounce: proof unavailable for', groupId, e.message)
@@ -3651,6 +3667,8 @@ async function putGroupRecord (groupId, value, tag) {
     incomingKey:       value?.encryptionKey,
   })
   if (encrypted && !next.encrypted) next = { ...next, encrypted: true }
+  // A calendar's own key never changes either.
+  if (!CREATES_GROUP.has(tag) && existing?.value?.groupKey) next = { ...next, groupKey: existing.value.groupKey }
   // Checked right before the write, since deleteGroup may have run meanwhile.
   if (!CREATES_GROUP.has(tag) && (!existing?.value || leftGroups.has(groupId))) return next
   await db.put(key, next)
@@ -3828,8 +3846,16 @@ async function deleteGroup (id) {
   await db.del('lastSync:' + id).catch(() => {})
   await db.del('viewCopied:' + id).catch(() => {})
   await db.del('plsHeld:' + id).catch(() => {})
-  for await (const { key } of db.createReadStream({ gt: 'unsent:' + id + ':', lt: 'unsent:' + id + ':\xff' })) {
-    await db.del(key).catch(() => {})
+  await db.del('writersNoted:' + id).catch(() => {})
+  await db.del('putBack:' + id).catch(() => {})
+  await db.del('ownerBefore:' + id).catch(() => {})
+  _writersNoted.delete(id)
+  _introduced.delete(id)
+  _authors.delete(id)
+  _copying.delete(id)
+  _signing.delete(id)
+  for (const prefix of ['unsent:', 'author:', 'refused:', 'refusedPast:']) {
+    for await (const { key } of rowsUnder(prefix + id + ':')) await db.del(key).catch(() => {})
   }
   _lastSyncStamp.delete(id)
   // Clean up member records
@@ -4043,6 +4069,7 @@ async function createGroup (name, metadata) {
   // killing the bare runtime. The listener turns those into recoverable
   // events so the runtime stays alive and other groups keep working.
   base.on('error', e => console.error('[group] base error (createGroup):', groupId, e?.message))
+  _groupIdOf.set(base, groupId)
   await base.ready()
   attachConflictListeners(base)
   const groupKey = b4a.toString(base.key, 'hex')
@@ -4180,7 +4207,9 @@ async function _joinGroupImpl (group) {
     markGroupBroken(group.id, e).then(() => emitSync(group.id, { groupChanged: true })).catch(() => {})
   })
   findCheckpointFromEnd(base)
-  watchFastForward('viewCopied:' + group.id, base, fastForwarded => copyViewToLocal(group.id, base, fastForwarded))
+  _groupIdOf.set(base, group.id)
+  base.on('fast-forward', () => _writersNoted.delete(group.id))
+  _copying.set(group.id, watchFastForward('viewCopied:' + group.id, base, fastForwarded => copyViewToLocal(group.id, base, fastForwarded)))
 
   // Join the group's swarm topic BEFORE awaiting base.ready(). Autobase.ready()
   // must read the bootstrap core's blocks; when a device lost them (wiped or
@@ -4217,8 +4246,11 @@ async function _joinGroupImpl (group) {
   // session; apply() won't re-fire for nodes already linearised.
   try {
     const marker = await readMigrationMarker(base.view, group.id)
+    // Checked against the stored owner, as in apply(), so that every device
+    // stops writing at the same entry.
+    const recorded = marker && (await base.view.get(NS.groups + group.id).catch(() => null))?.value
     if (marker && verifyMigrationMarker(marker, {
-      expectedOwnerId:   group.ownerId,
+      expectedOwnerId:   recorded?.ownerId ?? group.ownerId,
       expectedOldGroupId: group.id,
     })) {
       migratedGroups.add(group.id)
@@ -4226,8 +4258,10 @@ async function _joinGroupImpl (group) {
       // Phase 2b: member-side auto-pickup after restart — marker was applied
       // in a prior session so apply() won't re-fire for it. Defer so the
       // surrounding joinGroup finishes setting up the old base first.
-      setTimeout(() => adoptGroupMigration(group.id, marker).catch(e =>
-        console.error('[REKEY] adopt error:', e.message)), 0)
+      if (marker.ownerId === group.ownerId) {
+        setTimeout(() => adoptGroupMigration(group.id, marker).catch(e =>
+          console.error('[REKEY] adopt error:', e.message)), 0)
+      }
     }
   } catch (e) {
     console.warn('[REKEY] marker preload error:', e.message)
@@ -4255,6 +4289,10 @@ async function _joinGroupImpl (group) {
   }
 
   bases.set(group.id, base)
+  // Not awaited: the list can need blocks this device does not have.
+  noteEarlierWriters(group.id, base).catch(e => console.warn('[author] earlier writers:', group.id, e?.message))
+  if (base.view.core.signedLength === base.view.core.length) await forgetPastRefusals(group.id)
+  schedulePutBack(group.id)
 
   const flushHeld = () => sendHeld(group.id, base).catch(e => console.warn('[unsent]', group.id, e?.message))
   if (base.writable) flushHeld()
@@ -4534,8 +4572,9 @@ async function leaveIfRemoved (groupId, { ownerName, event }) {
       const base = bases.get(groupId)
       if (!base || base.closing) continue
       await base.update().catch(() => {})
-      const recorded = (await base.view.get(NS.groups + groupId).catch(() => null))?.value
+      const recorded = await groupInUse(groupId, base.view).catch(() => null)
       if (!isMemberRemovedInView(recorded, profile.id, profile.identityPublicKey)) continue
+      if (await ownerJustChanged(groupId, recorded.ownerId)) continue
       send({ type: 'event', event: 'syncNotify', data: {
         title: (ownerName || (group.members ?? []).find(m => m.id === group.ownerId)?.name || 'The owner') +
           ' removed you from ' + (group.name || 'a group'),
@@ -4843,6 +4882,7 @@ function makePersonalApply ({ viewOnly = false } = {}) {
         const prevDb = (await db.get(val.key).catch(() => null))?.value
         if ((val.value.updatedAt ?? 0) < (prevDb?.updatedAt ?? 0)) continue
         await db.put(val.key, val.value).catch(() => {})
+        if (_identity) await saveAuthor(val.value.groupId, val.value.groupWriterKey, { ids: [myIdentityHex()] })
         // A sibling advertised its group writer key — grant it now if we're a
         // writer on that group. Fire-and-forget; the periodic sweep also covers
         // the case where this device isn't a writer yet but becomes one later.
@@ -7190,11 +7230,11 @@ async function commitRekey (oldGroupId) {
   let marker = null
   if (oldBase) {
     const existing = await oldBase.view.get(mKey).catch(() => null)
-    if (existing?.value) {
+    if (existing?.value?.ownerId === profile.id) {
       marker = existing.value
     } else {
       marker = buildMigrationMarker(descriptor, profile)
-      if (await safeAppend(oldBase, { op: 'put', type: 'migration', key: mKey, value: marker })) {
+      if (!existing?.value && await safeAppend(oldBase, { op: 'put', type: 'migration', key: mKey, value: marker })) {
         await oldBase.update().catch(() => {})
         markerWritten = true
       }
@@ -7526,6 +7566,9 @@ async function purgeMigratedGroup (oldGroupId, opts = {}) {
     'blockedIdentity:' + oldGroupId + ':',
     NS.members + oldGroupId + ':',
     'pendingLeave:' + oldGroupId + ':',
+    'author:' + oldGroupId + ':',
+    'refused:' + oldGroupId + ':',
+    'refusedPast:' + oldGroupId + ':',
   ]
   for (const prefix of rangePrefixes) {
     for await (const { key } of db.createReadStream({ gt: prefix, lt: prefix + '\xff' })) {
@@ -7992,9 +8035,9 @@ async function syncPutGroup (group) {
   if (!base) throw new Error('Not in group: ' + group.id)
   // #207: a local copy behind this device's own view must not drop members
   // the view already has.
-  const vNode = await base.view.get(NS.groups + group.id).catch(() => null)
+  const inUse = await groupInUse(group.id, base.view).catch(() => null)
   const me = await getProfile().catch(() => null)
-  await appendGroupWithAvatarSplit(base, outgoingLook(withViewMembers(group, vNode?.value?.members), vNode?.value, me?.id))
+  await appendGroupWithAvatarSplit(base, outgoingLook(withViewMembers(group, inUse?.members), inUse, me?.id))
 }
 
 async function syncDeleteGroup (groupId) {
@@ -8204,9 +8247,8 @@ async function claimOwnership (groupId) {
   // unreadable view rather than seize the group on stale local state (the
   // owner-recovery landmine). apply() re-enforces the same rule against the view.
   await base.update().catch(() => {})
-  const vNode = await base.view.get(NS.groups + groupId).catch(() => null)
   const decision = canClaimOwnership({
-    viewGroup: vNode?.value ?? null,
+    viewGroup: await groupInUse(groupId, base.view).catch(() => null),
     selfId: profile.id,
     now: Date.now(),
     inactivityMs: CLAIM_OWNERSHIP_INACTIVITY_MS,
@@ -8310,7 +8352,8 @@ async function bgSync () {
 // A local copy can hold a joiner's placeholder colour and emoji while the view
 // has the real ones (TODO #227).
 async function takeViewLook (groupId, base) {
-  const view = (await base.view.get(NS.groups + groupId).catch(() => null))?.value
+  await viewCopied(groupId)
+  const view = await groupInUse(groupId, base.view).catch(() => null)
   const local = (await db.get(NS.groups + groupId).catch(() => null))?.value
   if (!view || view.deleted || !local) return
   const next = withViewLook(local, view)
@@ -8337,8 +8380,9 @@ async function foregroundSync (opts = {}) {
       await base.update()
       // Re-mirror group record from Autobase view to local DB to catch any
       // membership changes that mirrorToLocal may have missed during apply()
-      const gNode = await base.view.get(NS.groups + groupId)
-      if (gNode?.value) {
+      await viewCopied(groupId)
+      const gNode = { value: await groupInUse(groupId, base.view) }
+      if (gNode.value) {
         const localNode = await db.get(NS.groups + groupId).catch(() => null)
         const localMembers = localNode?.value?.members ?? []
         const viewMembers = gNode.value.members ?? []
@@ -8438,8 +8482,8 @@ async function resyncGroup (groupId) {
     }
     const changedEvents = []
     let groupChanged = false
-    for await (const { key, value } of view.createReadStream()) {
-      if (!value) continue
+    await viewCopied(groupId)
+    for await (const { key, value } of rowsInUse(groupId, view)) {
       if (key.startsWith('events:')) {
         // Respect local delete tombstone - never resurrect user-deleted events.
         // Scoped by group so an unshare from ANOTHER group doesn't block this
@@ -8580,15 +8624,486 @@ async function listOwnedGroupIds (profileId) {
   return owned
 }
 
+// ── Who wrote what in a shared calendar (TODO #272, #273, #274) ──────────────
+// The rules and what is kept about a device are in lib/whoWrote.js. Here: where
+// that knowledge comes from, and what this device uses instead of a stored row.
+
+const _authors = new Map()          // groupId -> promise of writer key -> author
+const _writersNoted = new Set()     // groups whose earlier writers are on record
+const _groupIdOf = new WeakMap()    // group base -> groupId
+const _introduced = new Set()       // groups this device signed an entry in since it started
+const _signing = new Map()          // groupId -> the entry being signed, so they are sent in order
+const _copying = new Map()          // groupId -> copy of the view now under way, if any
+
+// After skipping entries, what this device had is compared with the view first.
+// Anything that changes its own copy waits for that, but not forever.
+const viewCopied = (groupId) => {
+  const copying = _copying.get(groupId)?.()
+  return copying && Promise.race([copying, new Promise(resolve => setTimeout(resolve, 10000))])
+}
+
+const rowsUnder = (prefix) => db.createReadStream({ gt: prefix, lt: prefix + '\xff' })
+const myIdentityHex = () => _identity ? b4a.toString(_identity.identityPublicKey, 'hex') : null
+
+function authorsOf (groupId) {
+  if (!_authors.has(groupId)) _authors.set(groupId, loadAuthors(groupId))
+  return _authors.get(groupId)
+}
+
+async function loadAuthors (groupId) {
+  const authors = new Map()
+  const prefix = 'author:' + groupId + ':'
+  for await (const { key, value } of rowsUnder(prefix)) authors.set(key.slice(prefix.length), value)
+  // Introductions heard by earlier versions, and this person's own devices.
+  const add = (writerKey, identity) => {
+    const known = authors.get(writerKey)
+    if (identity && !known?.ids?.length) authors.set(writerKey, { ...known, ids: [identity] })
+  }
+  const heard = 'writerIdentity:' + groupId + ':'
+  for await (const { key, value } of rowsUnder(heard)) add(key.slice(heard.length), value?.identityPublicKey)
+  for await (const { value } of rowsUnder('deviceGroupWriter:' + groupId + ':')) add(value?.groupWriterKey, myIdentityHex())
+  return authors
+}
+
+async function saveAuthor (groupId, writerKey, more) {
+  if (!isWriterKey(writerKey)) return
+  const authors = await authorsOf(groupId)
+  const known = authors.get(writerKey) ?? {}
+  const union = (a, b) => [...new Set([...(a ?? []), ...(b ?? [])])]
+  const next = { ...known, ...more }
+  if (more.ids) next.ids = union(known.ids, more.ids)
+  if (more.as) next.as = union(known.as, more.as)
+  if (JSON.stringify(next) === JSON.stringify(known)) return
+  authors.set(writerKey, next)
+  await db.put('author:' + groupId + ':' + writerKey, next).catch(() => {})
+  if (more.ids) setTimeout(() => useNowAllowed(groupId, writerKey).catch(e => console.warn('[author]', groupId, e?.message)), 0)
+}
+
+// The devices that already wrote here when this one starts keeping track, or
+// after it skipped entries. Not from apply(): the list cannot be read there.
+async function noteEarlierWriters (groupId, base) {
+  const done = 'writersNoted:' + groupId
+  if (!_writersNoted.has(groupId) && !await db.get(done)) {
+    const authors = await authorsOf(groupId)
+    const members = (await base.view.get(NS.groups + groupId))?.value?.members ?? []
+    for await (const { key } of base.system.list()) {
+      const writerKey = b4a.toString(key, 'hex')
+      if (authors.get(writerKey)?.ids?.length || authors.get(writerKey)?.says) continue
+      const says = members.find(m => m?.writerKey === writerKey)?.id
+      await saveAuthor(groupId, writerKey, { early: true, ...(says && { says }) })
+    }
+    await db.put(done, { ts: Date.now() })
+  }
+  _writersNoted.add(groupId)
+}
+
+function identityFromProof (proofHex, writerKey) {
+  try {
+    const found = IdentityKey.verify(b4a.from(proofHex, 'hex'), null, { expectedDevice: b4a.from(writerKey, 'hex') })
+    return found ? b4a.toString(found.identityPublicKey, 'hex') : null
+  } catch { return null }
+}
+
+// A member id from before 1.0.22 is a public key. Its owner signs their identity
+// with it, which shows that both belong to one person.
+function oldIdProof (profile) {
+  if (!profile?.secretKey || profile.id !== profile.publicKey || !_identity) return null
+  return { id: profile.id, sig: signMessage({ id: profile.id, identity: myIdentityHex() }, profile.secretKey) }
+}
+const ownsOldId = (old, identity) => typeof old?.id === 'string' && verifySignature({ id: old.id, identity }, old.sig, old.id)
+
+// Add who wrote it to an entry. Older versions ignore the field and it is not
+// stored in the shared view. The first entry after a start also vouches for this
+// person's other devices, which may be on an older version.
+async function withAuthor (groupId, base, op) {
+  if (!op || Array.isArray(op) || op.type === 'avatar') return op
+  const first = !_introduced.has(groupId)
+  if (!first && op.op === 'put' && op.type === 'event' && !isLocked(op.value)) return op
+  const writerKey = b4a.toString(base.local.key, 'hex')
+  const proof = await getOrCreateWriterProof(groupId, writerKey)
+  if (!proof) return op
+  const who = { p: b4a.toString(proof, 'hex') }
+  const old = oldIdProof(await getProfile())
+  if (old) who.old = old
+  if (first) {
+    const mine = myIdentityHex()
+    for (const [other, author] of await authorsOf(groupId)) {
+      if (other === writerKey || !author.ids?.includes(mine)) continue
+      const theirs = await IdentityKey.bootstrap({ identity: _identity.identityKeyPair }, b4a.from(other, 'hex'))
+      who.d = { ...who.d, [other]: b4a.toString(theirs, 'hex') }
+    }
+  }
+  return { ...op, who }
+}
+
+function signed (groupId, base, op) {
+  const next = (_signing.get(groupId) ?? Promise.resolve())
+    .then(() => withAuthor(groupId, base, op))
+    .catch(e => { console.warn('[author] not signed:', groupId, e?.message); return op })
+  _signing.set(groupId, next)
+  return next
+}
+
+async function noteAuthor (groupId, writerKey, who) {
+  const known = (await authorsOf(groupId)).get(writerKey)
+  if (known?.sure && !who.d && (!who.old || known.old)) return
+  const identity = identityFromProof(who.p, writerKey)
+  if (!identity) return
+  await saveAuthor(groupId, writerKey, {
+    ids: [identity], sure: true, ...(ownsOldId(who.old, identity) && { old: who.old.id }),
+  })
+  for (const [other, proof] of Object.entries(who.d ?? {}).slice(0, 20)) {
+    if (isWriterKey(other) && identityFromProof(proof, other) === identity) await saveAuthor(groupId, other, { ids: [identity] })
+  }
+}
+
+// `refused:{groupId}:{key}` holds what this device uses instead of a stored row
+// that has a change it did not take over. It counts only while exactly that row
+// is stored, so it can never hide something newer. Entries that arrive late can
+// bring back a row stored before: `refusedPast:` keeps those until they cannot.
+const refusedKey = (groupId, key) => 'refused:' + groupId + ':' + key
+const refusedPastKey = (groupId, key, digest) => 'refusedPast:' + groupId + ':' + digest + ':' + key
+
+async function rowInUse (groupId, key, stored) {
+  const row = (await db.get(refusedKey(groupId, key)))?.value
+  if (!row) return stored ?? null
+  const digest = rowDigest(stored)
+  const refused = row.stored === digest ? row : (await db.get(refusedPastKey(groupId, key, digest)))?.value
+  return refused ? refused.use : stored ?? null
+}
+
+async function groupInUse (groupId, view) {
+  const key = NS.groups + groupId
+  return rowInUse(groupId, key, (await view.get(key))?.value ?? null)
+}
+
+// After a skipped change of owner the owner known before can still take the
+// calendar back, so this device does not leave it on the new one's word yet.
+const OWNER_SETTLES_MS = 7 * 24 * 60 * 60 * 1000
+async function ownerJustChanged (groupId, ownerId) {
+  const before = (await db.get('ownerBefore:' + groupId))?.value
+  return !!before && before.id !== ownerId && Date.now() - before.ts < OWNER_SETTLES_MS
+}
+
+async function setRowInUse (groupId, key, stored, use, more) {
+  if (!rowType(key)) return
+  const row = refusedKey(groupId, key)
+  const before = (await db.get(row))?.value
+  const same = sameRow(key, stored, use)
+  if (same && !before) return
+  const digest = rowDigest(stored)
+  if (before?.stored !== undefined && before.stored !== digest) await db.put(refusedPastKey(groupId, key, before.stored), before)
+  await db.del(refusedPastKey(groupId, key, digest))
+  await db.put(row, same ? {} : { by: before?.by, as: before?.as, ...more, use: use ?? null, stored: digest })
+}
+
+// Once the rows stored before cannot come back.
+async function forgetPastRefusals (groupId) {
+  for await (const { key } of rowsUnder('refusedPast:' + groupId + ':')) await db.del(key)
+  for await (const { key, value } of rowsUnder(refusedKey(groupId, ''))) if (value.stored === undefined) await db.del(key)
+}
+
+// Every row of a calendar as this device uses it.
+async function * rowsInUse (groupId, view) {
+  const prefix = refusedKey(groupId, '')
+  for await (const { key, value } of view.createReadStream()) {
+    const use = await rowInUse(groupId, key, value)
+    if (use && fitsCalendar(rowType(key), key, use, groupId)) yield { key, value: use }
+  }
+  for await (const { key: row } of rowsUnder(prefix)) {
+    const key = row.slice(prefix.length)
+    const use = await rowInUse(groupId, key, null)
+    if (use && !await view.get(key)) yield { key, value: use }
+  }
+}
+
+// What the device that wrote an entry may do here. `asked` collects the members
+// it was accepted as.
+async function whoMay (groupId, writerKey, view) {
+  const authors = await authorsOf(groupId)
+  const group = await groupInUse(groupId, view)
+  if (writerKey && !_writersNoted.has(groupId)) {
+    if (await db.get('writersNoted:' + groupId)) _writersNoted.add(groupId)
+    else if (!authors.get(writerKey)?.ids?.length) await saveAuthor(groupId, writerKey, { early: true })
+  }
+  const asked = new Set()
+  const may = (memberId) => {
+    if (!writerKey) return true
+    const ok = mayActAs(memberId, writerKey, { authors, group })
+    if (ok && memberId && !hasProof(memberId, authors)) asked.add(memberId)
+    return ok
+  }
+  // An event that is not in this calendar: someone from a calendar it is in.
+  const mayEditIn = async (event) => {
+    for (const id of event.groups ?? []) {
+      const other = (await db.get(NS.groups + id))?.value
+      if ((other?.members ?? []).some(m => personOf(m.id, writerKey, { authors, group: other }) !== 'no')) return true
+    }
+    return false
+  }
+  // The owner copied a calendar into this one, with everyone's events and answers.
+  const isCopy = () => !!group?.migratedFrom && may(group.ownerId)
+  // The owner this device knew before it skipped entries can take it back.
+  const ownerBefore = (await db.get('ownerBefore:' + groupId))?.value?.id
+  const takesBack = () => !!ownerBefore && group?.ownerId !== ownerBefore && may(ownerBefore)
+  return { group, may, mayEditIn, isCopy, ownerBefore, takesBack, asked }
+}
+
+// What this device uses of a row put in a shared calendar, or null for nothing.
+// `before` is what it used until now.
+async function takePut (groupId, view, { type, key, value }, before, who) {
+  if (!fitsCalendar(type, key, value, groupId)) return null
+  if (type === 'group') {
+    return value.ownerId === who.ownerBefore && who.takesBack() ? value : takeGroup(value, before, who.may)
+  }
+  if (type === 'groupMembers') return mayManage(who.group, who.may) ? value : null
+  if (type === 'rsvp') return who.may(value.memberId) || (!before && who.isCopy()) ? value : null
+  if (type !== 'event') return value
+  // Moved from another day: that row is the event it changes.
+  const movedFrom = value._prevDate && value._prevDate !== value.date ? NS.events + value._prevDate + ':' + value.id : null
+  const shared = before ?? (movedFrom && await rowInUse(groupId, movedFrom, (await view.get(movedFrom))?.value))
+  if (shared) return takeEvent(value, shared, { may: who.may, mayEdit: () => true })
+  if (who.isCopy()) return value
+  // Not in this calendar yet, but this device can have it from elsewhere.
+  const local = (await db.get(key))?.value ?? (movedFrom && (await db.get(movedFrom))?.value)
+  const mayEdit = !local || local.groups?.includes(groupId) || await who.mayEditIn(local)
+  return takeEvent(value, local, { may: who.may, mayEdit: () => mayEdit })
+}
+
+async function mayDelete (groupId, { type, key }, before, who) {
+  if (type !== rowType(key)) return false
+  if (type === 'rsvp') return who.may(key.slice(key.lastIndexOf(':') + 1))
+  if (type !== 'event') return false
+  let event = before ?? (await db.get(key))?.value
+  if (!event) {
+    // Not on that day. It can still be here on another one.
+    const id = eventIdFromKey(key)
+    for await (const { value } of rowsUnder(NS.events)) {
+      if (value?.id === id) { event = value; break }
+    }
+  }
+  if (!event || who.may(event.creatorId)) return true
+  return !isLocked(event) && (!!before || !!event.groups?.includes(groupId) || await who.mayEditIn(event))
+}
+
+// Who could have made a change that was not taken over: when the device turns
+// out to be theirs, it is used after all.
+const allowedAuthors = (type, use, stored, group) => type === 'event' ? [(use ?? stored)?.creatorId]
+  : type === 'rsvp' ? [(use ?? stored)?.memberId] : [group?.ownerId, ...(group?.admins ?? [])]
+
+async function useNowAllowed (groupId, writerKey) {
+  const base = bases.get(groupId)
+  if (!base) return
+  const prefix = refusedKey(groupId, '')
+  const { may } = await whoMay(groupId, writerKey, base.view)
+  const allowed = (r) => r.by === writerKey && (r.as ?? []).filter(Boolean).some(may)
+  for await (const { key, value } of rowsUnder('refusedPast:' + groupId + ':')) if (allowed(value)) await db.del(key)
+  for await (const { key: row, value } of rowsUnder(prefix)) {
+    if (!allowed(value)) continue
+    const key = row.slice(prefix.length)
+    const stored = (await base.view.get(key))?.value ?? null
+    await db.put(row, {})
+    if (value.stored !== rowDigest(stored)) continue
+    if (stored && fitsCalendar(rowType(key), key, stored, groupId)) {
+      if (!stored.deleted) await mirrorToLocal(rowType(key), key, stored, groupId)
+    } else if (rowType(key) === 'event') await unshareEventFromGroup(key, groupId)
+    else await deleteFromLocal(rowType(key), key)
+    emitSync(groupId, { fullReload: true })
+  }
+}
+
+// Is every other device that writes here known to be someone else's?
+async function onlyDeviceOfMine (groupId, base, me) {
+  const authors = await authorsOf(groupId)
+  const group = (await db.get(NS.groups + groupId))?.value
+  const own = b4a.toString(base.local.key, 'hex')
+  // What is known here first: the list can need blocks from others.
+  const known = [group?.members?.find(m => m.id === me)?.writerKey, ...authors.keys()].filter(Boolean)
+  if (known.some(w => w !== own && personOf(me, w, { authors, group }) === 'yes')) return false
+  for await (const { key } of base.system.list()) {
+    const writerKey = b4a.toString(key, 'hex')
+    if (writerKey !== own && personOf(me, writerKey, { authors, group }) !== 'no') return false
+  }
+  return true
+}
+
+// After skipping entries this device cannot see who wrote what. What belongs to
+// this person and was changed meanwhile, while `onlyMe()` says that no other
+// device of theirs can have done it, stays as it is here and is put back. An
+// event also keeps the creator it has here: that never changes.
+async function keepMine (groupId, key, stored, onlyMe) {
+  const me = (await getProfile())?.id
+  const mine = (await db.get(key))?.value
+  if (!me || !mine) return stored
+  const type = rowType(key)
+  const others = (memberId) => memberId !== me
+  let use = stored
+  if (type === 'event' && mine.groups?.includes(groupId)) {
+    const newCreator = !!mine.creatorId && mine.creatorId !== stored.creatorId
+    if (!newCreator && mine.creatorId !== me) return stored
+    const { privateNote, ...shared } = calendarsLib.stripPersonalFields(mine)
+    const { _prevDate, ...now } = stored
+    if (sameExceptUpdatedAt(shared, now)) return stored
+    use = takeEvent(stored, shared, { may: newCreator ? () => false : others, mayEdit: () => true }) ?? shared
+    if (newCreator) onlyMe = () => true
+  } else if (type === 'rsvp' && mine.memberId === me && mine.status !== stored.status) {
+    use = mine
+  } else if (type === 'group' && mine.ownerId === me) {
+    const away = Date.now() - (mine.lastOwnerActivityTs ?? mine.updatedAt ?? 0)
+    if (stored.ownerId !== me && away > CLAIM_OWNERSHIP_INACTIVITY_MS) return stored
+    const { deleted, deletedAt, ...before } = stored
+    for (const field of ['ownerId', 'admins', 'members', 'removedMembers', 'name', 'color', 'emoji', 'icon']) before[field] = mine[field]
+    use = takeGroup(stored, before, others)
+    if (!groupLooksDifferent(use, stored)) return stored
+  }
+  if (use === stored || !await onlyMe()) return stored
+  await setRowInUse(groupId, key, stored, use)
+  schedulePutBack(groupId)
+  return use
+}
+
+// Put back what someone else changed: this device writes its own version again,
+// as an ordinary change, so every version follows. Only the event's creator, the
+// person an answer belongs to and the calendar's owner do this.
+const PUT_BACK_PER_DAY = 5
+const WRITER_LIST_TIMEOUT_MS = 3000
+const _putBackTimers = new Map()
+function schedulePutBack (groupId) {
+  if (_putBackTimers.has(groupId)) return
+  // Not all of a person's devices at the same moment.
+  const timer = setTimeout(() => {
+    _putBackTimers.delete(groupId)
+    putBack(groupId).catch(e => console.warn('[putback]', groupId, e?.message))
+  }, 2000 + Math.random() * 4000)
+  if (timer.unref) timer.unref()
+  _putBackTimers.set(groupId, timer)
+}
+
+async function putBack (groupId) {
+  const base = bases.get(groupId)
+  const me = (await getProfile())?.id
+  if (!base?.writable || !me || leftGroups.has(groupId) || !await db.get(NS.groups + groupId)) return
+  const prefix = refusedKey(groupId, '')
+  const dels = []
+  const puts = []
+  const now = Date.now()
+  for await (const { key: row, value: { use: inUse, stored: digest } } of rowsUnder(prefix)) {
+    const key = row.slice(prefix.length)
+    const type = rowType(key)
+    const stored = (await base.view.get(key))?.value ?? null
+    if (digest !== rowDigest(stored)) continue
+    let use = inUse
+    if (type === 'group') {
+      // A removal can be in the owner's own copy only, when it came in late.
+      const gone = (await db.get(key))?.value?.removedMembers ?? []
+      const goneIds = new Set(gone.map(m => m.id ?? m))
+      if (use?.members) {
+        use = {
+          ...use,
+          members: use.members.filter(m => !goneIds.has(m.id)),
+          removedMembers: [...(use.removedMembers ?? []).filter(m => !goneIds.has(m.id ?? m)), ...gone],
+        }
+      }
+      if (use?.ownerId !== me || use.deleted || !groupLooksDifferent(use, stored)) continue
+      // Also clears them from the removed members each device keeps for itself.
+      const removed = new Set((stored?.removedMembers ?? []).map(m => m.id ?? m))
+      const listed = new Set((stored?.members ?? []).map(m => m.id))
+      for (const { id } of use.members ?? []) {
+        if (removed.has(id) || !listed.has(id)) dels.push({ op: 'purgeMember', groupId, memberId: id, purgedAt: now })
+      }
+    } else {
+      if (allowedAuthors(type, use, stored)[0] !== me) continue
+      if (type === 'event' && !isLocked(use) && !isLocked(stored)) continue
+      if (!use) {
+        dels.push({ op: 'del', type, key, ts: now, updatedById: me, ...(type === 'event' && { scope: 'group' }) })
+        continue
+      }
+    }
+    // Without a time it also replaces a row dated in the future.
+    const { updatedAt, ...value } = type === 'group' ? fullGroup(use) : use
+    const ahead = (stored?.updatedAt ?? 0) > now
+    if (ahead && type === 'rsvp') dels.push({ op: 'del', type, key, ts: now, updatedById: me })
+    puts.push({ op: 'put', type, key, value: ahead ? value : { ...value, updatedAt: now + 1 } })
+  }
+  if (!dels.length && !puts.length) return
+  const count = 'putBack:' + groupId
+  const today = (await db.get(count))?.value
+  const spent = today && now - today.since < 24 * 60 * 60 * 1000 ? today : { since: now, n: 0 }
+  if (spent.n >= PUT_BACK_PER_DAY) { console.warn('[putback] enough for today:', groupId); return }
+  await db.put(count, { ...spent, n: spent.n + 1 })
+  console.log('[putback]', groupId, dels.length + puts.length, 'entries')
+  for (const op of [...dels, ...puts]) await safeAppend(base, op, 'put back')
+}
+
+// Phase 5: identity-level kick mirror. For every removed member with a known
+// identity (skip the owner defensively), set a blockedIdentity entry, and
+// backfill blockedWriter for any of their already-known writer keys via the
+// writerIdentity index. Idempotent - safe on every group-put. Approving a rejoin
+// clears these in approveRejoin. Goes by the stored record: these decide who can
+// write, which has to come out the same on every version.
+async function blockRemovedMembers (groupId, group) {
+  for (const rm of group.removedMembers ?? []) {
+    const idHex = rm?.identityPublicKey
+    if (!idHex) continue
+    if (rm.id && rm.id === group.ownerId) continue
+    await db.put('blockedIdentity:' + groupId + ':' + idHex, {
+      memberId: rm.id ?? null,
+      ts: Date.now(),
+    }).catch(() => {})
+    for await (const { value: wiVal, key: wiKey } of db.createReadStream({
+      gt: 'writerIdentity:' + groupId + ':',
+      lt: 'writerIdentity:' + groupId + ':\xff',
+    })) {
+      if (wiVal?.identityPublicKey !== idHex) continue
+      const wk = wiKey.slice(('writerIdentity:' + groupId + ':').length)
+      await db.put('blockedWriter:' + groupId + ':' + wk, {
+        memberId: rm.id ?? wiVal.memberId ?? null,
+        identityPublicKey: idHex,
+        ts: Date.now(),
+      }).catch(() => {})
+    }
+  }
+}
+
+// Reinvite or purge a member. Stored on every version; used here only when the
+// owner or an admin of this calendar wrote it.
+async function manageMembers (groupId, view, val, writerKey, stored, change, tag, ts, changeUsed = change) {
+  const key = NS.groups + val.groupId
+  const next = change(stored)
+  if (val.groupId !== groupId) { await view.put(key, next); return false }
+  const before = await rowInUse(groupId, key, stored)
+  const who = await whoMay(groupId, writerKey, view)
+  await view.put(key, next)
+  const allowed = !!before && (mayManage(before, who.may) || who.takesBack())
+  const use = allowed ? changeUsed(before) : before
+  await setRowInUse(groupId, key, next, use, !allowed && { by: writerKey, as: allowedAuthors('group', null, null, before) })
+  if (!allowed) {
+    console.warn('[group] member change not taken over:', groupId)
+    schedulePutBack(groupId)
+    return false
+  }
+  if (who.asked.size) await saveAuthor(groupId, writerKey, { as: [...who.asked] })
+  // View records never carry the local-only encryptionKey - merge it back
+  // from the local record so a reinvite doesn't strip it (see the group
+  // LWW merge below).
+  await putGroupRecord(groupId, use, tag)
+  // Mark member as reinstated so mirrorToLocal won't re-add them to removedMembers
+  await db.put('reinstated:' + groupId + ':' + val.memberId, { ts }).catch(() => {})
+  return true
+}
+
 function makeApply (groupId) {
   return async function apply (nodes, view, host) {
+    await viewCopied(groupId)
     const base = bases.get(groupId)
     const localKey = base ? b4a.toString(base.local.key, 'hex') : null
     for (const node of nodes) {
-      const val = node.value
+      let val = node.value
       if (!val) continue
       const bad = badEntry(val)
       if (bad) { console.warn('[group] skipped a damaged entry:', groupId, bad); continue }
+      const nodeWriterKey = node.from?.key ? b4a.toString(node.from.key, 'hex') : null
+      if (nodeWriterKey && val.who) await noteAuthor(groupId, nodeWriterKey, val.who)
 
       // Writer announcement — add them as a writer
       if (val.addWriter) {
@@ -8664,8 +9179,11 @@ function makeApply (groupId) {
             expectedOldGroupId: groupId,
           })
           if (ok) {
+            // Read first: the owner this device uses decides whether it follows.
+            const follow = (await groupInUse(groupId, view))?.ownerId === val.value.ownerId
             await view.put(val.key, val.value)
             migratedGroups.add(groupId)
+            if (!follow) { console.warn('[REKEY] not followed:', groupId); continue }
             console.log('[REKEY] marker applied for', groupId, '→', val.value.newGroupId)
             send({ type: 'event', event: 'groupMigrationMarkerSeen', data: {
               oldGroupId:  groupId,
@@ -8688,7 +9206,6 @@ function makeApply (groupId) {
       if (migratedGroups.has(groupId)) continue
 
       // Detect remote writes via node.from.key
-      const nodeWriterKey = node.from?.key ? b4a.toString(node.from.key, 'hex') : null
       const isRemote = localKey && nodeWriterKey && nodeWriterKey !== localKey
       // Something arrived from another device: this group is demonstrably still
       // talking to someone (#155).
@@ -8705,50 +9222,37 @@ function makeApply (groupId) {
           const gKey = NS.groups + groupId
           const gNode = await view.get(gKey).catch(() => null)
           if (!gNode?.value) { console.warn('[PROMOTE] no group record'); continue }
-          const g = gNode.value
           const promoter = val.promotedBy
           const target = val.promoteOwner
-          const promoterMember = (g.members ?? []).find(m => m.id === promoter)
-          const targetMember = (g.members ?? []).find(m => m.id === target)
-          if (!promoterMember || !targetMember) {
-            console.warn('[PROMOTE] rejected — promoter or target not a member', { promoter, target })
-            continue
-          }
           const opTs = val.ts || Date.now()
-          if (opTs <= (g.lastPromoteTs ?? 0)) {
-            console.warn('[PROMOTE] rejected — LWW loses vs lastPromoteTs', opTs, g.lastPromoteTs)
-            continue
-          }
+          const change = { to: target, by: promoter, ts: opTs, inactivityMs: CLAIM_OWNERSHIP_INACTIVITY_MS, logMax: PROMOTION_LOG_MAX }
           const writerInfo = nodeWriterKey
             ? await db.get('writerIdentity:' + groupId + ':' + nodeWriterKey).catch(() => null)
             : null
-          if (writerInfo?.value?.memberId && writerInfo.value.memberId !== promoter) {
-            console.warn('[PROMOTE] rejected - writerIdentity does not match promotedBy', { promoter, writerMember: writerInfo.value.memberId })
+          const otherWriter = writerInfo?.value?.memberId && writerInfo.value.memberId !== promoter
+          const stored = otherWriter ? { error: 'writerIdentity does not match promotedBy' } : changeOwner(gNode.value, { ...change, at: opTs })
+          // What this device uses: the promoter wrote it, and a claim counts the
+          // days that have really passed.
+          const who = await whoMay(groupId, nodeWriterKey, view)
+          const g = await rowInUse(groupId, gKey, gNode.value)
+          const used = !g ? { error: 'no group record' }
+            : !who.may(promoter) ? { error: 'written by someone else' }
+            : stored.error && g === gNode.value ? stored
+            : changeOwner(g, { ...change, at: Math.min(opTs, Date.now()) })
+          if (stored.group) await view.put(gKey, stored.group)
+          await setRowInUse(groupId, gKey, stored.group ?? gNode.value, used.group ?? g, used.error && { by: nodeWriterKey, as: promoter === g?.ownerId ? [promoter] : [] })
+          if (used.error) {
+            console.warn('[PROMOTE] rejected - ' + used.error, { promoter, target })
+            if (stored.group) schedulePutBack(groupId)
             continue
           }
-          const promoterIsOwner = promoter === g.ownerId
-          // Fallback to group.updatedAt for legacy groups that predate this field.
-          const lastActivity = g.lastOwnerActivityTs ?? g.updatedAt ?? 0
-          const inactivityOk = (opTs - lastActivity) > CLAIM_OWNERSHIP_INACTIVITY_MS
-          if (!promoterIsOwner && !inactivityOk) {
-            console.warn('[PROMOTE] rejected — non-owner claim without sufficient inactivity',
-              { elapsedMs: opTs - lastActivity, requiredMs: CLAIM_OWNERSHIP_INACTIVITY_MS })
-            continue
-          }
+          if (who.asked.size) await saveAuthor(groupId, nodeWriterKey, { as: [...who.asked] })
+          await db.del('ownerBefore:' + groupId)
+          const updated = used.group
           const fromOwnerId = g.ownerId
-          const nextLog = [
-            ...(g.promotionLog ?? []),
-            { from: fromOwnerId, to: target, by: promoter, ts: opTs },
-          ].slice(-PROMOTION_LOG_MAX)
-          const updated = {
-            ...g,
-            ownerId: target,
-            lastOwnerActivityTs: opTs,
-            lastPromoteTs: opTs,
-            promotionLog: nextLog,
-            updatedAt: opTs,
-          }
-          await view.put(gKey, updated)
+          const promoterIsOwner = used.byOwner
+          const promoterMember = g.members.find(m => m.id === promoter)
+          const targetMember = g.members.find(m => m.id === target)
           await mirrorToLocal('group', gKey, updated, groupId)
           // Notify every member about the ownership change (cheap, high-value
           // for transparency — matches the admin-role-change pattern above).
@@ -8796,10 +9300,44 @@ function makeApply (groupId) {
       }
 
       if (val.op === 'put') {
-        // Last-write-wins: only apply if newer than existing
-        const existing = await view.get(val.key)
-        console.log('[APPLY]', val.type, val.op, 'incoming:', val.value.updatedAt, 'existing:', existing?.value?.updatedAt, 'win:', !existing || val.value.updatedAt >= (existing?.value?.updatedAt??0))
-        if (!existing || !existing.value.updatedAt || !val.value.updatedAt || val.value.updatedAt >= existing.value.updatedAt) {
+        // Last-write-wins: only apply if newer than existing. This part stores the
+        // entry, the same on every version.
+        const stored = (await view.get(val.key))?.value ?? null
+        const before = await rowInUse(groupId, val.key, stored)
+        if (val.type === 'group' && nodeWriterKey && !(await authorsOf(groupId)).get(nodeWriterKey)?.says) {
+          const says = (val.value.members ?? []).find(m => m.writerKey === nodeWriterKey)?.id
+          if (says) await saveAuthor(groupId, nodeWriterKey, { says })
+        }
+        const who = await whoMay(groupId, nodeWriterKey, view)
+        const storedNext = putRow(stored, val)
+        console.log('[APPLY]', val.type, val.op, 'incoming:', val.value.updatedAt, 'existing:', stored?.updatedAt, 'win:', !!storedNext)
+        if (storedNext) {
+          await view.put(val.key, storedNext)
+          if (val.type === 'group') await blockRemovedMembers(groupId, storedNext)
+        }
+        // From here on: what this device uses of it.
+        const value = await takePut(groupId, view, val, before, who)
+        const asBefore = value === val.value && before === stored
+        const next = !value ? null : asBefore ? storedNext : putRow(before, { ...val, value })
+        const viewValue = next && storedNext && sameRow(val.key, storedNext, next) ? storedNext : next
+        if (!asBefore) {
+          await setRowInUse(groupId, val.key, storedNext ?? stored, viewValue ?? before,
+            value !== val.value && { by: nodeWriterKey, as: allowedAuthors(val.type, before, val.value, who.group) })
+        }
+        if (value !== val.value && !sameRow(val.key, storedNext ?? stored, viewValue ?? before)) schedulePutBack(groupId)
+        if (value && who.asked.size && (val.type !== 'event' || isLocked(before) || isLocked(value))) {
+          await saveAuthor(groupId, nodeWriterKey, { as: [...who.asked] })
+        }
+        const existing = before ? { value: before } : null
+        if (!value) {
+          console.warn('[group] change not taken over:', groupId, val.type)
+        } else if (viewValue) {
+          val = { ...val, value }
+          // The owner is back: whom the other one removed is a member again.
+          if (val.type === 'group' && value.ownerId === who.ownerBefore && who.takesBack()) {
+            const local = (await db.get(val.key))?.value
+            if (local) await putGroupRecord(groupId, { ...local, removedMembers: value.removedMembers ?? [] }, 'apply:catchup')
+          }
           // Snapshot local DB group record BEFORE mirrorToLocal so the member-join
           // notification diff sees pre-mirror state (prevents false "already known" on new joins)
           let localGroupBeforeMirror = null
@@ -8820,78 +9358,6 @@ function makeApply (groupId) {
           if (isRemote && val.type === 'rsvp') {
             localPrevRsvp = await db.get(val.key).then(n => n?.value ?? null).catch(() => null)
           }
-          // For groups: preserve metadata AND merge members from existing view record
-          // so that broadcastSelf (which only carries the joiner's member data) can't wipe
-          // group metadata or other members via LWW
-          let viewValue = val.value
-          if (val.type === 'group' && existing?.value) {
-            const existMembers = existing.value.members ?? []
-            const incMembers = val.value.members ?? []
-            const existRemoved = existing.value.removedMembers ?? []
-            const incRemoved = val.value.removedMembers ?? []
-            // Determine if incoming record is authoritative (sent by owner with full member list)
-            // vs a broadcastSelf (joiner sending only their own member record).
-            // Owner records include the owner in members[]; broadcastSelf does not.
-            const ownerId = val.value.ownerId || existing.value.ownerId
-            const isAuthoritative = ownerId && incMembers.some(m => m.id === ownerId)
-            let merged, mergedRemoved
-            if (isAuthoritative) {
-              // Owner speaks with full authority: trust incoming members AND
-              // removedMembers lists. Approving a rejoin needs the previously-
-              // removed entry actually gone, which a union against the old view
-              // would silently undo.
-              const incRemovedIds = new Set(incRemoved.map(m => m.id ?? m))
-              merged = incMembers.filter(m => !incRemovedIds.has(m.id))
-              const activeIds = new Set(merged.map(m => m.id))
-              mergedRemoved = incRemoved.filter(m => !activeIds.has(m.id ?? m))
-            } else {
-              // broadcastSelf: union members so partial records don't wipe others,
-              // and keep existing removedMembers entries so a stale broadcastSelf
-              // from a kicked member can't resurrect themselves.
-              const removedMap = new Map()
-              for (const m of existRemoved) removedMap.set(m.id ?? m, m)
-              for (const m of incRemoved) removedMap.set(m.id ?? m, m)
-              const removedIds = new Set(removedMap.keys())
-              const incIds = new Set(incMembers.map(m => m.id))
-              merged = [...incMembers, ...existMembers.filter(m => !incIds.has(m.id))]
-                .filter(m => !removedIds.has(m.id))
-              const activeIds = new Set(merged.map(m => m.id))
-              mergedRemoved = [...removedMap.values()].filter(m => !activeIds.has(m.id ?? m))
-            }
-            viewValue = {
-              ...val.value,
-              // Non-authoritative (broadcastSelf) writes carry the joiner's
-              // local-cached ownerId, which may be the invite link's
-              // `inviter` field - a publicKey, not a profile id. Preserve
-              // the existing ownerId and governance fields so a joiner's
-              // broadcast can't wipe admins, pendingInvites or promotion history.
-              ownerId: isAuthoritative
-                ? (val.value.ownerId || existing.value.ownerId)
-                : (existing.value.ownerId || val.value.ownerId),
-              admins: isAuthoritative
-                ? (val.value.admins ?? existing.value.admins)
-                : existing.value.admins,
-              pendingInvites: isAuthoritative
-                ? (val.value.pendingInvites ?? existing.value.pendingInvites)
-                : existing.value.pendingInvites,
-              lastOwnerActivityTs: isAuthoritative
-                ? (val.value.lastOwnerActivityTs ?? existing.value.lastOwnerActivityTs)
-                : existing.value.lastOwnerActivityTs,
-              lastPromoteTs: isAuthoritative
-                ? (val.value.lastPromoteTs ?? existing.value.lastPromoteTs)
-                : existing.value.lastPromoteTs,
-              promotionLog: isAuthoritative
-                ? (val.value.promotionLog ?? existing.value.promotionLog)
-                : existing.value.promotionLog,
-              color: val.value.color || existing.value.color,
-              name:  val.value.name  || existing.value.name,
-              emoji: val.value.emoji || existing.value.emoji,
-              icon:  val.value.icon  ?? existing.value.icon,
-              members: merged,
-              removedMembers: mergedRemoved,
-            }
-          }
-          await view.put(val.key, viewValue)
           // TODO #141 - a put into this group IS a re-share into it, so lift the
           // group-scoped unshare block before mirroring rather than after. Until
           // this, nothing anywhere deleted that key, and because it is written
@@ -8902,35 +9368,6 @@ function makeApply (groupId) {
           }
           // Always mirror so local DB has latest invitees list — listEvents filters at read time.
           await mirrorToLocal(val.type, val.key, viewValue, groupId)
-          // Phase 5: identity-level kick mirror. For every removed member with
-          // a known identity (skip the owner defensively), set a blockedIdentity
-          // entry, and backfill blockedWriter for any of their already-known
-          // writer keys via the writerIdentity index. Idempotent — safe on every
-          // group-put. Approving a rejoin clears these in approveRejoin.
-          if (val.type === 'group' && viewValue?.removedMembers?.length) {
-            const ownerId = viewValue.ownerId
-            for (const rm of viewValue.removedMembers) {
-              const idHex = rm?.identityPublicKey
-              if (!idHex) continue
-              if (rm.id && rm.id === ownerId) continue
-              await db.put('blockedIdentity:' + groupId + ':' + idHex, {
-                memberId: rm.id ?? null,
-                ts: Date.now(),
-              }).catch(() => {})
-              for await (const { value: wiVal, key: wiKey } of db.createReadStream({
-                gt: 'writerIdentity:' + groupId + ':',
-                lt: 'writerIdentity:' + groupId + ':\xff',
-              })) {
-                if (wiVal?.identityPublicKey !== idHex) continue
-                const wk = wiKey.slice(('writerIdentity:' + groupId + ':').length)
-                await db.put('blockedWriter:' + groupId + ':' + wk, {
-                  memberId: rm.id ?? wiVal.memberId ?? null,
-                  identityPublicKey: idHex,
-                  ts: Date.now(),
-                }).catch(() => {})
-              }
-            }
-          }
           // Joiner-side: clear the "waiting for approval" flag if the owner's
           // latest authoritative group record now includes us as an active member.
           if (val.type === 'group' && viewValue.members) {
@@ -9062,7 +9499,7 @@ function makeApply (groupId) {
               const joinedAtEntry = await db.get('joinedAt:' + groupId).catch(() => null)
               const joinedAt = joinedAtEntry?.value?.ts ?? 0
               const isHistorical = val.value.updatedAt && val.value.updatedAt < joinedAt
-              if (inRemoved && !isOwner && !isHistorical) {
+              if (inRemoved && !isOwner && !isHistorical && !await ownerJustChanged(groupId, viewValue.ownerId)) {
                 // Defer so any immediately-following reinstate op in the same apply
                 // batch can first clear removedMembers. Re-check before acting.
                 setTimeout(async () => {
@@ -9150,6 +9587,7 @@ function makeApply (groupId) {
           // Timestamp lost — mirror the winning (existing) value to local DB.
           // BUT for groups, always merge members from the losing incoming record
           // so a joiner's broadcastSelf is never silently dropped by a timestamp race.
+          val = { ...val, value }
           if (val.type === 'group' && val.value?.members?.length > 0) {
             const winningValue = existing.value
             const existingMembers = winningValue.members ?? []
@@ -9235,26 +9673,32 @@ function makeApply (groupId) {
           }
         }
       } else if (val.op === 'del') {
+        const before = await rowInUse(groupId, val.key, (await view.get(val.key))?.value)
+        const who = await whoMay(groupId, nodeWriterKey, view)
         await view.del(val.key)
-        // A group-scoped del (TODO #122) means "unshared from THIS group", not
-        // "deleted". Drop this group from the event's groups[] instead of
-        // removing the row, so a copy that also lives in another group survives.
-        // Only when the last group is gone is the local row actually removed.
-        const isGroupScopedDel = isGroupScopedDelete(val)
-        if (isGroupScopedDel && isRemote) {
-          await unshareEventFromGroup(val.key, groupId)
-        } else if (isRemote || val.type !== 'event') {
-          // Skip local delete for the writer's own event del ops —
-          // owner may still hold the event locally (e.g. unshared from a group).
-          // For "Delete for Everyone", db.deleteEvent already ran before sync.deleteEvent.
-          await deleteFromLocal(val.type, val.key)
-        }
-        if (val.type === 'group' && isRemote) {
-          // Owner deleted the group — clean up locally and notify UI
-          await deleteGroup(groupId)
-          await leaveGroup(groupId)
-          send({ type: 'event', event: 'groupDeleted', data: groupId })
+        const allowed = await mayDelete(groupId, val, before, who)
+        await setRowInUse(groupId, val.key, null, allowed ? null : before,
+          !allowed && { by: nodeWriterKey, as: allowedAuthors(val.type, before) })
+        if (!allowed) {
+          console.warn('[group] delete not taken over:', groupId, val.type)
+          schedulePutBack(groupId)
         } else {
+          if (who.asked.size && (val.type !== 'event' || isLocked(before))) {
+            await saveAuthor(groupId, nodeWriterKey, { as: [...who.asked] })
+          }
+          // A group-scoped del (TODO #122) means "unshared from THIS group", not
+          // "deleted". Drop this group from the event's groups[] instead of
+          // removing the row, so a copy that also lives in another group survives.
+          // Only when the last group is gone is the local row actually removed.
+          const isGroupScopedDel = isGroupScopedDelete(val)
+          if (isGroupScopedDel && isRemote) {
+            await unshareEventFromGroup(val.key, groupId)
+          } else if (isRemote || val.type !== 'event') {
+            // Skip local delete for the writer's own event del ops —
+            // owner may still hold the event locally (e.g. unshared from a group).
+            // For "Delete for Everyone", db.deleteEvent already ran before sync.deleteEvent.
+            await deleteFromLocal(val.type, val.key)
+          }
           // A group-scoped del is an UNSHARE, not a deletion: the event usually
           // still exists locally with one group fewer, and on the AUTHORING
           // device it was never touched at all (the isRemote guard above skips
@@ -9273,12 +9717,7 @@ function makeApply (groupId) {
               ? { changedEvents: [_survivor] }
               : { removedIds: [eventIdFromKey(val.key)] }
           }
-          const delDelta = _delDelta ?? (val.type === 'rsvp'
-            ? { rsvpsChanged: true }
-            : val.type === 'group' || val.type === 'groupMembers'
-              ? { groupChanged: true }
-              : { fullReload: true })
-          emitSync(groupId, delDelta)
+          emitSync(groupId, _delDelta ?? { rsvpsChanged: true })
           if (isRemote && val.type === 'event') {
             const eventId = eventIdFromKey(val.key)
             // Cancel any scheduled notification for this deleted event
@@ -9328,19 +9767,16 @@ function makeApply (groupId) {
         const gNode = await view.get(gKey)
         if (gNode?.value) {
           const memberRecord = (gNode.value.removedMembers ?? []).find(m => (m.id ?? m) === val.memberId)
-          const updated = {
-            ...gNode.value,
-            removedMembers: (gNode.value.removedMembers ?? []).filter(m => (m.id ?? m) !== val.memberId),
-            pendingInvites: [...(gNode.value.pendingInvites ?? []).filter(p => (p.id ?? p) !== val.memberId),
-              ...(memberRecord ? [memberRecord] : [])],
+          const reinvite = (g) => {
+            const removed = (g.removedMembers ?? []).find(m => (m.id ?? m) === val.memberId)
+            return {
+              ...g,
+              removedMembers: (g.removedMembers ?? []).filter(m => (m.id ?? m) !== val.memberId),
+              pendingInvites: [...(g.pendingInvites ?? []).filter(p => (p.id ?? p) !== val.memberId),
+                ...(removed ? [removed] : [])],
+            }
           }
-          await view.put(gKey, updated)
-          // View records never carry the local-only encryptionKey — merge it back
-          // from the local record so a reinvite doesn't strip it (see the group
-          // LWW merge above).
-          await putGroupRecord(val.groupId, updated, 'apply:reinviteMember')
-          // Mark member as reinstated so mirrorToLocal won't re-add them to removedMembers
-          await db.put('reinstated:' + val.groupId + ':' + val.memberId, { ts: val.ts }).catch(() => {})
+          await manageMembers(groupId, view, val, nodeWriterKey, gNode.value, reinvite, 'apply:reinviteMember', val.ts)
           // Clear blockedWriter and knownWriter keys for this member so they can rejoin
           for await (const { key, value } of db.createReadStream({ gt: 'blockedWriter:' + val.groupId + ':', lt: 'blockedWriter:' + val.groupId + ':ÿ' })) {
             if (value?.memberId === val.memberId) {
@@ -9363,16 +9799,16 @@ function makeApply (groupId) {
         const gNode = await view.get(gKey)
         if (gNode?.value) {
           const purgedRemoved = (gNode.value.removedMembers ?? []).find(m => (m.id ?? m) === val.memberId)
-          const updated = {
-            ...gNode.value,
-            members: (gNode.value.members ?? []).filter(m => m.id !== val.memberId),
-            removedMembers: (gNode.value.removedMembers ?? []).filter(m => (m.id ?? m) !== val.memberId),
+          const purge = (g) => ({
+            ...g,
+            members: (g.members ?? []).filter(m => m.id !== val.memberId),
+            removedMembers: (g.removedMembers ?? []).filter(m => (m.id ?? m) !== val.memberId),
+          })
+          // Here it only takes someone off the list of removed members.
+          const purgeUsed = (g) => (g.removedMembers ?? []).some(m => (m.id ?? m) === val.memberId) ? purge(g) : g
+          if (await manageMembers(groupId, view, val, nodeWriterKey, gNode.value, purge, 'apply:purgeMember', val.purgedAt, purgeUsed)) {
+            await db.del(NS.members + val.groupId + ':' + val.memberId).catch(() => {})
           }
-          await view.put(gKey, updated)
-          await putGroupRecord(val.groupId, updated, 'apply:purgeMember')
-          await db.del(NS.members + val.groupId + ':' + val.memberId).catch(() => {})
-          // Mark member as reinstated so mirrorToLocal won't re-add them to removedMembers
-          await db.put('reinstated:' + val.groupId + ':' + val.memberId, { ts: val.purgedAt }).catch(() => {})
           // Phase 5: forget the identity block + per-writer blocks tied to it.
           // Purge means the kick is being undone — let every device of this
           // identity rejoin cleanly via the normal admission path.
@@ -9414,13 +9850,23 @@ function makeApply (groupId) {
             const wi = await db.get('writerIdentity:' + gid + ':' + nodeWriterKey).catch(() => null)
             if (wi?.value?.identityPublicKey === ownerMember.identityPublicKey) isOwner = true
           }
-          if (!isOwner) {
+          // The owner as this device knows it can differ from the stored record.
+          const before = gid === groupId ? await rowInUse(groupId, gKey, g) : null
+          const who = await whoMay(groupId, nodeWriterKey, view)
+          const allowed = !!before && who.may(before.ownerId) && (isOwner || before !== g)
+          const ts = val.ts || Date.now()
+          const deleted = (group) => !group.deleted || ts > (group.deletedAt || 0)
+            ? { ...group, deleted: true, deletedAt: ts, updatedAt: ts } : group
+          const next = isOwner ? deleted(g) : g
+          if (next !== g) await view.put(gKey, next)
+          if (before) {
+            await setRowInUse(groupId, gKey, next, !allowed ? before : before === g ? next : deleted(before),
+              !allowed && { by: nodeWriterKey, as: [before.ownerId] })
+          }
+          if (!allowed) {
             console.warn('[deleteGroup] rejected — not owner-authored for', gid)
+            if (isOwner) schedulePutBack(groupId)
           } else {
-            const ts = val.ts || Date.now()
-            if (!g.deleted || ts > (g.deletedAt || 0)) {
-              await view.put(gKey, { ...g, deleted: true, deletedAt: ts, updatedAt: ts })
-            }
             await deleteGroup(gid).catch(() => {})
             send({ type: 'event', event: 'groupDeleted', data: gid })
             emitSync(null, { fullReload: true })
@@ -9461,13 +9907,19 @@ function makeApply (groupId) {
               // Coarse throttle — no need to re-write on every op in a burst.
               if (now - (g.lastOwnerActivityTs ?? 0) > 60 * 1000) {
                 const bumped = { ...g, lastOwnerActivityTs: now }
+                const before = await rowInUse(groupId, gKey, g)
+                const { may } = await whoMay(groupId, nodeWriterKey, view)
                 await view.put(gKey, bumped)
+                const use = before === g ? bumped
+                  : before && may(before.ownerId) ? { ...before, lastOwnerActivityTs: now } : before
+                await setRowInUse(groupId, gKey, bumped, use)
+                if (!use) continue
                 // Mirror so non-owner peers see fresh value when computing
                 // the claim gate. Doesn't touch updatedAt, so the mirror's
                 // sameExceptUpdatedAt check still writes (lastOwnerActivityTs
                 // differs) but nothing about the visible group state
                 // changed — emitSync below is informational.
-                await mirrorToLocal('group', gKey, bumped, groupId)
+                await mirrorToLocal('group', gKey, use, groupId)
               }
             }
           }
@@ -9890,7 +10342,6 @@ async function mirrorToLocal (type, key, value, groupId) {
 // again. Autobase has no event before one, hence the wrapper. No record at all
 // means an install from before this existed, which gets one pass that only adds.
 function watchFastForward (flag, base, copy) {
-  let running = false
   let again = false
   let forwarding = false
   const fastForward = base._applyFastForward
@@ -9901,9 +10352,9 @@ function watchFastForward (flag, base, copy) {
       return await fastForward.call(this)
     } finally { forwarding = false }
   }
-  const run = async () => {
-    if (running) { again = true; return }
-    running = true
+  let current = null
+  const run = () => (current ??= copyAll())
+  const copyAll = async () => {
     try {
       do {
         again = false
@@ -9914,7 +10365,7 @@ function watchFastForward (flag, base, copy) {
       } while (again)
     } catch (e) {
       if (!base.closing) console.warn('[catchup]', flag, e?.message)
-    } finally { running = false }
+    } finally { current = null }
   }
   base.on('fast-forward', () => {
     console.log('[catchup] fast-forwarded, copying the view:', flag)
@@ -9922,6 +10373,7 @@ function watchFastForward (flag, base, copy) {
     run()
   })
   base.ready().then(run).catch(() => {})
+  return () => current
 }
 
 async function copyViewToLocal (groupId, base, fastForwarded) {
@@ -9930,22 +10382,46 @@ async function copyViewToLocal (groupId, base, fastForwarded) {
   const group = (await db.get(NS.groups + groupId))?.value
   const left = (await db.get('keyringLeft:' + groupId))?.value
   if (!group || (left && !group.encryptionKey && (group.joinedAt ?? 0) < left.ts)) return
+  if (fastForwarded) await forgetPastRefusals(groupId)
+  const profile = await getProfile()
+  let onlyMine = null
+  const onlyMe = () => (onlyMine ??= Promise.race([
+    onlyDeviceOfMine(groupId, base, profile?.id).catch(() => false),
+    new Promise(resolve => setTimeout(() => resolve(false), WRITER_LIST_TIMEOUT_MS)),
+  ]))
   const inView = new Set()
-  for await (const { key, value } of base.view.createReadStream()) {
-    if (!value) continue
+  for await (const { key, value: row } of rowsInUse(groupId, base.view)) {
+    const value = fastForwarded ? await keepMine(groupId, key, row, onlyMe) : row
     if (key.startsWith(NS.events)) {
       inView.add(key)
       const local = (await db.get(key))?.value
       if (shouldCopyEvent(local, value, groupId)) await mirrorToLocal('event', key, value, groupId)
-    } else if (key.startsWith(NS.rsvp)) await mirrorToLocal('rsvp', key, value, groupId)
-    else if (key.startsWith(NS.avatars)) await mirrorToLocal('avatar', key, value, groupId)
+    } else if (key.startsWith(NS.rsvp)) {
+      if (datedAhead((await db.get(key))?.value, value)) await db.del(key)
+      await mirrorToLocal('rsvp', key, value, groupId)
+    } else if (key.startsWith(NS.avatars)) await mirrorToLocal('avatar', key, value, groupId)
     else if (!fastForwarded) continue
     else if (parseSeederRecordKey(key)) await mirrorToLocal('seeder', key, value, groupId)
     else if (key.startsWith(NS.groupMembers)) await mirrorToLocal('groupMembers', key, value, groupId)
-    else if (key === NS.groups + groupId && !value.deleted && await db.get(key)) await mirrorToLocal('group', key, value, groupId)
+    else if (key === NS.groups + groupId && !value.deleted && await db.get(key)) {
+      const local = (await db.get(key)).value
+      if (local.ownerId && local.ownerId !== value.ownerId && !await db.get('ownerBefore:' + groupId)) {
+        await db.put('ownerBefore:' + groupId, { id: local.ownerId, ts: Date.now() })
+      }
+      // Invited again meanwhile: no longer a removed member here either.
+      const removed = (local.removedMembers ?? []).filter(m =>
+        (value.removedMembers ?? []).some(r => (r.id ?? r) === (m.id ?? m)) || !(value.members ?? []).some(r => r.id === (m.id ?? m)))
+      if (removed.length !== (local.removedMembers ?? []).length) {
+        await putGroupRecord(groupId, { ...local, removedMembers: removed }, 'apply:catchup')
+      }
+      await mirrorToLocal('group', key, value, groupId)
+    }
   }
   if (!fastForwarded) return
-  const profile = await getProfile()
+  // New writers it finds count as earlier ones, so not before the rows above.
+  await db.del('writersNoted:' + groupId)
+  _writersNoted.delete(groupId)
+  noteEarlierWriters(groupId, base).catch(e => console.warn('[author] earlier writers:', groupId, e?.message))
   for await (const { key, value } of db.createReadStream({ gt: NS.events, lt: NS.events + '\xff' })) {
     if (inView.has(key) || !wasDeletedWhileAway(value, groupId, profile?.id)) continue
     // Added while the view was being read.
@@ -10022,8 +10498,8 @@ async function setMemberNickname (groupId, nickname) {
   }
   const base = bases.get(groupId)
   if (base) {
-    const vNode = await base.view.get(NS.groups + groupId).catch(() => null)
-    await appendGroupWithAvatarSplit(base, outgoingLook(updatedGroup, vNode?.value, memberId))
+    const inUse = await groupInUse(groupId, base.view).catch(() => null)
+    await appendGroupWithAvatarSplit(base, outgoingLook(updatedGroup, inUse, memberId))
       .catch(e => console.error('[NICKNAME] sync error:', e.message))
   }
   emitSync(groupId, { groupChanged: true })
@@ -10238,9 +10714,9 @@ async function rebuildLocalDb () {
 
     // Re-mirror events and members from each group's Autobase view.
     let mirrored = 0
-    for (const base of bases.values()) {
+    for (const [groupId, base] of bases) {
       if (!base.view) continue
-      for await (const entry of base.view.createReadStream()) {
+      for await (const entry of rowsInUse(groupId, base.view)) {
         const k = entry.key
         if (k.startsWith('events:') || k.startsWith('members:')) {
           await newDb.put(k, entry.value)
@@ -11492,8 +11968,7 @@ async function _doInit (dir, attempt = 0) {
               if (_base) {
                 try {
                   await _base.update()
-                  const _vn = await _base.view.get(NS.groups + gid).catch(() => null)
-                  _honor = shouldHonorGroupDeleted({ viewGroup: _vn?.value ?? null })
+                  _honor = shouldHonorGroupDeleted({ viewGroup: await groupInUse(gid, _base.view) })
                 } catch (e) { _honor = false }
               }
               if (!_honor) {
@@ -11514,6 +11989,8 @@ async function _doInit (dir, attempt = 0) {
             // record. On failure, log and drop — a bogus proof is a worse
             // signal than a missing one.
             let verifiedIdentityHex = null
+            // Whether the member id in it belongs to that identity.
+            let ownMemberId = false
             if (groupId && writerKey && parsed.proof && parsed.identityPublicKey) {
               try {
                 const proofBuf = b4a.from(parsed.proof, 'hex')
@@ -11529,6 +12006,13 @@ async function _doInit (dir, attempt = 0) {
                   return
                 }
                 verifiedIdentityHex = recoveredHex
+                await saveAuthor(groupId, writerKey, { ids: [verifiedIdentityHex] })
+                const listed = (await getGroup(groupId))?.members?.find(m => m.id === parsed.memberId)
+                ownMemberId = ownsMemberId(parsed.memberId, verifiedIdentityHex, {
+                  oldProven: parsed.old?.id === parsed.memberId && ownsOldId(parsed.old, verifiedIdentityHex),
+                  listed, authors: await authorsOf(groupId),
+                })
+                if (!ownMemberId) console.warn('[identity] introduced under a member id that is not theirs:', groupId)
                 await db.put('writerIdentity:' + groupId + ':' + writerKey, {
                   identityPublicKey: verifiedIdentityHex,
                   memberId: parsed.memberId ?? null,
@@ -11557,7 +12041,7 @@ async function _doInit (dir, attempt = 0) {
             // is already in our members list, stamp identityPublicKey onto
             // their record and rebroadcast the group so all peers converge.
             // Additive patch — we never overwrite a matching value.
-            if (verifiedIdentityHex && parsed.memberId) {
+            if (ownMemberId) {
               try {
                 const ownerProfile = await getProfile().catch(() => null)
                 const g = await getGroup(groupId).catch(() => null)
@@ -11745,7 +12229,7 @@ async function _doInit (dir, attempt = 0) {
                 // id), or under a single legacy id that needs rebinding. Collapse
                 // all identity-matched entries into a single record keyed on the
                 // announcing memberId, keeping the richest record's fields.
-                if (verifiedIdentityHex && parsed_memberId) {
+                if (ownMemberId) {
                   const matches = []
                   activeMembers.forEach((m, i) => {
                     if (m.identityPublicKey === verifiedIdentityHex) matches.push(i)

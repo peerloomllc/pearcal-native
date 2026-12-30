@@ -62,3 +62,13 @@ test('a member with the wrong look sends the shared one, an owner or admin sends
   assert.equal(outgoingLook(mine, view, 'admin'), mine)
   assert.equal(outgoingLook(mine, undefined, 'phone'), mine)
 })
+
+test('putRow: the newer row wins, a group keeps what the entry leaves out', () => {
+  const { putRow } = require('../src/lib/groupMemberMerge.js')
+  assert.deepEqual(putRow(null, { type: 'event', value: { title: 'a', updatedAt: 1 } }), { title: 'a', updatedAt: 1 })
+  assert.equal(putRow({ title: 'b', updatedAt: 2 }, { type: 'event', value: { title: 'a', updatedAt: 1 } }), null)
+  const g = { id: 'g', name: 'Family', ownerId: 'a', updatedAt: 1, members: [{ id: 'a' }, { id: 'b' }] }
+  const next = putRow(g, { type: 'group', value: { id: 'g', updatedAt: 2, members: [{ id: 'c' }] } })
+  assert.equal(next.ownerId, 'a')
+  assert.deepEqual(next.members.map(m => m.id).sort(), ['a', 'b', 'c'])
+})
