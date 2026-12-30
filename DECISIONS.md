@@ -2,6 +2,17 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-29 - Devices talk about a calendar only when both have it
+Tier: T3.
+Context: On every connection a device introduced itself for all its calendars at once.
+Choice:
+- A device introduces itself for a calendar once the other side has proved that it has it too. The proof is the one Hypercore already asks for before it exchanges a log: each side shows that it knows the log's key, with a value that is different on every connection. `src/lib/sharedCalendars.js` keeps each calendar's first log open and watches who joins it. Released versions and seeders do the same, so nothing new goes over the wire.
+- Anything about one calendar goes through `sendToGroup` or `channelsFor`, also notices about leaving, deleting and moving it. A calendar this device left, deleted or moved stays watched until the notice is delivered.
+- "I left" is signed for the connection it is sent on (`src/lib/leaveNotice.js`). The owner's device asks for the signature once it has seen an entry the member signed (`hasProof`), so members on older versions can still leave.
+- Closing the app closes the calendars before the store. A calendar that is still open retries an entry it can no longer write without a pause, and closing then never ends.
+Alternatives considered: A message with blinded marks for each calendar - rejected, seeders and older versions would not answer it, and Hypercore already does the same.
+Consequences: Never loop over `activeChannels` to send something about a calendar. A device hears nothing about a calendar whose first log it cannot open.
+
 ## 2026-12-29 - What a device stores and what it uses of a shared calendar are two things
 Tier: T3.
 Context: All devices in a calendar must store the same thing, also across versions. A rule that only newer versions know therefore cannot change what is stored.
