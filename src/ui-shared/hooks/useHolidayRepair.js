@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { planHolidayRepair } from '../lib/holidays.js'
+import { planHolidayRepair, planNewHolidayYears } from '../lib/holidays.js'
 
 // One-shot repair for holiday events left at a date an older build computed
 // wrongly — Canada and the UK substituted weekend holidays backwards until
@@ -18,19 +18,27 @@ import { planHolidayRepair } from '../lib/holidays.js'
 //
 // Gated on `eventsReady` so it sees the real calendar rather than the empty list
 // that exists before the first listEvents() resolves.
+//
+// Then adds the next year of each switched-on calendar (TODO #278), so its
+// holidays don't end after the year following the one it was switched on.
 export function useHolidayRepair (db, profile, events, setEvents, eventsReady) {
   const done = useRef(false)
 
   useEffect(() => {
     if (done.current || !db || !profile) return
     if (eventsReady && !eventsReady.current) return
+    // `eventsReady` can turn true just before this list gets the events.
+    if (!events.length) return
     const codes = profile.holidayCountries ?? []
     done.current = true
     if (!codes.length) return
 
     const thisYear = new Date().getFullYear()
-    const { deletes, puts } = planHolidayRepair(events, codes, [thisYear, thisYear + 1], Date.now())
-    if (!deletes.length && !puts.length) return
+    const years = [thisYear, thisYear + 1]
+    const { deletes, puts } = planHolidayRepair(events, codes, years, Date.now())
+    const gone = new Set(deletes.map(e => e.id))
+    const added = planNewHolidayYears([...events.filter(e => !gone.has(e.id)), ...puts], codes, years)
+    if (!deletes.length && !puts.length && !added.length) return
 
     let cancelled = false
     ;(async () => {
@@ -40,11 +48,11 @@ export function useHolidayRepair (db, profile, events, setEvents, eventsReady) {
       for (const ev of puts) {
         try { await db.putEvent(ev) } catch (e) { /* best effort */ }
       }
+      const stored = added.length ? await db.addHolidays(added).catch(() => []) : []
       if (cancelled) return
-      const gone = new Set(deletes.map(e => e.id))
       setEvents(prev => {
         const next = prev.filter(e => !gone.has(e.id))
-        for (const ev of puts) if (!next.some(e => e.id === ev.id)) next.push(ev)
+        for (const ev of [...puts, ...stored]) if (!next.some(e => e.id === ev.id)) next.push(ev)
         return next
       })
     })()

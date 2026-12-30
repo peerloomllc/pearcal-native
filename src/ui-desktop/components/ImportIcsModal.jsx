@@ -6,7 +6,7 @@
 // asking.
 
 import { useEffect, useMemo, useState } from 'react'
-import { icsFileGroups, routeIcsImport } from '../../ui-shared/index.js'
+import { icsFileGroups, routeIcsImport, fitEvents, MAX_CALENDAR_EVENTS } from '../../ui-shared/index.js'
 
 export function ImportIcsModal ({ tokens, events, filename, calName, groups = [], calendars = [], existingEventIds, onImport, onClose }) {
   const memberIds = useMemo(() => new Set(groups.map(g => g.id)), [groups])
@@ -28,7 +28,8 @@ export function ImportIcsModal ({ tokens, events, filename, calName, groups = []
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const routed = routeIcsImport(events, { dest, groupIds: memberIds, existingEventIds })
+  const { events: fitting, left } = useMemo(() => fitEvents(events), [events])
+  const routed = routeIcsImport(fitting, { dest, groupIds: memberIds, existingEventIds })
   const toImport = routed.filter(r => !r.skipped)
   const skippedCount = routed.length - toImport.length
 
@@ -134,6 +135,11 @@ export function ImportIcsModal ({ tokens, events, filename, calName, groups = []
           </div>
         )}
 
+        {left > 0 && (
+          <div style={{ fontSize: 12, color: '#E5484D', marginBottom: 10 }}>
+            This calendar is too large. PearCal imports {MAX_CALENDAR_EVENTS.toLocaleString()} of its events.
+          </div>
+        )}
         {skippedCount > 0 && (
           <div style={{ fontSize: 12, color: tokens.muted, marginBottom: 10 }}>
             {skippedCount} event{skippedCount !== 1 ? 's' : ''} already

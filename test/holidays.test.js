@@ -400,3 +400,50 @@ test('#195: filterHolidayCountries matches label substrings and country codes', 
   assert.deepEqual(filterHolidayCountries('de').map(c => c.code), ['de', 'se'])
   assert.deepEqual(filterHolidayCountries('united').map(c => c.code), ['uk', 'us'])
 })
+
+// ── The next year of a switched-on calendar (#278) ───────────────────────────
+const yearOf = (H, code, year) => {
+  const c = H.HOLIDAY_COUNTRIES.find(x => x.code === code)
+  return c.fn(year).map(h => H.holidayEvent(c, h))
+}
+
+test('#278: the missing year is added once, for each calendar that is on', async () => {
+  const H = await load
+  const stored = [...yearOf(H, 'us', 2026), ...yearOf(H, 'us', 2027), ...yearOf(H, 'ca', 2027)]
+  const added = H.planNewHolidayYears(stored, ['us', 'ca'], [2027, 2028])
+  const want = new Set([...yearOf(H, 'us', 2028), ...yearOf(H, 'ca', 2028)].map(e => e.id))
+  assert.deepEqual(new Set(added.map(e => e.id)), want)
+  assert.equal(added.length, want.size)
+  assert.ok(added.every(e => e.updatedAt === 1))
+  assert.deepEqual(H.planNewHolidayYears([...stored, ...added], ['us', 'ca'], [2027, 2028]), [])
+})
+
+test('#278: two missing years are added when only last year is there', async () => {
+  const H = await load
+  const added = H.planNewHolidayYears(yearOf(H, 'de', 2026), ['de'], [2027, 2028])
+  assert.equal(added.length, yearOf(H, 'de', 2027).length + yearOf(H, 'de', 2028).length)
+})
+
+test('#278: a year with a deleted holiday is left alone', async () => {
+  const H = await load
+  const stored = [...yearOf(H, 'uk', 2026), ...yearOf(H, 'uk', 2027).slice(1)]
+  assert.deepEqual(H.planNewHolidayYears(stored, ['uk'], [2026, 2027]), [])
+})
+
+test('#278: a calendar switched off on a linked device does not come back', async () => {
+  const H = await load
+  // Canada's events are gone, the ones it shares with the US are still there.
+  const stored = [...yearOf(H, 'us', 2026), ...yearOf(H, 'us', 2027)]
+  assert.deepEqual(H.planNewHolidayYears(stored, ['ca'], [2027, 2028]), [])
+  assert.deepEqual(H.planNewHolidayYears([], ['ca'], [2027, 2028]), [])
+})
+
+test('#278: every calendar has a holiday of its own to be recognised by', async () => {
+  const H = await load
+  for (const c of H.HOLIDAY_COUNTRIES) {
+    for (let y = 2026; y < 2046; y++) {
+      const added = H.planNewHolidayYears(yearOf(H, c.code, y), [c.code], [y + 1])
+      assert.equal(added.length, c.fn(y + 1).length, c.code + ' ' + (y + 1))
+    }
+  }
+})

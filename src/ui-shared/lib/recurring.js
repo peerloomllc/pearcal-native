@@ -86,7 +86,9 @@ export function stepRecurrenceDate (cur, ev) {
   else if (ev.recurrence === 'yearly')   cur.setFullYear(cur.getFullYear() + n)
 }
 
-export function expandRecurring (ev) {
+// `skipDates`: a Set of days without an occurrence, from a calendar file. Not
+// stored.
+export function expandRecurring ({ skipDates, ...ev }) {
   if (!ev.recurrence || ev.recurrence === 'none') return [ev]
   if (!ev.recurrenceEnd && !ev.repeatForever) return [ev]
   const start = _parse(ev.date)
@@ -100,7 +102,7 @@ export function expandRecurring (ev) {
   let i = 0
   while (cur <= end && i < 500) {
     // A birthday's title carries the age for its own year (#182).
-    out.push(withBirthdayTitle({ ...ev, id: i === 0 ? ev.id : ev.id + '_r' + i, date: _fmt(cur), recurrenceId }))
+    if (!skipDates?.has(_fmt(cur))) out.push(withBirthdayTitle({ ...ev, id: i === 0 ? ev.id : ev.id + '_r' + i, date: _fmt(cur), recurrenceId }))
     stepRecurrenceDate(cur, ev)
     i++
   }

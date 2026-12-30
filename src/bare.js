@@ -363,6 +363,7 @@ async function handle (method, args) {
     case 'deleteEvent':      return deleteEvent(args[0], args[1])
     case 'deleteEventSeries': return deleteEventSeries(args[0])
     case 'localDeleteEvent': return localDeleteEvent(args[0], args[1])
+    case 'addHolidays':      return addHolidays(args[0])
     case 'getGroup':         return getGroup(args[0])
     case 'listGroups':       return listGroups()
     case 'putGroup':         return putGroup(args[0])
@@ -3165,6 +3166,21 @@ async function upcomingReminders (K, tzName) {
     ? webCalendarAlerts(webEvents, defaultReminders(profile), now, tzName, webAlertLimit(k) + 1)
     : []
   return planAlerts(triples, web, k)
+}
+
+// Holidays the app adds by itself for a new year (TODO #278). Unlike a save by
+// the user, this leaves alone what is stored or was deleted, here or on a linked
+// device. Returns the ones that were added.
+async function addHolidays (events) {
+  const added = []
+  for (const ev of events) {
+    const key = NS.events + ev.date + ':' + ev.id
+    if (await db.get(key) || await db.get(NS.deleted + ev.id)) continue
+    await db.put(key, ev)
+    added.push(ev)
+  }
+  if (added.length) scheduleWidgetCacheRefresh()
+  return added
 }
 
 async function localDeleteEvent (date, id) {

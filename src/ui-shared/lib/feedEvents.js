@@ -1,6 +1,5 @@
 // Also loaded by bare.js for the home-screen widget, so no React and no DOM.
-import { parseIcs } from './ics.js'
-import { expandRecurring } from './recurring.js'
+import { parseIcs, fitEvents } from './ics.js'
 import { eventToLocal } from './timeZones.js'
 
 export const DEFAULT_FEED_COLOR = '#4BBDCC'
@@ -8,10 +7,15 @@ export const DEFAULT_FEED_COLOR = '#4BBDCC'
 // Read-only PearCal events from one feed's text, recurrences expanded. Times are
 // in `tzName`, or without it in this device's zone.
 export function feedEvents (sub, text, today = new Date(), tzName = undefined) {
-  if (!sub || !text) return []
+  return readFeed(sub, text, today, tzName).events
+}
+
+// `left`: how many entries were left out because the calendar is too large.
+export function readFeed (sub, text, today = new Date(), tzName = undefined) {
+  if (!sub || !text) return { events: [], left: 0 }
   let parsed
-  try { parsed = parseIcs(text, today, { keepZone: true }) } catch { return [] }
-  const out = []
+  try { parsed = parseIcs(text, today, { keepZone: true }) } catch { return { events: [], left: 0 } }
+  const list = []
   for (let i = 0; i < parsed.length; i++) {
     const p = parsed[i]
     const base = 'web-' + sub.id + '-' + String(p.uid || i).replace(/[^A-Za-z0-9_.@-]/g, '') + '-' + p.date
@@ -43,8 +47,10 @@ export function feedEvents (sub, text, today = new Date(), tzName = undefined) {
       subscriptionId: sub.id,
       readOnly: true,
       zone: p.zone,
+      skipDates: p.skipDates,
     }
-    for (const occ of expandRecurring(ev)) out.push(eventToLocal(occ, tzName))
+    list.push(ev)
   }
-  return out
+  const { occurrences, left } = fitEvents(list)
+  return { events: occurrences.map(occ => eventToLocal(occ, tzName)), left }
 }
