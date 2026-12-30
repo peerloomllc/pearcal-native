@@ -2,6 +2,18 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-30 - Linking asks on the old device and shows a number on both
+Tier: T3.
+Context: Linking gives the new device the identity, so a person should decide about it on the device that has it.
+Choice: The same steps as `confirmLink` in `../peerloom-device-link` 0.5.1. PearCal keeps its own copy (`src/lib/pairHandshake.js`, `src/bare.js`).
+- The link carries `v=2`. Its secret is no longer sent, each side proves that it knows it.
+- Both devices show a six-digit number made from the secret, the connection and one random value from each side. The new device commits to its value before it sees the other one.
+- Nothing is handed over before Link is tapped on the old device. What it hands over is signed for this connection, and the new device checks the signature before it changes anything.
+- One code belongs to one connection at a time. Cancel on the old device closes the code, Cancel on the new one leaves it usable.
+- The engine owns all time limits, and the callers no longer have one: 90 seconds to find the other device, the life of the code while waiting for a person, 2 minutes for the handover. `getPairingStatus` returns the open question or number, so a page that is loaded again shows it again.
+Alternatives considered: Switching to the package - rejected for now, PearCal's linking also carries calendars, the move and what a version can do. Accepting older versions with a warning - rejected, both sides have to take part.
+Consequences: Both devices need this version to link. An older one is told which side to update, and nothing is shared. Devices that are already linked keep syncing with older versions. A new message in the linking channel needs a look at what is accepted before the number is confirmed. `test/harness/link-number.js` and `link-old-version.js` cover it.
+
 ## 2026-12-29 - Devices talk about a calendar only when both have it
 Tier: T3.
 Context: On every connection a device introduced itself for all its calendars at once.

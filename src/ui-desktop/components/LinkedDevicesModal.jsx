@@ -134,7 +134,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
       setTimeout(refresh, 8000)
     }
     function onFailed (data) {
-      setPairBusy(false)
+      setPairBusy(false); setPairUrl(''); setPairExpiry(0); setPairMode(null)   // its link is spent
       setPairErr(pairErrorText(data))
     }
     function onExpired () {
@@ -226,6 +226,17 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
 
   // A link opened from outside; the App has asked already.
   useEffect(() => { if (openedLink) startGuestPairing(openedLink.url) }, [openedLink])
+
+  // Linking goes on when this window is closed: show it again.
+  useEffect(() => {
+    if (openedLink) return
+    db?.getPairingStatus().then(s => {
+      if (!s?.active || s.completed) return
+      setPairBusy(true)
+      setPairMode(s.role === 'primary' ? 'host' : 'guest')
+      if (s.role === 'primary') { setPairUrl(s.url); setPairExpiry(s.expiresAt) }
+    }).catch(() => {})
+  }, [db])
 
   async function startGuestPairing (url) {
     setAskLink(false)

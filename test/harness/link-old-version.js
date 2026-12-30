@@ -1,40 +1,54 @@
-// TODO #230: linking to a 1.0.65 device must work the first time, also when that
-// device is the slower one and refuses our channel.
+// A device on an older release and one on this code do not link: both sides hear
+// which one to update, and nothing is shared (TODO #304). Two devices on this code
+// link the first time, also when one is slower and refuses our channel (TODO #230).
 //
-//   PEARCAL_OLD_BARE=<1.0.65 worktree, npm ci>/src/bare.js node test/harness/link-old-version.js
+//   PEARCAL_OLD_BARE=<release worktree, npm ci>/src/bare.js node test/harness/link-old-version.js
 //
-// Every host made its store on the old version and then updated: an old device
-// cannot link to a store that a new version made (linked-encrypted.js).
-//
-// The slow device is a copy of the old bare.js that opens its channels 200 ms late.
+// The slow device is a copy of bare.js that opens its channels 200 ms late.
 
 const fs = require('fs')
 const path = require('path')
 const { createEngines } = require('./engines.js')
 const OLD = path.resolve(process.env.PEARCAL_OLD_BARE)
-const SLOW = path.join(path.dirname(OLD), 'bare-slow-' + process.pid + '.js')
+const NEW = path.resolve(__dirname, '../../src/bare.js')
+const slowCopy = bare => path.join(path.dirname(bare), 'bare-slow-' + process.pid + '.js')
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 async function main () {
   const opened = /await stream\.noiseStream\.opened\n[^]*?return\n {6}\}\n/
-  const source = fs.readFileSync(OLD, 'utf8')
-  if (!opened.test(source)) throw new Error('no place for the delay in ' + OLD)
-  fs.writeFileSync(SLOW, source.replace(opened, m => m + '      await new Promise(r => setTimeout(r, 200))\n'))
-  const { peers, launch, stop, check, finish } = await createEngines({ prefix: 'linkold' })
+  for (const bare of [OLD, NEW]) {
+    const source = fs.readFileSync(bare, 'utf8')
+    if (!opened.test(source)) throw new Error('no place for the delay in ' + bare)
+    fs.writeFileSync(slowCopy(bare), source.replace(opened, m => m + '      await new Promise(r => setTimeout(r, 200))\n'))
+  }
+  const env = {
+    new: {}, slow: { PEARCAL_E2E_BARE: slowCopy(NEW) },
+    old: { PEARCAL_E2E_BARE: OLD }, 'slow old': { PEARCAL_E2E_BARE: slowCopy(OLD) },
+  }
+  const { peers, launch, check, finish, failures } = await createEngines({ prefix: 'linkold' })
   try {
-    for (const [host, joiner] of [['new', 'slow'], ['slow', 'new'], ['new', 'old'], ['old', 'new'], ['new', 'new']]) {
+    for (const [host, joiner] of [['new', 'new'], ['new', 'slow'], ['slow', 'new'], ['new', 'old'], ['new', 'slow old'], ['old', 'new'], ['slow old', 'new']]) {
       const label = host + ' hosts, ' + joiner + ' joins'
-      const env = v => v === 'new' ? {} : { PEARCAL_E2E_BARE: v === 'old' ? OLD : SLOW }
       const [h, j] = [label + ' (host)', label + ' (joiner)']
-      await launch(h, env('old'))
+      await launch(h, env[host])
       await peers[h].call('updateProfile', { name: 'Ben', onboardingComplete: true })
       await peers[h].call('enablePersonalSync')
-      await stop(h); await launch(h, env(host))
-      await launch(j, env(joiner))
+      await launch(j, env[joiner])
+      const before = (await peers[j].call('getProfile')).id
       const { url } = await peers[h].call('startPairing')
-      const result = await Promise.race([peers[j].call('consumePairLink', url).then(() => 'linked', e => e.message), sleep(10000).then(() => 'no answer')])
-      check(label, result === 'linked', result)
+      const result = await Promise.race([peers[j].call('consumePairLink', url).then(() => 'linked', e => e.message), sleep(20000).then(() => 'no answer')])
+      if (!/old/.test(host + joiner)) { check(label, result === 'linked', result); continue }
+      if (/old/.test(host)) check(label + ': update the host', result === 'pair_update_other', result)
+      else {
+        const failed = await peers[h].ctl('lastData', { event: 'pairingFailed' })
+        check(label + ': update the joiner', result === 'Update PearCal on this device first.' && failed?.reason === 'update_needed', result + ' / ' + failed?.reason)
+        check(label + ': the code is closed', !(await peers[h].call('getPairingStatus')).active)
+      }
+      check(label + ': nothing shared', !(await peers[j].call('getPersonalSyncStatus')).enabled && (await peers[j].call('getProfile')).id === before)
     }
-  } finally { fs.rmSync(SLOW, { force: true }); await finish() }
+  } catch (e) { check('no error', false, e.stack) } finally {
+    for (const bare of [OLD, NEW]) fs.rmSync(slowCopy(bare), { force: true })
+    await finish(failures() ? 1 : 0)
+  }
 }
 main().catch(e => { console.error(e); process.exit(1) })

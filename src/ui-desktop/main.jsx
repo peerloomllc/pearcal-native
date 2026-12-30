@@ -60,6 +60,9 @@ window.addEventListener('pear:pairingStarted',   e => emitter.emit('pairingStart
 window.addEventListener('pear:pairingCompleted', e => emitter.emit('pairingCompleted', e.detail))
 window.addEventListener('pear:pairingFailed',    e => emitter.emit('pairingFailed', e.detail))
 window.addEventListener('pear:pairingExpired',   e => emitter.emit('pairingExpired', e.detail))
+window.addEventListener('pear:pairingConfirm',   e => emitter.emit('pairingConfirm', e.detail))
+window.addEventListener('pear:pairingConfirmGone', e => emitter.emit('pairingConfirmGone', e.detail))
+window.addEventListener('pear:pairingNumber',    e => emitter.emit('pairingNumber', e.detail))
 window.addEventListener('pear:profileChanged',   e => emitter.emit('profileChanged', e.detail))
 window.addEventListener('pear:linkedDevicesChanged', e => emitter.emit('linkedDevicesChanged', e.detail))
 
@@ -161,6 +164,7 @@ const db = {
   getPersonalSyncStatus: () => window.__pearDB.call('getPersonalSyncStatus'),
   startPairing:         ()  => window.__pearDB.call('startPairing'),
   cancelPairing:        ()  => window.__pearDB.call('cancelPairing'),
+  answerPairing:        (id, yes) => window.__pearDB.call('answerPairing', id, yes),
   consumePairLink:      (url) => window.__pearDB.call('consumePairLink', url),
   getPairingStatus:     ()  => window.__pearDB.call('getPairingStatus'),
   listLinkedDevices:    ()  => window.__pearDB.call('listLinkedDevices'),

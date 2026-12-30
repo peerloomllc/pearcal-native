@@ -66,6 +66,10 @@ function peer () {
       let m; try { m = JSON.parse(line) } catch (e) { continue }
       if (m.type === 'response') out(m)
       if (m.type === 'event') { events.push(m.event); lastData[m.event] = m.data }
+      // Tap Link on the first device, unless a test wants to answer itself.
+      if (m.event === 'pairingConfirm' && process.env.PAIR_ANSWER !== 'ask') {
+        toBare({ method: 'answerPairing', args: [m.data.id, true], id: 'answerPairing' })
+      }
       if (m.event === 'syncNotify') console.error('[notify] ' + m.data?.title)
       if (m.type === 'nativeRequest') {
         let result = null
@@ -104,7 +108,7 @@ function peer () {
         out({ type: 'response', id: m.id, result: true })
       } else if (m.ctl === 'start') {
         await waitEvent('bareReady', 30000)
-        toBare({ method: 'init', dataDir, platform: process.env.PLATFORM || 'desktop' })
+        toBare({ method: 'init', dataDir, platform: process.env.PLATFORM || 'desktop', deviceName: process.env.DEVICE_NAME })
         await waitEvent('ready')
         out({ type: 'response', id: m.id, result: true })
       } else {

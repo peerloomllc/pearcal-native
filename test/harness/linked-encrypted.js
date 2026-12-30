@@ -4,8 +4,8 @@
 //
 //   node test/harness/linked-encrypted.js
 //
-// With an older release's bare.js it also checks both mixed pairs, and a device
-// that made its store on the old version and then updates:
+// With an older release's bare.js it also checks that both mixed pairs are
+// refused, and devices that made their store on the old version and then update:
 //   PEARCAL_OLD_BARE=<release worktree, npm ci>/src/bare.js node test/harness/linked-encrypted.js
 const path = require('path')
 const { createEngines } = require('./engines.js')
@@ -78,14 +78,18 @@ async function main () {
     const again = await link('newHost', 'oldGuest'); check('old guest: links after its update', again === null, again)
     await bothWays('newHost', 'oldGuest', 'updated guest')
     await first('oldHost', old); await launch('newGuest')
-    const res2 = await link('oldHost', 'newGuest'); check('old host: the new guest links', res2 === null, res2)
+    const res2 = await link('oldHost', 'newGuest'); check('old host: refused, and says to update it', res2 === 'pair_update_other', res2)
+    await call('oldHost', 'cancelPairing')
+    await stop('newGuest'); await launch('newGuest', old)
+    const res4 = await link('oldHost', 'newGuest'); check('old host: links a device on its own version', res4 === null, res4)
+    await stop('newGuest'); await launch('newGuest')
     await bothWays('oldHost', 'newGuest', 'old host')
     await stop('oldHost'); await stop('newGuest')
     check('old host: the store has no key', !(await meta('oldHost')).enc && !(await meta('newGuest')).enc)
     await launch('oldHost'); await launch('newGuest')
     await bothWays('oldHost', 'newGuest', 'updated host')
     await launch('late', old)
-    const res3 = await link('oldHost', 'late'); check('updated host, old store: an old guest still links', res3 === null, res3)
+    const res3 = await link('oldHost', 'late'); check('updated host, old store: an old guest is refused', /Update PearCal on this device/.test(res3), res3)
   }
   try { await Promise.all([sameVersion(), OLD && mixed()]) } catch (e) { check('no error', false, e.stack) } finally { await finish(failures() ? 1 : 0) }
 }
