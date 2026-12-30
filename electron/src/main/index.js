@@ -17,10 +17,6 @@ for (const stream of [process.stdout, process.stderr]) {
   })
 }
 
-if (process.platform === 'linux') {
-  process.env.ELECTRON_DISABLE_SANDBOX = '1'
-}
-
 const path = require('path')
 const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell, dialog, powerMonitor } = require('electron')
 const { createBareKitShim } = require('./barekit-shim')
@@ -214,10 +210,15 @@ function createWindow () {
     icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, '..', 'renderer', 'preload.js'),
-      contextIsolation: false,
-      nodeIntegration: false
+      contextIsolation: true,
+      nodeIntegration: false,
+      devTools: !app.isPackaged
     }
   })
+
+  // The window only ever shows its own page. Links go through openURL.
+  mainWindow.webContents.on('will-navigate', (e) => e.preventDefault())
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
   installAppMenu()
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'))
@@ -231,7 +232,7 @@ function createWindow () {
     }
   })
 
-  mainWindow.webContents.on('console-message', (_e, _level, message) => {
+  mainWindow.webContents.on('console-message', ({ message }) => {
     console.log('[renderer]', message)
   })
 
