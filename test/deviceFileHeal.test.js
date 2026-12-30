@@ -6,16 +6,16 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const DeviceFile = require('device-file')
 const Hypercore = require('hypercore')
+const { tmpDir } = require('./helpers/tmpdir.js')
 const {
   MODIFIED_MESSAGE, isDeviceFileModifiedError, parseMarker,
   healDeviceFile, healCorestoreDeviceFiles,
 } = require('../src/lib/deviceFileHeal.js')
 
-function tmp () { return fs.mkdtempSync(path.join(os.tmpdir(), 'pearcal-dfh-')) }
+function tmp () { return tmpDir('dfh-') }
 
 // Edit one key of the marker in place, keeping inode and xattr.
 function tamper (file, key, value) {
