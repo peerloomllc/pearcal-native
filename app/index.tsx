@@ -17,6 +17,7 @@ import * as SecureStore from 'expo-secure-store'
 import * as Clipboard from 'expo-clipboard'
 import * as LocalAuthentication from 'expo-local-authentication'
 import { requestLocalNetworkPermission } from '../modules/local-network'
+import { excludeFromBackup } from '../modules/backup-exclusion'
 import { autoExportFiles, planAutoExport } from '../src/ui-shared/lib/ics.js'
 import { fetchCalendarText } from '../src/lib/webCalendars.js'
 
@@ -137,6 +138,7 @@ async function loadAutoExportCfg (): Promise<AutoExportCfg> {
 }
 async function saveAutoExportCfg (cfg: AutoExportCfg) {
   await FileSystem.writeAsStringAsync(AUTO_EXPORT_CFG_FILE, JSON.stringify(cfg))
+  await excludeFromBackup(AUTO_EXPORT_CFG_FILE) // a rewritten file loses the mark
 }
 async function getAutoExportPassword (): Promise<string | null> {
   try { return await SecureStore.getItemAsync(AUTO_EXPORT_PASS_KEY) } catch { return null }
@@ -965,6 +967,12 @@ export default function Root () {
       const dataUri = docDir + 'pearcal'
       await FileSystem.makeDirectoryAsync(dataUri, { intermediates: true }).catch(() => {})
       const dataDir = dataUri.replace(/^file:\/\//, '')
+
+      // iPhone: keep the calendars, the export settings and the page's own storage out
+      // of iCloud Backup. No-op on Android, see modules/backup-exclusion.
+      await excludeFromBackup(dataDir)
+      await excludeFromBackup(AUTO_EXPORT_CFG_FILE)
+      await excludeFromBackup(docDir.replace(/\/Documents\/?$/, '/Library/WebKit'))
 
       // Nudge iOS to show the Local Network prompt so same-WiFi peers connect
       // directly (see modules/local-network). Fire-and-forget; no-op off iOS.
