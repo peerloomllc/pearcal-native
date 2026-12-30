@@ -11,11 +11,16 @@ const { eventIdFromKey } = require('./eventTombstone.js')
 const { CALENDAR_KEY_PREFIX } = require('./calendars.js')
 const { SUBSCRIPTION_KEY_PREFIX } = require('./webCalendars.js')
 
+// This device's copy is dated more than a day ahead, so its date does not say
+// that it is the newer one.
+const datedAhead = (local, incoming, now = Date.now()) =>
+  (local?.updatedAt ?? 0) > now + 24 * 60 * 60 * 1000 && local.updatedAt !== incoming.updatedAt
+
 // Copy an event from the view, unless this device already has it as new or newer.
 function shouldCopyEvent (local, incoming, groupId) {
   if (!local) return true
   if (!(local.groups ?? []).includes(groupId)) return true
-  return (local.updatedAt ?? 0) < (incoming.updatedAt ?? 0)
+  return (local.updatedAt ?? 0) < (incoming.updatedAt ?? 0) || datedAhead(local, incoming)
 }
 
 // An event listed locally for this calendar but absent from its view was deleted
@@ -72,4 +77,4 @@ function wasDeletedOnSibling (type, local, marker) {
   return isPublished(type, local, marker)
 }
 
-module.exports = { shouldCopyEvent, wasDeletedWhileAway, personalRowType, publishedKey, shouldCopyPersonal, wasDeletedOnSibling }
+module.exports = { shouldCopyEvent, datedAhead, wasDeletedWhileAway, personalRowType, publishedKey, shouldCopyPersonal, wasDeletedOnSibling }

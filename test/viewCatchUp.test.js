@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert')
-const { shouldCopyEvent, wasDeletedWhileAway, personalRowType, publishedKey, shouldCopyPersonal, wasDeletedOnSibling } = require('../src/lib/viewCatchUp.js')
+const { shouldCopyEvent, datedAhead, wasDeletedWhileAway, personalRowType, publishedKey, shouldCopyPersonal, wasDeletedOnSibling } = require('../src/lib/viewCatchUp.js')
 
 test('an event this device lacks, or has in an older version, is copied', () => {
   assert.equal(shouldCopyEvent(null, { updatedAt: 5 }, 'g'), true)
@@ -54,4 +54,13 @@ test('only a row the personal base had counts as deleted on another device', () 
   assert.equal(wasDeletedOnSibling('event', { updatedAt: 5, groups: ['g'] }, { updatedAt: 5 }), false)
   assert.equal(wasDeletedOnSibling('event', { updatedAt: 5, isShadow: true }, { updatedAt: 5 }), false)
   assert.equal(wasDeletedOnSibling('reminders', [1], { token: '[1]' }), true)
+})
+
+test('a copy dated far ahead does not hide the one in the calendar', () => {
+  const now = Date.now()
+  const ahead = now + 100 * 24 * 60 * 60 * 1000
+  assert.equal(shouldCopyEvent({ groups: ['g'], updatedAt: ahead }, { updatedAt: now }, 'g'), true)
+  assert.equal(shouldCopyEvent({ groups: ['g'], updatedAt: ahead }, { updatedAt: ahead }, 'g'), false)
+  assert.equal(shouldCopyEvent({ groups: ['g'], updatedAt: now + 60000 }, { updatedAt: now }, 'g'), false)
+  assert.equal(datedAhead(undefined, { updatedAt: now }), false)
 })

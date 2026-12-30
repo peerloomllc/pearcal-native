@@ -60,4 +60,82 @@ function needsSelfRepair (viewGroup, selfId) {
   return true
 }
 
-module.exports = { memberMergeRecord, withViewMembers, withViewLook, outgoingLook, needsSelfRepair }
+// The stored row after a put, or null when a newer one stays. Every version
+// computes this the same way, so it must not look at anything but these two.
+function putRow (existing, { type, value }) {
+  if (existing?.updatedAt && value.updatedAt && value.updatedAt < existing.updatedAt) return null
+  return type === 'group' && existing ? mergeGroupPut(existing, value) : value
+}
+
+// Preserve metadata AND merge members from the existing record, so that
+// broadcastSelf (which only carries the joiner's member data) can't wipe group
+// metadata or other members via LWW.
+function mergeGroupPut (existing, incoming) {
+  const existMembers = existing.members ?? []
+  const incMembers = incoming.members ?? []
+  const existRemoved = existing.removedMembers ?? []
+  const incRemoved = incoming.removedMembers ?? []
+  // Determine if incoming record is authoritative (sent by owner with full member list)
+  // vs a broadcastSelf (joiner sending only their own member record).
+  // Owner records include the owner in members[]; broadcastSelf does not.
+  const ownerId = incoming.ownerId || existing.ownerId
+  const isAuthoritative = ownerId && incMembers.some(m => m.id === ownerId)
+  let merged, mergedRemoved
+  if (isAuthoritative) {
+    // Owner speaks with full authority: trust incoming members AND
+    // removedMembers lists. Approving a rejoin needs the previously-
+    // removed entry actually gone, which a union against the old view
+    // would silently undo.
+    const incRemovedIds = new Set(incRemoved.map(m => m.id ?? m))
+    merged = incMembers.filter(m => !incRemovedIds.has(m.id))
+    const activeIds = new Set(merged.map(m => m.id))
+    mergedRemoved = incRemoved.filter(m => !activeIds.has(m.id ?? m))
+  } else {
+    // broadcastSelf: union members so partial records don't wipe others,
+    // and keep existing removedMembers entries so a stale broadcastSelf
+    // from a kicked member can't resurrect themselves.
+    const removedMap = new Map()
+    for (const m of existRemoved) removedMap.set(m.id ?? m, m)
+    for (const m of incRemoved) removedMap.set(m.id ?? m, m)
+    const removedIds = new Set(removedMap.keys())
+    const incIds = new Set(incMembers.map(m => m.id))
+    merged = [...incMembers, ...existMembers.filter(m => !incIds.has(m.id))]
+      .filter(m => !removedIds.has(m.id))
+    const activeIds = new Set(merged.map(m => m.id))
+    mergedRemoved = [...removedMap.values()].filter(m => !activeIds.has(m.id ?? m))
+  }
+  return {
+    ...incoming,
+    // Non-authoritative (broadcastSelf) writes carry the joiner's
+    // local-cached ownerId, which may be the invite link's
+    // `inviter` field - a publicKey, not a profile id. Preserve
+    // the existing ownerId and governance fields so a joiner's
+    // broadcast can't wipe admins, pendingInvites or promotion history.
+    ownerId: isAuthoritative
+      ? (incoming.ownerId || existing.ownerId)
+      : (existing.ownerId || incoming.ownerId),
+    admins: isAuthoritative
+      ? (incoming.admins ?? existing.admins)
+      : existing.admins,
+    pendingInvites: isAuthoritative
+      ? (incoming.pendingInvites ?? existing.pendingInvites)
+      : existing.pendingInvites,
+    lastOwnerActivityTs: isAuthoritative
+      ? (incoming.lastOwnerActivityTs ?? existing.lastOwnerActivityTs)
+      : existing.lastOwnerActivityTs,
+    lastPromoteTs: isAuthoritative
+      ? (incoming.lastPromoteTs ?? existing.lastPromoteTs)
+      : existing.lastPromoteTs,
+    promotionLog: isAuthoritative
+      ? (incoming.promotionLog ?? existing.promotionLog)
+      : existing.promotionLog,
+    color: incoming.color || existing.color,
+    name:  incoming.name  || existing.name,
+    emoji: incoming.emoji || existing.emoji,
+    icon:  incoming.icon  ?? existing.icon,
+    members: merged,
+    removedMembers: mergedRemoved,
+  }
+}
+
+module.exports = { putRow, memberMergeRecord, withViewMembers, withViewLook, outgoingLook, needsSelfRepair }

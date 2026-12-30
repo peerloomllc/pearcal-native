@@ -2,6 +2,18 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-29 - What a device stores and what it uses of a shared calendar are two things
+Tier: T3.
+Context: All devices in a calendar must store the same thing, also across versions. A rule that only newer versions know therefore cannot change what is stored.
+Choice:
+- `apply()` stores every entry exactly as before (`putRow` in `src/lib/groupMemberMerge.js`). The rules in `src/lib/whoWrote.js` decide what a device copies into its own data. They look at who wrote the entry and at what this device already uses.
+- When the two differ, `refused:{groupId}:{key}` holds the row this device uses instead. It counts only while exactly that stored row is there, so it cannot hide anything newer. Read shared calendars through `groupInUse`, `rowInUse` and `rowsInUse`, not from `base.view`.
+- Entries carry `who`: the identity behind the writing device and, once per start, the person's other devices. Older versions ignore it and it is never stored in the view. Unknown writers are accepted as before.
+- The device of an event's creator, or of the calendar's owner, writes its version again when the stored one differs (`putBack`, at most 5 times a day per calendar).
+- A device that skipped entries compares the stored calendar with what it had (`keepMine`) before anything else changes its own copy.
+Alternatives considered: Skipping entries in `apply()` - rejected, versions would store different calendars for good. A new kind of entry - rejected, older versions would skip it.
+Consequences: Anything that decides what goes into the view must not use the new rules or anything they keep. A new entry type needs a look at `rowType` and `takePut`. 2000 entries at once take about 0.7 s longer. `test/harness/two-versions.js` runs an older release and this one in the same calendar.
+
 ## 2026-12-29 - Devices that are already linked move to an encrypted store
 Tier: T3.
 Context: The store of devices linked before the entry below has no encryption, and Autobase cannot add it to one that exists.
