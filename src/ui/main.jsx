@@ -99,6 +99,7 @@ const db = {
   getReminders:  (id)     => window.__pearDB.call('getReminders', id),
   getLogTail:    ()       => window.__pearDB.call('getLogTail'),
   putReminders:  (id, r)  => window.__pearDB.call('putReminders', id, r),
+  getRemindersUntil: ()   => window.__pearDB.call('getRemindersUntil'),
   getRsvp:       (eid, mid)       => window.__pearDB.call('getRsvp', eid, mid),
   listRsvps:     (eid)            => window.__pearDB.call('listRsvps', eid),
   listMyRsvps:   ()               => window.__pearDB.call('listMyRsvps'),
@@ -167,10 +168,9 @@ const db = {
   removeDeviceFromList: (k) => window.__pearDB.call('removeDeviceFromList', k),
 }
 
-// Trailing-edge debounce for reconcile (TODO #82 Phase 2). Rapid back-to-back
-// saves (e.g. user creates event → immediately edits) collapse into one pass
-// that runs against the final state, instead of two interleaving passes that
-// race over the same fixed alarm-ID range.
+// The worklet works out the reminders after every change by itself (TODO #276).
+// The screen asks for it too when it knows more: after a save, on return to the
+// app and when the time zone changed. Debounced, so a burst is one pass.
 //
 // Every reconcile pass forwards the WebView's current IANA TZ to the bare
 // worklet. Chromium refreshes its TZ when the OS changes, but the bare
@@ -184,8 +184,7 @@ async function _runReconcile () {
   try {
     let tzName = null
     try { tzName = Intl.DateTimeFormat().resolvedOptions().timeZone } catch (_) {}
-    const triples = await window.__pearDB.call('computeUpcomingReminders', 50, tzName)
-    await window.__pearDB.call('reconcileSchedule', triples)
+    await window.__pearDB.call('refreshReminders', tzName)
   } catch (e) {
     console.warn('[notifs.reconcile]', e?.message)
   }
