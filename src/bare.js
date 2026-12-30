@@ -11082,6 +11082,9 @@ async function _doShutdown () {
   blind = null
   await closeStep('swarm', () => swarm && swarm.destroy())
   swarm = null
+  // Before the store: a calendar that is still open retries an entry it can no
+  // longer write forever, and nothing else gets to run.
+  await closeStep('calendars', () => Promise.all([...bases.values()].map(base => base.close())))
   await closeStep('store', () => store && store.close())
   store = null
   await closeStep('db', () => db && db.close())
