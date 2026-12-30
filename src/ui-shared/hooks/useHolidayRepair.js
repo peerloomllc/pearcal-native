@@ -27,6 +27,8 @@ export function useHolidayRepair (db, profile, events, setEvents, eventsReady) {
   useEffect(() => {
     if (done.current || !db || !profile) return
     if (eventsReady && !eventsReady.current) return
+    // `eventsReady` can turn true just before this list gets the events.
+    if (!events.length) return
     const codes = profile.holidayCountries ?? []
     done.current = true
     if (!codes.length) return
