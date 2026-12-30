@@ -8002,7 +8002,7 @@ async function appendOrHold (groupId, base, op) {
       await db.del(held + op.key)
       if (from) op = { ...op, key: 'events:' + from + ':' + earlier.value.id }
       // The others never had it: nothing to tell them.
-      if (!await groupMayHave(base, op.key)) return
+      if (!await groupMayHave(groupId, op.key)) return
     }
   }
   await db.put(held + op.key, op)
@@ -8011,10 +8011,11 @@ async function appendOrHold (groupId, base, op) {
 }
 
 // Whether the group has this row. "Yes" when that cannot be read right now.
-function groupMayHave (base, key) {
-  if (!base) return true
+function groupMayHave (groupId, key) {
+  // Right after joining the calendar can still be opening.
+  const opening = bases.has(groupId) ? null : _joinInFlight.get(groupId)
   return Promise.race([
-    base.view.get(key).then(n => !!n, () => true),
+    Promise.resolve(opening).then(() => bases.get(groupId).view.get(key)).then(n => !!n, () => true),
     new Promise(resolve => setTimeout(resolve, 2000, true)),
   ])
 }
