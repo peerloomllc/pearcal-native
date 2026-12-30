@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-30 - Nothing PearCal stores goes into a phone backup
+Tier: T3.
+Context: Android and iPhone put an app's data into their own backups unless the app says otherwise.
+Choice: Everything is left out, the same as in the other PeerLoom apps. Android: `data_extraction_rules.xml` (Android 12 and newer, cloud backup and direct move) and `backup_rules.xml` (older) exclude every domain. `allowBackup` stays on, because these rules only count with it. iPhone: `modules/backup-exclusion` marks the data folder, the export settings and the page's storage at every start, before the worklet opens them, and `WidgetCacheModule` marks the widget's file each time it writes it. The page's storage does not exist yet at the very first start, so it gets its mark at the second. It holds only three display settings.
+Alternatives considered: Leaving out only the keys - rejected, the store cannot be opened without them.
+Consequences: A new phone starts empty. People bring their calendars over by linking the new phone, or with their recovery phrase and a seeder. A file that is written again loses its mark on the iPhone, so a new file outside `Documents/pearcal` needs its own call. Copies made by older versions stay in the backup until the phone replaces them.
+
 ## 2026-12-30 - Linking asks on the old device and shows a number on both
 Tier: T3.
 Context: Linking gives the new device the identity, so a person should decide about it on the device that has it.
