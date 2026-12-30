@@ -3343,7 +3343,10 @@ async function listGroups () {
     // the sibling deleted the group, and the `del groupMembership` handler only
     // purges locally when we were kicked, never when the owner deleted it. The
     // UI renders one row per record, so a nameless husk shows as a blank row.
+    // With the pointer still there, the calendar's own record is on its way: a
+    // linked device stores the seed first (TODO #297).
     if (value?.id && !value.name && !value.ownerId) {
+      if (await db.get('personalGroups:' + value.id).catch(() => null)) continue
       console.log('[groups] dropping husk group record (no name/owner):', value.id)
       deleteGroup(value.id).catch(() => {})
       continue
