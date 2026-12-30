@@ -358,7 +358,8 @@ async function tryHandle (method, args, { getMainWindow, sendToast, requestQuit,
     case 'fetchCalendarUrl': {
       const { fetchCalendarText } = require('../../vendor/src/lib/webCalendars.js')
       // A throw rejects the renderer's call, which is how it learns the reason.
-      return { handled: true, result: await fetchCalendarText(args?.[0] ?? '') }
+      const resolve = async (host) => (await require('dns').promises.lookup(host, { all: true })).map(a => a.address)
+      return { handled: true, result: await fetchCalendarText(args?.[0] ?? '', { checkForwards: !!args?.[1]?.checkForwards, resolve }) }
     }
 
     case 'desktopGetAutoExport':

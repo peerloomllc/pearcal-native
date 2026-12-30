@@ -125,7 +125,7 @@ const db = {
   deleteSubscription:     (id) => window.__pearDB.call('deleteSubscription', id),
   getSubscriptionFeeds:   ()  => window.__pearDB.call('getSubscriptionFeeds'),
   putSubscriptionFeed:    (id, f) => window.__pearDB.call('putSubscriptionFeed', id, f),
-  fetchCalendarUrl:       (url) => window.__pearDB.call('fetchCalendarUrl', url),
+  fetchCalendarUrl:       (url, opts) => window.__pearDB.call('fetchCalendarUrl', url, opts),
   encryptBackup:          (text, pw) => window.__pearDB.call('encryptBackup', text, pw),
   decryptBackup:          (raw, pw)  => window.__pearDB.call('decryptBackup', raw, pw),
   // TODO #134 - the relay ENGINE was already here (prepack.js vendors src/, so

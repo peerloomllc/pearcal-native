@@ -64,7 +64,7 @@ export function useWebCalendars (db, notifs, defaultReminders) {
     setBusy(b => ({ ...b, [sub.id]: true }))
     let saved = null
     try {
-      const text = await db.fetchCalendarUrl(sub.url)
+      const text = await db.fetchCalendarUrl(sub.url, { checkForwards: !!sub.checkForwards })
       saved = { url: sub.url, text, fetchedAt: Date.now(), attemptedAt: Date.now() }
       await db.putSubscriptionFeed(sub.id, { url: sub.url, text, attemptedAt: saved.attemptedAt })
     } catch (e) {
