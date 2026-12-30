@@ -31,6 +31,7 @@ const { summariseSeederCoverage, seederCoverageLabel } = require('./lib/blindPee
 const { raceAppend, withTimeout, APPEND_TIMEOUT_MS } = require('./lib/appendTimeout.js')
 const { shouldSwallowFault, parseConflictLog } = require('./lib/conflictSeatbelt.js')
 const { guardOwnLog } = require('./lib/ownLog.js')
+const { wakeKnownWritersOnly } = require('./lib/knownWriters.js')
 const { badEntry, isWriterKey } = require('./lib/badEntry.js')
 const {
   rowType, isLocked, fitsCalendar, ownsMemberId, personOf, hasProof, mayActAs, takeEvent, takeGroup,
@@ -205,7 +206,7 @@ const flushStore = createStoreFlusher({ getStore: () => store, warn: console.war
 // Below APPEND_TIMEOUT_MS, so a write that waits for missing entries fails
 // instead of marking the base as broken.
 const OWN_LOG_WAIT_MS = 5000
-const newGuardedBase = (...args) => guardOwnLog(new Autobase(...args), { waitMs: OWN_LOG_WAIT_MS })
+const newGuardedBase = (...args) => wakeKnownWritersOnly(guardOwnLog(new Autobase(...args), { waitMs: OWN_LOG_WAIT_MS }))
 
 // The local database has a store of its own. Save it just as soon as the groups'
 // store, or a crash leaves an event that others have but this device never shows.

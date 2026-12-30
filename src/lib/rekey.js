@@ -15,6 +15,7 @@
 
 const Autobase = require('autobase')
 const { guardOwnLog } = require('./ownLog.js')
+const { wakeKnownWritersOnly } = require('./knownWriters.js')
 const Hyperbee = require('hyperbee')
 const b4a      = require('b4a')
 
@@ -106,7 +107,7 @@ async function rekeyGroup ({ oldBase, oldGroupId, newGroupId, store, encryptionK
   }
   if (encryptionKey) baseOpts.encryptionKey = b4a.from(encryptionKey, 'hex')
   if (wakeup) baseOpts.wakeup = wakeup
-  const newBase = guardOwnLog(new Autobase(newStore, null, baseOpts), { waitMs: 5000 })
+  const newBase = wakeKnownWritersOnly(guardOwnLog(new Autobase(newStore, null, baseOpts), { waitMs: 5000 }))
   await newBase.ready()
 
   const newGroupKey  = b4a.toString(newBase.key, 'hex')

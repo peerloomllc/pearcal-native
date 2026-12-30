@@ -2,6 +2,12 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-30 - Announcements count only for devices a calendar knows
+Tier: T3.
+Context: Devices tell each other which device has something new (`protomux-wakeup`, since #211).
+Choice (`src/lib/knownWriters.js`): Every Autobase is wrapped once, right after it is made, and drops announcements about writers its calendar does not know. The same code as in `@peerloom/core`, change it there first.
+Consequences: Nothing changes between versions or in stored data. A device added later is opened by its `addWriter` entry, as before. Through a seeder there was nothing to fix: 6 of 6 rounds arrived within about 2 s, 3 of them with the seeder away for a while.
+
 ## 2026-12-30 - Web calendars: https first, and no forward into the home network
 Tier: T2.
 Context: The desktop app downloaded a web calendar from wherever its address led.
