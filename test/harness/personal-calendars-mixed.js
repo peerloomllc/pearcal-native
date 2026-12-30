@@ -1,5 +1,5 @@
 // TODO #189 compat: a linked device on an older release next to one on this
-// code. The older one must ignore personal-calendar ops, keep syncing events,
+// code. They link on the older release, then one updates. The older one must ignore personal-calendar ops, keep syncing events,
 // and leave an event's calendarId alone when it re-saves the event.
 //
 //   OLD_BARE=/path/to/v1.0.54/src/bare.js node test/harness/personal-calendars-mixed.js
@@ -10,12 +10,12 @@ async function main () {
   const oldBare = process.env.OLD_BARE
   if (!oldBare) { console.error('set OLD_BARE to an older src/bare.js'); process.exit(2) }
   const E = await createEngines({ prefix: 'pcal-mixed' })
-  const { peers, launch, check, until, finish } = E
+  const { peers, launch, stop, check, until, finish } = E
   try {
     await launch('OLD', { PEARCAL_E2E_BARE: oldBare })
-    await launch('NEW')
+    await launch('NEW', { PEARCAL_E2E_BARE: oldBare })
     const OLD = peers.OLD
-    const NEW = peers.NEW
+    let NEW = peers.NEW
     await OLD.call('updateProfile', { name: 'Old', onboardingComplete: true })
     await OLD.call('enablePersonalSync')
     const snap = await OLD.call('startPairing')
@@ -29,6 +29,9 @@ async function main () {
     // never sent (true for events too), so wait for it.
     const writable = await until(async () => (await NEW.call('getPersonalSyncStatus'))?.writable, 120000)
     check('new device can write to the personal base', !!writable)
+    await stop('NEW')
+    await launch('NEW')
+    NEW = peers.NEW
 
     const cal = await NEW.call('putPersonalCalendar', { name: 'Health', color: '#5DBF8A' })
     const ev = {

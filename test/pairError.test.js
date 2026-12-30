@@ -18,6 +18,16 @@ test('each pairing error gets its own plain text', async () => {
     [{ reason: 'primary_grant_error', message: 'no mnemonic on primary' }, /did not work/],
     [new Error('this device already has calendars under a different id'), /already has calendars/],
     [{ reason: 'update_needed' }, /needs an update/],
+    [new Error('pair_update_other'), /Your other device needs an update/],
+    [new Error('pair_update_this'), /This device needs an update/],
+    [{ role: 'secondary', reason: 'cancelled' }, /was cancelled/],
+    [new Error('pair_unreachable'), /Could not find/],
+    [new Error('pair_busy'), /already in use/],
+    [{ reason: 'tries' }, /too many times/],
+    [{ reason: 'lost' }, /connection was lost/],
+    [{ reason: 'closed' }, /Link closed/],
+    [new Error('pair_identity'), /did not work/],
+    [new Error('The corestore is closed'), /did not work/],
     [undefined, /did not work/],
   ]
   for (const [e, want] of cases) {
@@ -25,4 +35,11 @@ test('each pairing error gets its own plain text', async () => {
     assert.match(title, want)
     assert.ok(text)
   }
+})
+
+test('stopping it on this device shows nothing', async () => {
+  const { pairErrorText } = await lib
+  assert.equal(pairErrorText({ reason: 'stopped' }), null)
+  assert.equal(pairErrorText(new Error('pair_stopped')), null)
+  assert.equal(pairErrorText(new Error("Error invoking remote method 'bare-call': Error: pair_stopped")), null)
 })

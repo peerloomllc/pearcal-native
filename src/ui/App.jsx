@@ -35,6 +35,7 @@ import { useFormFields } from '../ui-shared/hooks/useFormFields.js'
 import { defaultReminders, defaultRemindersUpdate, deriveReminderLabel } from '../lib/reminders.js'
 import { FORM_FIELDS, hiddenFields, setFieldShown, remindersFilled } from '../ui-shared/lib/formFields.js'
 import { pairErrorText } from '../ui-shared/lib/pairError.js'
+import { useLinkConfirm, spacedNumber } from '../ui-shared/hooks/useLinkConfirm.js'
 import { deviceWaitsText } from '../ui-shared/lib/deviceWaits.js'
 import { isPairLink, linkQuestion, webLink } from '../ui-shared/lib/linkQuestion.js'
 import { START_OVER_LABEL, START_OVER_QUESTION, START_OVER_FAILED } from '../ui-shared/lib/startLinkingOver.js'
@@ -1895,6 +1896,13 @@ export default function App ({ db, notifs, sync }) {
     </div>
   )
 
+  // The page may have been loaded again while linking a device: back to the tab
+  // that shows it. The welcome screen looks for itself.
+  useEffect(() => {
+    if (!db || !ready || !profile?.onboardingComplete) return
+    db.getPairingStatus().then(s => { if (s?.active && !s.completed) setTab('profile') }).catch(() => {})
+  }, [ready])
+
   useEffect(() => {
     if (!ready || !profile || !profile.onboardingComplete) return
     if (profile.donationReminderShown) return
@@ -2393,6 +2401,7 @@ export default function App ({ db, notifs, sync }) {
             }} />
         )}
         {pendingLink && <LinkDeviceModal onConfirm={acceptPendingLink} onClose={() => setPendingLink(null)} />}
+        {ready && <LinkConfirm db={db} />}
         {pendingJoin && (
           <NicknameBeforeJoinSheet groupName={pendingJoin.groupName}
             defaultName={profile?.name ?? ''} closeRef={closePendingJoinRef}
@@ -4455,12 +4464,11 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
   const [pairInput, setPairInput] = useState('')
 
   // Expose a back-unwind hook so the App-level back handler pops the pair
-  // sub-screen before falling through to step-decrement. 'pair-waiting' is
-  // intentionally unbackable (we're mid-handshake). Returns true iff handled.
+  // sub-screen before falling through to step-decrement. Returns true iff handled.
   useEffect(() => {
     if (!closeOnboardSubModeRef) return
     closeOnboardSubModeRef.current = () => {
-      if (restoreMode === 'pair-waiting') return true  // swallow — mid-handshake
+      if (restoreMode === 'pair-waiting') { db.cancelPairing().catch(() => {}); return true }
       if (restoreMode === 'pair') {
         db.cancelPairing?.().catch(() => {})
         setRestoreMode('choose'); setRestoreError(null); setPairInput('')
@@ -4503,6 +4511,8 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
     emitter.on('pairingCompleted', onPairingCompleted)
     emitter.on('pairingFailed', onPairingFailed)
     emitter.on('pairingExpired', onPairingFailed)
+    // The page may have been loaded again while linking.
+    db.getPairingStatus().then(s => { if (s?.active) (s.completed ? onPairingCompleted : onPairingStarted)(s) }).catch(() => {})
     return () => {
       emitter.off('pairingStarted', onPairingStarted)
       emitter.off('pairingCompleted', onPairingCompleted)
@@ -4632,13 +4642,12 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
             // consuming a different link errors with "another pair session in
             // progress" until the timer fires.
             db.cancelPairing?.().catch(() => {})
+            if (restoreMode === 'pair-waiting') return // pairingFailed takes it from there
             setRestoreMode('choose'); setRestoreError(null); setPairInput('')
           }}
-          disabled={restoreMode === 'pair-waiting'}
           style={{ background:'none', border:'none', color:colors.text.muted, fontFamily:FONT,
-            fontSize:13, cursor:'pointer', padding:4,
-            opacity: restoreMode === 'pair-waiting' ? 0.4 : 1 }}>
-          Back
+            fontSize:13, cursor:'pointer', padding:4 }}>
+          {restoreMode === 'pair-waiting' ? 'Cancel' : 'Back'}
         </button>
       </div>
     ) : (
@@ -6751,6 +6760,29 @@ function LinkDeviceModal ({ onConfirm, onClose }) {
         <div style={{ marginTop:18, display:'flex', gap:10 }}>
           <Button variant="secondary" onClick={onClose} style={{ flex:1 }}>Cancel</Button>
           <Button data-haptic="medium" onClick={onConfirm} style={{ flex:1, border:`1px solid ${colors.primary}` }}>{confirmLabel}</Button>
+        </div>
+      </div>
+    </div>, document.body)
+}
+
+// Linking a device: the question with the number, or the number alone on the new
+// one. Above the code screen.
+function LinkConfirm ({ db }) {
+  const modal = useLinkConfirm(db)
+  useBackHandler(!!modal, () => modal.onClose())
+  if (!modal) return null
+  return createPortal(
+    <div data-testid="link-confirm" role="alertdialog" aria-label={modal.title}
+      style={{ position:'fixed', inset:0, zIndex:10000, display:'flex',
+        alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.55)', padding:24, fontFamily:FONT, animation:'pearFadeIn 180ms ease' }}>
+      <div style={{ background: colors.surface.elevated, borderRadius:14, padding:20, maxWidth:400, width:'100%', animation:'pearPopIn 200ms var(--easing)',
+        border:`1px solid ${colors.border}`, textAlign:'center' }}>
+        <div style={{ fontSize:16, color: colors.text.primary, marginBottom:8 }}>{modal.title}</div>
+        <div style={{ fontSize:13, color: colors.text.muted, lineHeight:1.5 }}>{modal.text}</div>
+        {modal.number && <div style={{ fontSize:38, fontWeight:600, letterSpacing:2, color: colors.text.primary, marginTop:12, fontVariantNumeric:'tabular-nums' }}>{spacedNumber(modal.number)}</div>}
+        <div style={{ marginTop:18, display:'flex', gap:10 }}>
+          <Button variant="secondary" onClick={modal.onClose} style={{ flex:1 }}>{modal.closeLabel}</Button>
+          {modal.onConfirm && <Button data-haptic="success" onClick={modal.onConfirm} style={{ flex:1, border:`1px solid ${colors.primary}` }}>{modal.confirmLabel}</Button>}
         </div>
       </div>
     </div>, document.body)
@@ -8955,7 +8987,10 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
     const onStarted = secondary(() => setLinkModal({ title: 'Linking...', text: 'Keep PearCal open on both devices.',
       onClose: () => { db.cancelPairing().catch(() => {}); close() } }))
     const onCompleted = secondary(() => setLinkModal({ title: 'Devices linked', onClose: close, closeLabel: 'OK' }))
-    const onFailed = data => setLinkModal({ ...pairErrorText(data), onClose: close, closeLabel: 'OK' })
+    const onFailed = data => {
+      const error = pairErrorText(data)
+      setLinkModal(error && { ...error, onClose: close, closeLabel: 'OK' })
+    }
     emitter.on('pairingStarted', onStarted)
     emitter.on('pairingCompleted', onCompleted)
     emitter.on('pairingFailed', onFailed)
@@ -8967,6 +9002,16 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       emitter.off('pairingExpired', onFailed)
     }
   }, [db, pairHost])
+
+  // The page may have been loaded again while linking: show the code, or that this
+  // device is linking.
+  useEffect(() => {
+    db.getPairingStatus().then(s => {
+      if (!s?.active || s.completed) return
+      if (s.role === 'primary') setPairHost({ url: s.url, expiresAt: s.expiresAt })
+      else emitter.emit('pairingStarted', s)
+    }).catch(() => {})
+  }, [])
 
   async function scanPairingCode () {
     qrScanModeRef.current = 'pair'

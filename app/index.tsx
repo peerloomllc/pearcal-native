@@ -96,6 +96,14 @@ function sendToWorklet (msg: object) {
   _worklet?.IPC.write(b4a.from(JSON.stringify(msg) + '\n'))
 }
 
+// A plain name for this device, for the question on the other one while linking.
+function deviceModel (): string {
+  const k: any = (Platform as any).constants || {}
+  if (Platform.OS !== 'android') return (Platform as any).isPad ? 'iPad' : 'iPhone'
+  const model = [k.Manufacturer, k.Model].filter(Boolean).join(' ').trim() || 'Android phone'
+  return model.charAt(0).toUpperCase() + model.slice(1)
+}
+
 // --- Automatic .ics export (TODO #187) --------------------------------------
 // Same model as PearCircle's auto-backup. The user picks a folder once and the
 // shell keeps one .ics file per chosen calendar there, rewritten a few seconds
@@ -999,7 +1007,7 @@ export default function Root () {
         // `shutdown` closed its DB, so re-init to reopen it; init() → 'ready'
         // then reaches THIS mount via _notifyReady.
         _workletStopping = false
-        sendToWorklet({ method: 'init', dataDir, platform: Platform.OS })
+        sendToWorklet({ method: 'init', dataDir, platform: Platform.OS, deviceName: deviceModel() })
         return
       }
       if (!_ensureWorkletStarted) {
@@ -1042,7 +1050,7 @@ export default function Root () {
         }
       })
 
-      onEvent('bareReady', () => sendToWorklet({ method: 'init', dataDir, platform: Platform.OS }))
+      onEvent('bareReady', () => sendToWorklet({ method: 'init', dataDir, platform: Platform.OS, deviceName: deviceModel() }))
       onEvent('appDataReset', (data: any) => {
         // The worklet has already wiped the data and re-init'd itself (TODO
         // #118). Two things it cannot do from in there, so they land here.
@@ -1115,6 +1123,9 @@ export default function Root () {
       onEvent('pairingCompleted', (data: any) => { _injectEvent?.('pairingCompleted', data) })
       onEvent('pairingFailed', (data: any) => { _injectEvent?.('pairingFailed', data) })
       onEvent('pairingExpired', (data: any) => { _injectEvent?.('pairingExpired', data) })
+      onEvent('pairingConfirm', (data: any) => { _injectEvent?.('pairingConfirm', data) })
+      onEvent('pairingConfirmGone', (data: any) => { _injectEvent?.('pairingConfirmGone', data) })
+      onEvent('pairingNumber', (data: any) => { _injectEvent?.('pairingNumber', data) })
 
       // Identity-scoped profile sync (TODO #11 follow-up). Fires when a
       // sibling device edits name/avatar so the UI re-reads profile state.

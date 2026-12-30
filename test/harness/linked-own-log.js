@@ -54,8 +54,6 @@ async function main () {
     await launch('phone', env); await launch('desk', env)
     await peers.phone.call('updateProfile', { name: 'Phone', onboardingComplete: true })
     await peers.phone.call('enablePersonalSync')
-    // An old device can only link to a store from before encryption.
-    if (OLD) { await stop('phone'); await launch('phone') }
     const family = await makeGroup('Family')
     // "Pair another device", then cancel: this creates the device's own base.
     await peers.desk.call('updateProfile', { name: 'Desk', onboardingComplete: true })
@@ -65,6 +63,7 @@ async function main () {
     check('linked', await link())
 
     if (OLD) {
+      await stop('phone'); await launch('phone')
       await restart()
       check('stuck: event leaves the device', !!await has(peers.phone, 'before-desk'))
       await until(async () => (await peers.desk.call('setDeviceNickname', 'Study PC').then(() => true, () => false)), 10000)

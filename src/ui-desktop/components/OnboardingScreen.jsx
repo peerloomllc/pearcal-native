@@ -66,6 +66,15 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile, openedLi
     }
   }, [updateProfile])
 
+  // The page may have been loaded again while linking.
+  useEffect(() => {
+    db?.getPairingStatus().then(s => {
+      if (!s?.active || s.role !== 'secondary') return
+      if (s.completed) emitter.emit('pairingCompleted', s)
+      else { setMode('pair'); setPairWaiting(true) }
+    }).catch(() => {})
+  }, [db])
+
   async function handleFreshFinish () {
     const trimmed = name.trim()
     if (!trimmed) { setErr('Enter a name to continue.'); return }

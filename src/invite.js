@@ -198,7 +198,8 @@ function _initials (name = '') {
  * Build a `pearcal://pair` URL that a secondary device redeems to join the
  * primary's identity. Embeds the pairing-topic key, a one-shot handshake
  * token, the primary's identityPublicKey (so the secondary can verify the
- * peer it connects to is the expected identity), and a hard expiry.
+ * peer it connects to is the expected identity), a hard expiry and `v=2`: the
+ * devices show a number and the primary asks first (src/lib/pairHandshake.js).
  *
  * @param {object} params
  * @param {string} params.topic       32-byte topic as hex (64 chars)
@@ -208,7 +209,7 @@ function _initials (name = '') {
  */
 export function buildPairLink ({ topic, handshake, identity, expiresMs }) {
   const params = new URLSearchParams({
-    topic, handshake, identity, expires: String(expiresMs),
+    topic, handshake, identity, expires: String(expiresMs), v: '2',
   })
   return `${PAIR_SCHEME}?${params.toString()}`
 }
@@ -218,7 +219,7 @@ export function buildPairLink ({ topic, handshake, identity, expiresMs }) {
  * `pear://pearcal/pair` legacy shape so future clients that need to pipe
  * the URL through the existing `pear://` Android intent filter still work.
  *
- * Returns `{ ok: true, topic, handshake, identity, expiresMs }` or
+ * Returns `{ ok: true, topic, handshake, identity, expiresMs, v }` or
  * `{ ok: false, error }`. Does NOT check `expiresMs` against wall-clock —
  * the caller decides how strict to be about stale links.
  */
@@ -244,7 +245,7 @@ export function parsePairLink (url) {
   if (!Number.isFinite(expiresMs) || expiresMs <= 0) {
     return { ok: false, error: 'invalid_expires' }
   }
-  return { ok: true, topic, handshake, identity, expiresMs }
+  return { ok: true, topic, handshake, identity, expiresMs, v: Number(u.searchParams.get('v')) }
 }
 
 /** Cheap discriminator used by the RN shell's deep-link router. */

@@ -86,7 +86,8 @@ require('../../vendor/src/bare.js')
 
 app.whenReady().then(() => {
   const dataDir = path.join(app.getPath('userData'), 'pearcal')
-  bridge.sendToBare({ method: 'init', dataDir, platform: 'desktop' })
+  const deviceName = { darwin: 'Mac', win32: 'Windows computer' }[process.platform] ?? 'Linux computer'
+  bridge.sendToBare({ method: 'init', dataDir, platform: 'desktop', deviceName })
   createWindow()
   createTray()
 

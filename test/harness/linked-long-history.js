@@ -71,8 +71,6 @@ async function main () {
     await launch('phone', CASE === 'repair' ? on(OLD) : env.phone); await start('desk')
     await peers.phone.call('updateProfile', { name: 'Phone', onboardingComplete: true })
     await peers.phone.call('enablePersonalSync')
-    // An old device can only link to a store from before encryption.
-    if (CASE === 'repair') await restart('phone')
     await peers.desk.call('updateProfile', { name: 'Desk', onboardingComplete: true })
     if (CASE !== 'healthy') {
       await peers.desk.call('enablePersonalSync')
@@ -80,6 +78,7 @@ async function main () {
     }
     await until(async () => { await peers.phone.call('setDeviceNickname', 'My phone').catch(() => {}); return (await peers.phone.call('listLinkedDevices')).some(d => d.nickname === 'My phone') }, 20000)
     check('linked', await link())
+    if (CASE === 'repair') await restart('phone')
     await restart('desk')
     if (CASE !== 'healthy') {
       await peers.phone.call('putEvent', ev('missed'))

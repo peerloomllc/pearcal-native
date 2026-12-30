@@ -73,6 +73,7 @@ const { LEFT_PREFIX, hasLeft, isNewJoin, leaveTime, joinTime } = require('./lib/
 const { startLogRing, readLogTail } = require('./lib/logRing.js')
 const { personalAddress, personalNamespace, joinedNamespace, joinedMeta, reusedOwnCore, holdsGrant } = require('./lib/personalNamespace.js')
 const { buildPersonalWriterRequest, checkPersonalWriterRequest } = require('./lib/personalWriterRequest.js')
+const { HEX64, pairCommit, pairMac, verifyPairMac, pairNumber, signPair, verifyPair, cleanDeviceName } = require('./lib/pairHandshake.js')
 const { createSharedCalendars } = require('./lib/sharedCalendars.js')
 const { signedLeave, leaveSigner } = require('./lib/leaveNotice.js')
 const { decideIndexerChange } = require('./lib/indexerPolicy.js')
@@ -162,6 +163,7 @@ let oldPersonalBase = null // the store this device moved off, see checkMove
 // Platform string ('ios' | 'android' | …) supplied by the RN shell on init.
 // Used to seed deviceMeta:{writerKey}.platform for the linked-devices list.
 let _platform = null
+let _deviceName = '' // what the shell calls this device, shown on the other one while linking
 let _logRing = null   // phone log file (TODO #152), started once in _doInit
 let buf = ''
 // TODO #130 — the off-LAN blind-relay privacy toggle, held in memory because the
@@ -336,7 +338,7 @@ ipc.on('data', chunk => {
         }
         continue
       }
-      if (msg.method === 'init') init(msg.dataDir, { platform: msg.platform })
+      if (msg.method === 'init') init(msg.dataDir, { platform: msg.platform, deviceName: msg.deviceName })
       else dispatch(msg.method, msg.args ?? [], msg.id)
     } catch(e) { console.error('IPC parse error:', e.message) }
   }
@@ -495,6 +497,7 @@ async function handle (method, args) {
     case 'getPersonalSyncStatus': return getPersonalSyncStatus()
     case 'startPairing':      return startPairing()
     case 'cancelPairing':     return cancelPairing()
+    case 'answerPairing':     return answerPairing(args[0], args[1] === true)
     case 'consumePairLink':   return consumePairLink(args[0])
     case 'getPairingStatus':  return getPairingStatus()
     case 'resetAppData':   return resetAppData(args[0] ?? {})
@@ -6596,48 +6599,62 @@ async function closePersonalBase () {
 // Two-device onboarding under a single identity. Primary device generates a
 // transient Hyperswarm topic + one-shot handshake token, displays the URL as a
 // QR / shareable text (UI in PR #C). Secondary device redeems the URL via
-// consumePairLink, handshakes over the `pearcal/device-pair` Protomux channel,
-// receives the mnemonic + personalBaseKey + group list in one round-trip, then
-// sends its personal-base writerKey back so the primary can addWriter it.
+// consumePairLink and both show the same number (src/lib/pairHandshake.js, over
+// the `pearcal/device-pair` Protomux channel). Once the person taps Link on the
+// primary, the secondary receives the mnemonic + personalBaseKey + group list,
+// then sends its personal-base writerKey back so the primary can addWriter it.
+//
+// A session is `bound` to the one connection whose number is on both screens.
+// Everything after that counts on that connection only.
 //
 // Per-group writerKeys stay on the writer-announce path (bare.js:~4243) — the
 // primary can't pre-grant them from the pair handshake because corestore
 // namespaces mint a distinct local writer key per group / per device.
 //
-// Single-use: handshake is consumed on first valid hello. 15-min expiry.
+// Links one device, or none after Cancel on the primary. 15-min expiry.
 const PAIR_EXPIRY_MS    = 15 * 60 * 1000
+// How long a secondary looks for the primary before it gives up. Once the number
+// is on both screens it waits for the person, as long as the link is valid.
+const PAIR_FIND_MS      = 90 * 1000
+// At least this long for the handover once the person tapped Link.
+const PAIR_HANDOVER_MS  = 2 * 60 * 1000
+// How many tries one link gets on each device.
+const PAIR_MAX_TRIES    = 10
 // Phase B: how long the primary keeps the pair session alive after `complete`
 // to receive + grant the secondary's per-group writer keys, and how long the
 // secondary waits for the ack before giving up (falls back to Phase A / C).
 const GROUP_WRITERS_WAIT_MS = 15 * 1000
 const PAIR_CHANNEL_PROTO = 'pearcal/device-pair'
 const PAIR_CHANNEL_ID    = Buffer.from('pearcal-device-pair-v1')
-// What this version can do, sent with the hello. encBase1: open an encrypted
+// What this version can do, sent with the reveal. encBase1: open an encrypted
 // personal base.
 const PAIR_CAPS = ['encBase1', ...(MOVE_LINKED_DEVICES ? [CAN_MOVE] : [])]
 let _pairSession = null
-// Live device-pair message channels (pairMsg), one per open connection, for
-// nudging the pairing `hello` over a REUSED connection (TODO #113).
+// Live device-pair channels, one per open connection: { pm: the message sender,
+// h: the connection's handshakeHash, remote: the other side's network key,
+// mine / theirs: an open hello2 we sent / answered }.
 const _pairChannels = new Set()
 
-// Send the pairing `hello` over every currently-open device-pair channel. The
-// per-connection channel's onopen fires once, at connection-establishment time,
-// so a secondary whose connection to the primary already existed (e.g. a shared
-// group) had no _pairSession when its channel opened and so never sent hello -
-// the pair then stalled until an unrelated reconnect. consumePairLink calls
-// this right after arming the session so the hello still goes out over the
-// reused connection. Idempotent (the primary handshake-gates a duplicate hello);
-// no-op unless we are a secondary mid-pair.
+// Ask over every currently-open device-pair channel. A channel's onopen fires
+// once, at connection-establishment time, so a secondary whose connection to the
+// primary already existed (e.g. a shared group) had no _pairSession then
+// (TODO #113). consumePairLink calls this right after arming the session.
 function broadcastPairHello () {
-  if (!(_pairSession && _pairSession.role === 'secondary' && !_pairSession.granted)) return
-  const hello = Buffer.from(JSON.stringify({
-    type: 'hello',
-    handshake: _pairSession.handshakeHex,
-    challenge: _pairSession.challengeHex,
-    caps: PAIR_CAPS,
-  }))
-  for (const pm of _pairChannels) { try { pm.send(hello) } catch (e) { /* channel closing */ } }
+  for (const chan of _pairChannels) _sendPairHello(chan)
 }
+
+function _pairSend (chan, m) {
+  try { chan.pm.send(Buffer.from(JSON.stringify(m))) } catch (e) { console.warn('[pair] send error:', e.message) }
+}
+const _pairMacFor = (chan, parts) => pairMac(sodium, _pairSession.handshakeHex, chan.h, parts)
+const _pairMacFits = (chan, parts, mac) => verifyPairMac(sodium, _pairSession.handshakeHex, chan.h, parts, mac)
+const _refusePair = (chan, reason) => _pairSend(chan, { type: 'refused2', reason, mac: _pairMacFor(chan, ['refused2', reason]) })
+
+// Same extra lookups as after a group join (src/lib/lookAgain.js).
+const pairLookAgain = createLookAgain({
+  getSwarm: () => swarm,
+  hasPeer: () => !_pairSession || !!_pairSession.bound,
+})
 
 // Pair URL helpers inlined here so bare.js can build/parse without requiring
 // src/invite.js — that file uses ES `export` syntax for the UI side and can't
@@ -6647,6 +6664,7 @@ function _buildPairLink ({ topic, handshake, identity, expiresMs }) {
     + '&handshake=' + handshake
     + '&identity=' + identity
     + '&expires=' + expiresMs
+    + '&v=2'
 }
 function _parsePairLink (url) {
   if (typeof url !== 'string') return { ok: false, error: 'invalid_url' }
@@ -6667,7 +6685,7 @@ function _parsePairLink (url) {
   if (!hex64.test(identity))  return { ok: false, error: 'invalid_identity' }
   const expiresMs = Number(expires)
   if (!Number.isFinite(expiresMs) || expiresMs <= 0) return { ok: false, error: 'invalid_expires' }
-  return { ok: true, topic, handshake, identity, expiresMs }
+  return { ok: true, topic, handshake, identity, expiresMs, v: Number(params.v) }
 }
 
 function _hex32 () {
@@ -6691,11 +6709,49 @@ function groupSwarmTopic (groupKey, encryptionKey) {
 
 function _clearPairSession () {
   if (!_pairSession) return
-  if (_pairSession.expiryTimer) clearTimeout(_pairSession.expiryTimer)
-  if (_pairSession.groupWritersTimer) clearTimeout(_pairSession.groupWritersTimer)
-  const topic = _pairSession.topicBuf
+  const { expiryTimer, findTimer, groupWritersTimer, topicBuf: topic, confirm, approved, number } = _pairSession
+  if (expiryTimer) clearTimeout(expiryTimer)
+  if (findTimer) clearTimeout(findTimer)
+  if (groupWritersTimer) clearTimeout(groupWritersTimer)
+  pairLookAgain.stop('pair')
   _pairSession = null
   if (topic && swarm) swarm.leave(topic).catch(() => {})
+  if (confirm && !approved) _emitPair('pairingConfirmGone', { id: confirm.id })
+  if (number) _emitPair('pairingNumber', { number: null })
+}
+
+// Ends the session with a reason the UI knows (src/ui-shared/lib/pairError.js).
+// On the secondary it also ends the waiting consumePairLink.
+function _failPair (reason) {
+  const { role, reject } = _pairSession
+  _clearPairSession()
+  _emitPair('pairingFailed', { role, reason })
+  reject?.(new Error('pair_' + reason))
+}
+
+// (Re)starts the session's time limit.
+function _limitPair (sess, ms) {
+  clearTimeout(sess.expiryTimer)
+  sess.expiryTimer = setTimeout(() => {
+    if (_pairSession !== sess) return
+    console.log('[pair] session expired')
+    if (sess.approved || sess.granted) return _failPair('lost')
+    if (sess.role === 'secondary') return _failPair('expired')
+    _emitPair('pairingExpired', {})
+    _clearPairSession()
+  }, ms)
+}
+
+// The person tapped Link: the rest must not be cut off by a link that is about
+// to expire.
+const _limitHandover = (sess) => _limitPair(sess, Math.max(sess.expiresAt - Date.now(), PAIR_HANDOVER_MS))
+
+// Secondary: give up when the primary is not found.
+function _limitFind (sess) {
+  clearTimeout(sess.findTimer)
+  sess.findTimer = setTimeout(() => {
+    if (_pairSession === sess && !sess.bound) _failPair('unreachable')
+  }, PAIR_FIND_MS)
 }
 
 function _emitPair (event, data) {
@@ -6706,8 +6762,10 @@ function _emitPair (event, data) {
 // the UI to encode as QR / share sheet (UI layer not in PR #B). Must be called
 // after enablePersonalSync — the secondary needs a personalBaseKey to receive.
 async function startPairing () {
+  // Linked, only waiting for the group writer keys: this link is used up.
+  if (_pairSession?.completed) _clearPairSession()
   if (_pairSession) {
-    if (_pairSession.role === 'primary') return _pairSessionSnapshot()
+    if (_pairSession.role === 'primary' && !_pairSession.approved) return _pairSessionSnapshot()
     throw new Error('startPairing: another pair session in progress (role=' + _pairSession.role + ')')
   }
   if (!swarm) throw new Error('startPairing: swarm not ready')
@@ -6728,38 +6786,49 @@ async function startPairing () {
     topicHex, handshakeHex, identityHex, expiresAt, topicBuf,
     personalBaseKey: personalMeta.value.key,
     personalBaseEnc: personalMeta.value.enc ?? null,
-    expiryTimer: setTimeout(() => {
-      if (_pairSession?.handshakeHex === handshakeHex) {
-        console.log('[pair] session expired')
-        _emitPair('pairingExpired', { handshake: handshakeHex })
-        _clearPairSession()
-      }
-    }, PAIR_EXPIRY_MS),
+    tries: 0,
   }
+  _limitPair(_pairSession, PAIR_EXPIRY_MS)
 
   try { swarm.join(topicBuf, { server: true, client: true }) }
   catch (e) {
     _clearPairSession()
     throw e
   }
+  pairLookAgain.start('pair', topicBuf)
   _emitPair('pairingStarted', _pairSessionSnapshot())
   return _pairSessionSnapshot()
 }
 
+// Also what a page that was loaded again needs: the open question (primary) or the
+// number (secondary), and whether the devices are linked already.
 function _pairSessionSnapshot () {
   if (!_pairSession) return { active: false }
-  const { role, topicHex, handshakeHex, identityHex, expiresAt } = _pairSession
+  const { role, topicHex, handshakeHex, identityHex, expiresAt, confirm, approved, number, completed } = _pairSession
   const url = role === 'primary'
     ? _buildPairLink({ topic: topicHex, handshake: handshakeHex, identity: identityHex, expiresMs: expiresAt })
     : null
-  return { active: true, role, url, expiresAt }
+  return {
+    active: true, role, url, expiresAt,
+    ...(confirm && !approved ? { confirm } : {}),
+    ...(number ? { number } : {}),
+    ...(completed ? { completed: true } : {}),
+  }
 }
 
 async function cancelPairing () {
-  if (!_pairSession) return { active: false }
-  const snap = { active: false, role: _pairSession.role }
-  _clearPairSession()
-  return snap
+  const sess = _pairSession
+  if (!sess) return { active: false }
+  // Too late: the devices are handing over.
+  if (sess.approved ? !sess.completed : sess.granted && !sess.installed) return _pairSessionSnapshot()
+  if (sess.role === 'secondary' && !sess.completed) {
+    if (sess.bound && !sess.granted) _pairSend(sess.bound, { type: 'bye' })
+    _failPair('stopped')
+  } else {
+    if (sess.confirm && !sess.completed) _refusePair(sess.bound, 'cancelled')
+    _clearPairSession()
+  }
+  return { active: false, role: sess.role }
 }
 
 function getPairingStatus () { return _pairSessionSnapshot() }
@@ -6768,88 +6837,184 @@ function getPairingStatus () { return _pairSessionSnapshot() }
 // pair swarm topic, and waits for the primary's `granted` reply to install the
 // mnemonic + open the personal base. Returns when `complete` arrives from the
 // primary (pair fully done) or rejects on expiry / mismatch / verify failure.
+// That can take as long as the link is valid: a person answers on the primary.
 async function consumePairLink (url) {
+  if (_pairSession?.completed) _clearPairSession()
   if (_pairSession) throw new Error('consumePairLink: another pair session in progress')
   if (!swarm) throw new Error('consumePairLink: swarm not ready')
   const parsed = _parsePairLink(url)
   if (!parsed.ok) throw new Error('consumePairLink: ' + parsed.error)
-  const { topic, handshake, identity, expiresMs } = parsed
+  const { topic, handshake, identity, expiresMs, v } = parsed
+  if (v !== 2) throw new Error(v > 2 ? 'pair_update_this' : 'pair_update_other')
   if (Date.now() >= expiresMs) throw new Error('consumePairLink: link expired')
   await refuseOtherIdentity(b4a.from(identity, 'hex'))
   await _moveRun
+  const localKey = personalBase?.local?.key && b4a.toString(personalBase.local.key, 'hex')
+  const nickname = localKey && (await db.get('deviceMeta:' + localKey).catch(() => null))?.value?.nickname
   if (_pairSession) throw new Error('consumePairLink: another pair session in progress')
 
   const topicBuf = b4a.from(topic, 'hex')
-  const challengeHex = _hex32()
   const completionPromise = new Promise((resolve, reject) => {
     _pairSession = {
       role: 'secondary',
       topicHex: topic, handshakeHex: handshake, identityHex: identity,
-      expiresAt: expiresMs, topicBuf, challengeHex,
+      expiresAt: expiresMs, topicBuf,
+      deviceName: cleanDeviceName(nickname || _deviceName),
       groupsReceived: null,
+      tries: 0,
       resolve, reject,
-      expiryTimer: setTimeout(() => {
-        if (_pairSession?.handshakeHex === handshake) {
-          const err = new Error('pair_expired')
-          _emitPair('pairingFailed', { reason: 'expired', handshake })
-          reject(err)
-          _clearPairSession()
-        }
-      }, Math.max(0, expiresMs - Date.now())),
     }
   })
+  _limitPair(_pairSession, Math.max(0, expiresMs - Date.now()))
+  _limitFind(_pairSession)
 
   try { swarm.join(topicBuf, { server: true, client: true }) }
   catch (e) {
     _clearPairSession()
     throw e
   }
+  pairLookAgain.start('pair', topicBuf)
   _emitPair('pairingStarted', _pairSessionSnapshot())
-  // Nudge the hello over any connection to the primary we ALREADY had open
+  // Ask over any connection to the primary we ALREADY had open
   // (reused connection); the fresh-connection path is covered by onopen (#113).
   broadcastPairHello()
   return completionPromise
 }
 
-// Primary: handle hello from secondary. Verifies handshake, signs the
-// secondary's challenge with our identityKeyPair so the secondary can verify
-// we're the expected identity, and replies with the mnemonic + personal base
-// key + group list in one message.
-async function _handlePairHello (parsed, replySend) {
-  if (_pairSession?.role !== 'primary') return
-  if (parsed.handshake !== _pairSession.handshakeHex) {
-    console.warn('[pair] hello with wrong handshake, dropping')
-    return
-  }
-  if (Date.now() >= _pairSession.expiresAt) {
-    _emitPair('pairingExpired', { handshake: _pairSession.handshakeHex })
-    _clearPairSession()
-    return
-  }
-  if (_pairSession.handshakeConsumed) {
-    console.warn('[pair] handshake already consumed, dropping duplicate hello')
-    return
-  }
+// Secondary: ask on this connection.
+function _sendPairHello (chan) {
+  const sess = _pairSession
+  if (sess?.role !== 'secondary' || sess.bound || sess.granted || !chan.h) return
+  const nS = _hex32()
+  const commit = pairCommit(sodium, nS)
+  chan.mine = { sess, nS, commit }
+  _pairSend(chan, { type: 'hello2', commit, mac: _pairMacFor(chan, ['hello2', commit]) })
+}
+
+// Primary: a device that knows the link.
+function _handlePairHello (m, chan) {
+  const sess = _pairSession
+  if (sess?.role !== 'primary' || Date.now() >= sess.expiresAt) return
+  if (!HEX64.test(m.commit) || !_pairMacFits(chan, ['hello2', m.commit], m.mac)) return
+  if (++sess.tries > PAIR_MAX_TRIES) return _failPair('tries')
+  const nP = _hex32()
+  chan.theirs = { sess, commit: m.commit, nP }
+  _pairSend(chan, { type: 'ready', nP, mac: _pairMacFor(chan, ['ready', m.commit, nP]) })
+}
+
+// Primary: a version from before the number. It has to update first.
+function _handleOldPairHello (parsed, chan) {
+  const sess = _pairSession
+  if (sess?.role !== 'primary' || sess.approved || parsed.handshake !== sess.handshakeHex) return
+  _pairSend(chan, { type: 'error', reason: 'update_needed', message: 'Update PearCal on this device first.' })
+  _failPair('update_needed')
+}
+
+// Secondary: the primary knows the link too. Show the number and say who we are.
+function _handlePairReady (m, chan) {
+  const sess = _pairSession
+  const mine = chan.mine
+  if (sess?.role !== 'secondary' || sess.bound || sess.granted || mine?.sess !== sess) return
+  if (!HEX64.test(m.nP) || !_pairMacFits(chan, ['ready', mine.commit, m.nP], m.mac)) return
+  if (++sess.tries > PAIR_MAX_TRIES) return _failPair('tries')
+  clearTimeout(sess.findTimer)
+  sess.bound = chan
+  sess.nS = mine.nS
+  sess.nP = m.nP
+  sess.number = pairNumber(sodium, sess.handshakeHex, chan.h, mine.nS, m.nP)
+  const name = sess.deviceName
+  const platform = _platform ?? ''
+  _pairSend(chan, {
+    type: 'reveal', nS: mine.nS, name, platform, caps: PAIR_CAPS,
+    mac: _pairMacFor(chan, ['reveal', mine.commit, m.nP, mine.nS, name, platform, PAIR_CAPS]),
+  })
+  _emitPair('pairingNumber', { number: sess.number })
+}
+
+// Primary: the number is known on both sides, so ask the person.
+async function _handlePairReveal (m, chan) {
+  const sess = _pairSession
+  const theirs = chan.theirs
+  if (sess?.role !== 'primary' || theirs?.sess !== sess || Date.now() >= sess.expiresAt) return
+  if (!HEX64.test(m.nS) || pairCommit(sodium, m.nS) !== theirs.commit) return
+  if (!_pairMacFits(chan, ['reveal', theirs.commit, theirs.nP, m.nS, m.name, m.platform, m.caps], m.mac)) return
+  chan.theirs = null
   // An older version would open the encrypted base without its key, or stay
   // behind on one that the other devices are moving off.
-  const needed = _pairSession.personalBaseEnc ? 'encBase1' : (await movesOf(personalBase)).length ? CAN_MOVE : null
-  if (_pairSession?.role !== 'primary') return
-  if (needed && !(Array.isArray(parsed.caps) && parsed.caps.includes(needed))) {
-    replySend({ type: 'error', reason: 'update_needed', message: 'Update PearCal on this device first.' })
-    _emitPair('pairingFailed', { reason: 'update_needed' })
-    _clearPairSession()
-    return
+  const needed = sess.personalBaseEnc ? 'encBase1' : (await movesOf(personalBase)).length ? CAN_MOVE : null
+  if (_pairSession !== sess || !_pairChannels.has(chan)) return
+  // The same device on a new connection takes over. Any other device is too late.
+  if (sess.approved || (sess.bound && sess.bound.remote !== chan.remote)) return _refusePair(chan, 'busy')
+  if (needed && !(Array.isArray(m.caps) && m.caps.includes(needed))) {
+    _refusePair(chan, 'update_this')
+    return _failPair('update_needed')
   }
-  _pairSession.handshakeConsumed = true
+  sess.bound = chan
+  sess.nS = m.nS
+  sess.nP = theirs.nP
+  sess.confirm = {
+    id: _hex32().slice(0, 16),
+    name: cleanDeviceName(m.name),
+    platform: cleanDeviceName(m.platform),
+    number: pairNumber(sodium, sess.handshakeHex, chan.h, m.nS, theirs.nP),
+  }
+  _emitPair('pairingConfirm', sess.confirm)
+}
 
+// Primary: the person's answer to `pairingConfirm`. ok: false when the question is
+// out of date. No closes the link for good.
+async function answerPairing (id, yes) {
+  const sess = _pairSession
+  if (!sess?.confirm || sess.confirm.id !== id || sess.approved || Date.now() >= sess.expiresAt) return { ok: false }
+  if (!yes) {
+    _refusePair(sess.bound, 'cancelled')
+    _failPair('closed')
+    return { ok: true }
+  }
+  sess.approved = true
+  _limitHandover(sess)
+  await _sendPairGranted(sess, sess.bound)
+  return { ok: true }
+}
+
+// Secondary: a refusal from a device that knows the link.
+function _handlePairRefused (m, chan) {
+  if (_pairSession?.role !== 'secondary' || _pairSession.granted) return
+  if (typeof m.reason !== 'string' || !_pairMacFits(chan, ['refused2', m.reason], m.mac)) return
+  _failPair(['busy', 'update_this'].includes(m.reason) ? m.reason : 'cancelled')
+}
+
+// The bound connection ended, or the secondary cancelled. Before the tap on Link
+// the secondary may ask again with the same link and gets a new number.
+function _unbindPair (chan) {
+  const sess = _pairSession
+  // Once granted, the secondary asks for write access by itself (TODO #209).
+  if (!sess || sess.bound !== chan || sess.completed || sess.granted) return
+  if (sess.approved) return _failPair('lost')
+  sess.bound = null
+  if (sess.role === 'primary') {
+    const { id } = sess.confirm
+    sess.confirm = null
+    _emitPair('pairingConfirmGone', { id })
+  } else {
+    sess.number = null
+    _emitPair('pairingNumber', { number: null })
+    _limitFind(sess)
+  }
+  pairLookAgain.start('pair', sess.topicBuf)
+  broadcastPairHello()
+}
+
+// Primary: hand over. Signs the connection and both numbers with our
+// identityKeyPair so the secondary can verify we're the identity in the link, and
+// sends the mnemonic + personal base key + group list in one message.
+async function _sendPairGranted (sess, chan) {
   try {
     const mnemonic = await nativeRequest('getMnemonic')
     if (!mnemonic) throw new Error('no mnemonic on primary')
 
     await ensureIdentity()
-    const challengeBuf = b4a.from(parsed.challenge, 'hex')
-    const sig = b4a.alloc(sodium.crypto_sign_BYTES)
-    sodium.crypto_sign_detached(sig, challengeBuf, _identity.identityKeyPair.secretKey)
+    const identitySignature = signPair(sodium, chan.h, sess.nS, sess.nP, _identity.identityKeyPair.secretKey)
 
     const myProfile = await getProfile().catch(() => null)
     const myIdentityHex = b4a.toString(_identity.identityPublicKey, 'hex')
@@ -6904,17 +7069,19 @@ async function _handlePairHello (parsed, replySend) {
     const granted = {
       type: 'granted',
       mnemonic,
-      personalBaseKey: _pairSession.personalBaseKey,
-      ...(_pairSession.personalBaseEnc ? { personalBaseEnc: _pairSession.personalBaseEnc } : {}),
-      identitySignature: b4a.toString(sig, 'hex'),
-      identityPublicKey: myIdentityHex,
+      personalBaseKey: sess.personalBaseKey,
+      ...(sess.personalBaseEnc ? { personalBaseEnc: sess.personalBaseEnc } : {}),
+      identitySignature,
       groups,
       siblings,
     }
-    replySend(granted)
+    if (_pairSession !== sess) return
+    _pairSend(chan, granted)
     console.log('[pair] granted sent: groups=' + groups.length + ' siblings=' + siblings.length)
   } catch (e) {
-    console.error('[pair] hello handler error:', e.message)
+    console.error('[pair] grant error:', e.message)
+    if (_pairSession !== sess) return
+    _pairSend(chan, { type: 'error', reason: 'primary_grant_error', message: e.message })
     _emitPair('pairingFailed', { reason: 'primary_grant_error', message: e.message })
     _clearPairSession()
   }
@@ -6924,33 +7091,22 @@ async function _handlePairHello (parsed, replySend) {
 // persists the mnemonic, re-derives identity, seeds personalMeta:bootstrap,
 // opens the personal base, and replies with this device's personal writer key.
 async function _handlePairGranted (parsed, replySend) {
-  if (_pairSession?.role !== 'secondary') return
-  if (_pairSession.granted) return
-  if (Date.now() >= _pairSession.expiresAt) {
-    const err = new Error('pair_expired')
-    _pairSession.reject?.(err)
-    _emitPair('pairingFailed', { reason: 'expired' })
-    _clearPairSession()
-    return
+  const sess = _pairSession
+  if (sess?.role !== 'secondary' || sess.granted) return
+  if (!verifyPair(sodium, sess.bound.h, sess.nS, sess.nP, parsed.identitySignature, sess.identityHex)) {
+    replySend({ type: 'bye' })
+    return _failPair('identity')
   }
+  sess.granted = true
+  sess.groupsReceived = parsed.groups ?? []
+  _limitHandover(sess)
+  sess.number = null
+  _emitPair('pairingNumber', { number: null })
   try {
-    if (parsed.identityPublicKey !== _pairSession.identityHex) {
-      throw new Error('identity mismatch vs URL')
-    }
-    const sig = b4a.from(parsed.identitySignature, 'hex')
-    const challenge = b4a.from(_pairSession.challengeHex, 'hex')
-    const pk = b4a.from(_pairSession.identityHex, 'hex')
-    if (sig.length !== sodium.crypto_sign_BYTES || pk.length !== sodium.crypto_sign_PUBLICKEYBYTES) {
-      throw new Error('signature shape')
-    }
-    if (!sodium.crypto_sign_verify_detached(sig, challenge, pk)) {
-      throw new Error('signature verify failed')
-    }
-
     // Check the words before saving them: they belong to the identity in the
     // link, and this device has no calendars under another one.
     const granted = await IdentityKey.from({ mnemonic: parsed.mnemonic })
-    if (b4a.toString(granted.identityPublicKey, 'hex') !== _pairSession.identityHex.toLowerCase()) {
+    if (b4a.toString(granted.identityPublicKey, 'hex') !== sess.identityHex.toLowerCase()) {
       throw new Error('identity mismatch vs recovery phrase')
     }
     await refuseOtherIdentity(granted.identityPublicKey)
@@ -6999,8 +7155,6 @@ async function _handlePairGranted (parsed, replySend) {
     }
 
     const newDeviceKey = b4a.toString(personalBase.local.key, 'hex')
-    _pairSession.granted = true
-    _pairSession.groupsReceived = parsed.groups ?? []
     // Eager-write the siblings snapshot to local DB so the linked-devices
     // list shows the cohort immediately, without waiting for each writer's
     // hypercore to finish replicating. Apply branch's last-writer-wins guard
@@ -7024,13 +7178,15 @@ async function _handlePairGranted (parsed, replySend) {
     // the secondary with enough data to recover on next boot via
     // resumePendingPair(). Cleared in _handlePairComplete.
     await db.put('personalMeta:pendingGroups', {
-      groups: _pairSession.groupsReceived,
+      groups: sess.groupsReceived,
       ts: Date.now(),
     }).catch(() => {})
+    sess.installed = true
     replySend({ type: 'personalWriter', newDeviceKey })
     console.log('[pair] granted processed; personalWriter sent')
   } catch (e) {
     console.error('[pair] granted handler error:', e.message)
+    replySend({ type: 'bye' })
     _pairSession?.reject?.(e)
     _emitPair('pairingFailed', { reason: 'secondary_grant_error', message: e.message })
     _clearPairSession()
@@ -7041,8 +7197,7 @@ async function _handlePairGranted (parsed, replySend) {
 // base and sends complete. Group addWriters flow via the existing
 // writer-announce admission path once the secondary joins each group's swarm.
 async function _handlePairPersonalWriter (parsed, replySend) {
-  if (_pairSession?.role !== 'primary') return
-  if (!_pairSession.handshakeConsumed) return
+  if (_pairSession?.role !== 'primary' || !_pairSession.approved || _pairSession.completed) return
   const newDeviceKey = parsed.newDeviceKey
   if (!/^[0-9a-f]{64}$/i.test(newDeviceKey ?? '')) {
     console.warn('[pair] personalWriter: invalid newDeviceKey')
@@ -7067,6 +7222,7 @@ async function _handlePairPersonalWriter (parsed, replySend) {
     // (e.g. "Linux") rather than "Unnamed device" while the user hasn't
     // explicitly named it yet. No-op if already seeded.
     seedDeviceMetaIfNeeded().catch(e => console.warn('[pair] primary deviceMeta seed:', e.message))
+    if (_pairSession) _pairSession.completed = true
     replySend({ type: 'complete' })
     _emitPair('pairingCompleted', { role: 'primary' })
     send({ type: 'event', event: 'linkedDevicesChanged', data: null })
@@ -7099,7 +7255,7 @@ async function _handlePairPersonalWriter (parsed, replySend) {
 // round-trip. Only grants on groups the primary is itself a writer of; honors
 // kick blocks; idempotent via knownWriter. Acks so the secondary can stop.
 async function _handlePairGroupWriters (parsed, replySend) {
-  if (_pairSession?.role !== 'primary') return
+  if (_pairSession?.role !== 'primary' || !_pairSession.completed) return
   const writers = Array.isArray(parsed.writers) ? parsed.writers : []
   console.log('[pair] received groupWriters for', writers.length, 'groups')
   const granted = []
@@ -7130,6 +7286,13 @@ function _handlePairGroupWritersAck (parsed) {
   if (_pairSession?.role !== 'secondary') return
   console.log('[pair] groupWriters granted on', (parsed?.granted ?? []).length, 'groups')
   _clearPairSession()
+}
+
+// A linked device skips the welcome screen, also when the page was not there to
+// hear `pairingCompleted` (loaded again, or the app was in the background).
+async function _skipWelcome () {
+  const profile = (await db.get(NS.profile).catch(() => null))?.value
+  if (profile && !profile.onboardingComplete) await db.put(NS.profile, { ...profile, onboardingComplete: true, encryptionNoticeSeen: true })
 }
 
 // Shared: seed local group records + start joinGroup for each entry in a
@@ -7182,6 +7345,7 @@ async function _handlePairComplete (replySend) {
   try {
     const newCount = await _seedGroupsFromPair(groups)
     await db.del('personalMeta:pendingGroups').catch(() => {})
+    await _skipWelcome()
     // Belt-and-suspenders: seed the secondary's deviceMeta row now (well past
     // the post-open truncate-vs-prologue race window) so siblings see this
     // device by its platform label without waiting for the deferred boot
@@ -7263,6 +7427,7 @@ async function resumePendingPair () {
   try {
     const newCount = await _seedGroupsFromPair(groups)
     await db.del('personalMeta:pendingGroups').catch(() => {})
+    await _skipWelcome()
     _emitPair('pairingCompleted', { role: 'secondary', resumed: true, groups: newCount })
   } catch (e) {
     console.error('[pair] resume error:', e.message)
@@ -11051,7 +11216,7 @@ async function sendPersonalWriterRequests () {
   const req = buildPersonalWriterRequest(sodium, _identity.identityKeyPair,
     personalAddress(base), b4a.toString(base.local.key, 'hex'))
   const buf = b4a.from(JSON.stringify(req))
-  for (const m of _pairChannels) { try { m.send(buf) } catch (e) {} }
+  for (const { pm } of _pairChannels) { try { pm.send(buf) } catch (e) {} }
 }
 
 // A sibling's request for write access to the personal base (TODO #209).
@@ -11604,6 +11769,7 @@ async function init (dir, opts = {}, attempt = 0) {
   // Backwards-compat: older RN shells may pass attempt as the second arg.
   if (typeof opts === 'number') { attempt = opts; opts = {} }
   if (opts && typeof opts.platform === 'string') _platform = opts.platform
+  if (opts && typeof opts.deviceName === 'string') _deviceName = opts.deviceName
   // Prevent concurrent init calls — wait for any in-progress init to finish
   if (_initPromise && attempt === 0) {
     console.log('Init already in progress, waiting...')
@@ -12482,39 +12648,48 @@ async function _doInit (dir, attempt = 0) {
 
       // ── Device-pair channel (TODO #11 Phase 4) ─────────────────────────────
       // Opened on every connection but gated on _pairSession. Idle on peers
-      // unrelated to pairing. Pre-existing connections (e.g. a shared group)
-      // don't participate — the canonical flow pairs a fresh install against a
-      // primary that has no prior swarm connection to the secondary.
+      // unrelated to pairing.
       let pairChannel = null
       const openPairChannel = () => {
+        const chan = { remote: b4a.toString(stream.noiseStream.remotePublicKey, 'hex'), h: b4a.toString(stream.noiseStream.handshakeHash, 'hex') }
         pairChannel = mux.createChannel({
           protocol: PAIR_CHANNEL_PROTO,
           id: PAIR_CHANNEL_ID,
           async onopen () {
             try {
               // Register this channel so a pair session started LATER over this
-              // already-open connection can still nudge its hello (broadcastPairHello
+              // already-open connection can still ask on it (broadcastPairHello
               // / consumePairLink, TODO #113); then cover the fresh-connection case.
-              if (pairMsg) _pairChannels.add(pairMsg)
-              broadcastPairHello()
+              if (!chan.pm) return
+              _pairChannels.add(chan)
+              _sendPairHello(chan)
               sendPersonalWriterRequests().catch(() => {})
             } catch (e) { console.warn('[pair] onopen error:', e.message) }
           },
-          onclose () { if (pairMsg) _pairChannels.delete(pairMsg) }
+          onclose () {
+            _pairChannels.delete(chan)
+            _unbindPair(chan)
+          }
         })
 
-        const pairMsg = pairChannel ? pairChannel.addMessage({
+        if (pairChannel) chan.pm = pairChannel.addMessage({
           onmessage: async function (buf) {
             try {
               const parsed = JSON.parse(buf.toString())
-              const replySend = (m) => { try { pairMsg.send(Buffer.from(JSON.stringify(m))) } catch(e) { console.warn('[pair] reply send error:', e.message) } }
-              if (parsed.type === 'hello')               await _handlePairHello(parsed, replySend)
+              const replySend = (m) => _pairSend(chan, m)
+              if (parsed.type === 'hello')               _handleOldPairHello(parsed, chan)
+              else if (parsed.type === 'hello2')         _handlePairHello(parsed, chan)
+              else if (parsed.type === 'ready')          _handlePairReady(parsed, chan)
+              else if (parsed.type === 'reveal')         await _handlePairReveal(parsed, chan)
+              else if (parsed.type === 'personalWriterRequest') await _handlePersonalWriterRequest(parsed)
+              else if (_pairSession?.bound !== chan)     return
+              else if (parsed.type === 'refused2')       _handlePairRefused(parsed, chan)
+              else if (parsed.type === 'bye')            _unbindPair(chan)
               else if (parsed.type === 'granted')        await _handlePairGranted(parsed, replySend)
               else if (parsed.type === 'personalWriter') await _handlePairPersonalWriter(parsed, replySend)
               else if (parsed.type === 'complete')       await _handlePairComplete(replySend)
               else if (parsed.type === 'groupWriters')   await _handlePairGroupWriters(parsed, replySend)
               else if (parsed.type === 'groupWritersAck') _handlePairGroupWritersAck(parsed)
-              else if (parsed.type === 'personalWriterRequest') await _handlePersonalWriterRequest(parsed)
               else if (parsed.type === 'error') {
                 console.warn('[pair] peer error:', parsed.reason, parsed.message)
                 _emitPair('pairingFailed', { reason: parsed.reason ?? 'peer_error', message: parsed.message })
@@ -12523,7 +12698,7 @@ async function _doInit (dir, attempt = 0) {
               }
             } catch (e) { console.error('[pair] onmessage error:', e.message) }
           }
-        }) : null
+        })
 
         if (pairChannel) pairChannel.open()
       }

@@ -4,7 +4,7 @@
 //   CASE=on      the linked device is running
 //   CASE=off     it was off, and starts before the device the person left on
 //   CASE=rejoin  left, then joined again with a new invite
-//   CASE=old     the linked device runs PEARCAL_OLD_BARE and is then updated
+//   CASE=old     both link on PEARCAL_OLD_BARE; the first one updates, later the other
 //   CASE=away    the linked device missed enough to be fast-forwarded
 
 const { spawn } = require('child_process')
@@ -24,8 +24,6 @@ async function run (kind) {
     await launch('owner'); await call('owner', 'updateProfile', { name: 'Olga', onboardingComplete: true })
     await launch('ben', second); await call('ben', 'updateProfile', { name: 'Ben', onboardingComplete: true })
     await call('ben', 'enablePersonalSync')
-    // An old device can only link to a store from before encryption.
-    if (kind === 'old') { await stop('ben'); await launch('ben') }
     await launch('desk', second)
     let linked = false
     for (let i = 0; i < 4 && !linked; i++) {
@@ -33,6 +31,7 @@ async function run (kind) {
       linked = await Promise.race([call('desk', 'consumePairLink', url).then(() => true, () => false), sleep(12000)])
       if (!linked) { await stop('desk'); await launch('desk', second) }
     }
+    if (kind === 'old') { await stop('ben'); await launch('ben') }
     const { id } = await call('owner', 'createGroup', 'G', { name: 'Olga', avatar: 'O' })
     const full = await call('owner', 'getGroup', id)
     const join = async () => { const g = { ...full, joinedAt: Date.now() }; await call('ben', 'putGroup', g); await call('ben', 'joinGroup', g) }

@@ -32,7 +32,7 @@ import { NewGroupModal } from './components/NewGroupModal.jsx'
 import { JoinGroupModal } from './components/JoinGroupModal.jsx'
 import { LinkedDevicesModal } from './components/LinkedDevicesModal.jsx'
 import { OnboardingScreen } from './components/OnboardingScreen.jsx'
-import { PairErrorModal } from './components/PairErrorModal.jsx'
+import { PairErrorModal, LinkConfirm } from './components/PairErrorModal.jsx'
 import { isPairLink, linkQuestion } from '../ui-shared/lib/linkQuestion.js'
 import { useViewState } from './hooks/useViewState.js'
 import { CalendarEditModal } from './components/CalendarEditModal.jsx'
@@ -149,6 +149,15 @@ export default function App ({ db, notifs, sync }) {
     return () => clearTimeout(t)
   }, [profile?.onboardingComplete])
   const [linkedDevicesOpen, setLinkedDevicesOpen] = useState(false)
+  // Its window shows how linking ends, so open it for the question and after the
+  // page was loaded again.
+  useEffect(() => {
+    if (!db || !profile?.onboardingComplete) return
+    const show = () => db.getPairingStatus().then(s => { if (s?.active && !s.completed) setLinkedDevicesOpen(true) }).catch(() => {})
+    show()
+    emitter.on('pairingConfirm', show)
+    return () => emitter.off('pairingConfirm', show)
+  }, [db, profile?.onboardingComplete])
   const [pendingLink, setPendingLink] = useState('')      // a device link, until the person agrees
   const [acceptedLink, setAcceptedLink] = useState(null)  // { url }, an object so the same link can be tried again
   // A message about a link: an event this person does not have, or PearOffice
@@ -670,6 +679,7 @@ export default function App ({ db, notifs, sync }) {
           openedLink={acceptedLink}
         />
         {linkAsk}
+        <LinkConfirm tokens={tokens} db={db} />
       </>
     )
   }
@@ -952,6 +962,7 @@ export default function App ({ db, notifs, sync }) {
         />
       )}
       {linkAsk}
+      <LinkConfirm tokens={tokens} db={db} />
       {groupSettings && (
         <GroupSettingsModal
           tokens={tokens}
