@@ -3,7 +3,7 @@
 //
 //   node test/harness/link-number.js
 //
-// The short limits are in a copy of bare.js: src/.bare-short-<pid>.tmp.js.
+// The short limits and slow steps are in a copy of bare.js: src/.bare-short-<pid>.tmp.js.
 
 const fs = require('fs')
 const path = require('path')
@@ -13,7 +13,9 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 async function main () {
   let source = fs.readFileSync(path.resolve(__dirname, '../../src/bare.js'), 'utf8')
-  for (const [from, to] of [[/^const PAIR_EXPIRY_MS .*$/m, "const PAIR_EXPIRY_MS = Number(process.env.EXPIRY_MS || 15 * 60 * 1000)"], [/^const PAIR_FIND_MS .*$/m, 'const PAIR_FIND_MS = 6000']]) {
+  for (const [from, to] of [[/^const PAIR_EXPIRY_MS .*$/m, "const PAIR_EXPIRY_MS = Number(process.env.EXPIRY_MS || 15 * 60 * 1000)"], [/^const PAIR_FIND_MS .*$/m, 'const PAIR_FIND_MS = 6000'],
+    [/^    await safeAppend\(personalBase, \{ addWriter: newDeviceKey \}\)$/m, "    await new Promise(resolve => setTimeout(resolve, Number(process.env.SLOW_WRITER_MS || 0)))\n$&"],
+    [/^  console\.log\('\[pair\] received groupWriters for'.*$/m, "$&\n  await new Promise(resolve => setTimeout(resolve, Number(process.env.SLOW_GROUPS_MS || 0)))"]]) {
     if (!from.test(source)) throw new Error('no ' + from)
     source = source.replace(from, to)
   }
@@ -106,7 +108,30 @@ async function main () {
     check('it goes away when the new device closes', !!await until(async () => { const s = await status('H'); return s.active && !s.confirm }, 60000, 300))
     check('nothing was shared', await nothingShared('G'))
   }
-  try { await Promise.all([links(), cancels(), limits()]) } catch (e) { check('no error', false, e.stack) } finally {
+
+  async function edges () {
+    // A new code right after linking, while calendars are still being granted.
+    await first('J', { SLOW_GROUPS_MS: '2000' }); await call('J', 'createGroup', 'Family', { name: 'J', avatar: 'J' }); await second('K')
+    let done = consume('K', (await call('J', 'startPairing')).url)
+    await call('J', 'answerPairing', (await question('J')).id, true)
+    let res = await within(done, 30000); check('linked with a calendar', res === 'linked', res)
+    await sleep(1000)
+    const { url } = await call('J', 'startPairing'); await sleep(2500)
+    const s = await status('J'); check('a new code right after linking stays usable', s.active && s.url === url)
+    // Cancel once the new device has everything and only waits for the last word.
+    await first('L', { SLOW_WRITER_MS: '4000' }); await second('M')
+    done = consume('M', (await call('L', 'startPairing')).url)
+    await call('L', 'answerPairing', (await question('L')).id, true)
+    await until(async () => (await call('M', 'getPersonalSyncStatus')).enabled, 10000, 100); await sleep(500)
+    await call('M', 'cancelPairing')
+    res = await within(done, 3000); check('Cancel after the handover does not claim nothing happened', res === 'pair_lost', res)
+    // The app closes while the number is on the screen.
+    await second('N'); done = consume('N', url); await number('N')
+    call('N', 'shutdown').catch(() => {})
+    res = await within(done, 5000); check('closing the app ends the wait', res === 'pair_lost', res)
+    check('and the question goes away', !!await until(async () => !(await status('J')).confirm, 30000, 200))
+  }
+  try { await Promise.all([links(), cancels(), limits(), edges()]) } catch (e) { check('no error', false, e.stack) } finally {
     fs.rmSync(SHORT, { force: true })
     await finish(failures() ? 1 : 0)
   }

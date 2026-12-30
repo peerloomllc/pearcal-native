@@ -5733,7 +5733,7 @@ function startLinkingOver () {
 }
 async function _startLinkingOver () {
   await _moveRun
-  await cancelPairing()
+  if ((await cancelPairing()).active) throw new Error('startLinkingOver: a device is being linked')
   await clearDeviceRows()
   await leavePersonalBase()
   await db.del('personalMeta:migrated')
@@ -6823,7 +6823,8 @@ async function cancelPairing () {
   if (sess.approved ? !sess.completed : sess.granted && !sess.installed) return _pairSessionSnapshot()
   if (sess.role === 'secondary' && !sess.completed) {
     if (sess.bound && !sess.granted) _pairSend(sess.bound, { type: 'bye' })
-    _failPair('stopped')
+    // Once installed it is linked, and finishes by itself (resumePendingPair).
+    _failPair(sess.installed ? 'lost' : 'stopped')
   } else {
     if (sess.confirm && !sess.completed) _refusePair(sess.bound, 'cancelled')
     _clearPairSession()
@@ -6941,7 +6942,8 @@ async function _handlePairReveal (m, chan) {
   chan.theirs = null
   // An older version would open the encrypted base without its key, or stay
   // behind on one that the other devices are moving off.
-  const needed = sess.personalBaseEnc ? 'encBase1' : (await movesOf(personalBase)).length ? CAN_MOVE : null
+  const moving = async () => (await movesOf(personalBase).catch(() => [null])).length > 0 // unreadable: maybe
+  const needed = sess.personalBaseEnc ? 'encBase1' : await moving() ? CAN_MOVE : null
   if (_pairSession !== sess || !_pairChannels.has(chan)) return
   // The same device on a new connection takes over. Any other device is too late.
   if (sess.approved || (sess.bound && sess.bound.remote !== chan.remote)) return _refusePair(chan, 'busy')
@@ -7186,8 +7188,9 @@ async function _handlePairGranted (parsed, replySend) {
     console.log('[pair] granted processed; personalWriter sent')
   } catch (e) {
     console.error('[pair] granted handler error:', e.message)
+    if (_pairSession !== sess) return
     replySend({ type: 'bye' })
-    _pairSession?.reject?.(e)
+    sess.reject?.(e)
     _emitPair('pairingFailed', { reason: 'secondary_grant_error', message: e.message })
     _clearPairSession()
   }
@@ -7197,7 +7200,8 @@ async function _handlePairGranted (parsed, replySend) {
 // base and sends complete. Group addWriters flow via the existing
 // writer-announce admission path once the secondary joins each group's swarm.
 async function _handlePairPersonalWriter (parsed, replySend) {
-  if (_pairSession?.role !== 'primary' || !_pairSession.approved || _pairSession.completed) return
+  const sess = _pairSession
+  if (sess?.role !== 'primary' || !sess.approved || sess.completed) return
   const newDeviceKey = parsed.newDeviceKey
   if (!/^[0-9a-f]{64}$/i.test(newDeviceKey ?? '')) {
     console.warn('[pair] personalWriter: invalid newDeviceKey')
@@ -7222,7 +7226,7 @@ async function _handlePairPersonalWriter (parsed, replySend) {
     // (e.g. "Linux") rather than "Unnamed device" while the user hasn't
     // explicitly named it yet. No-op if already seeded.
     seedDeviceMetaIfNeeded().catch(e => console.warn('[pair] primary deviceMeta seed:', e.message))
-    if (_pairSession) _pairSession.completed = true
+    sess.completed = true
     replySend({ type: 'complete' })
     _emitPair('pairingCompleted', { role: 'primary' })
     send({ type: 'event', event: 'linkedDevicesChanged', data: null })
@@ -7231,8 +7235,7 @@ async function _handlePairPersonalWriter (parsed, replySend) {
     // (deterministic fan-out). If the message never arrives — secondary on an
     // older build, dropped connection, crash — Phase A cross-grant and the
     // writer-announce path still authorize the device, so this is best-effort.
-    if (_pairSession) {
-      const sess = _pairSession
+    if (_pairSession === sess) {
       sess.phase = 'awaitingGroupWriters'
       sess.groupWritersTimer = setTimeout(() => {
         if (_pairSession === sess) {
@@ -7245,7 +7248,7 @@ async function _handlePairPersonalWriter (parsed, replySend) {
     console.error('[pair] personalWriter handler error:', e.message)
     replySend({ type: 'error', reason: 'primary_addwriter_error', message: e.message })
     _emitPair('pairingFailed', { reason: 'primary_addwriter_error', message: e.message })
-    _clearPairSession()
+    if (_pairSession === sess) _clearPairSession()
   }
 }
 
@@ -7255,7 +7258,8 @@ async function _handlePairPersonalWriter (parsed, replySend) {
 // round-trip. Only grants on groups the primary is itself a writer of; honors
 // kick blocks; idempotent via knownWriter. Acks so the secondary can stop.
 async function _handlePairGroupWriters (parsed, replySend) {
-  if (_pairSession?.role !== 'primary' || !_pairSession.completed) return
+  const sess = _pairSession
+  if (sess?.role !== 'primary' || !sess.completed) return
   const writers = Array.isArray(parsed.writers) ? parsed.writers : []
   console.log('[pair] received groupWriters for', writers.length, 'groups')
   const granted = []
@@ -7277,13 +7281,13 @@ async function _handlePairGroupWriters (parsed, replySend) {
     } catch (e) { console.warn('[pair] fan-out addWriter error for', groupId, e.message) }
   }
   try { replySend({ type: 'groupWritersAck', granted }) } catch (e) {}
-  _clearPairSession()
+  if (_pairSession === sess) _clearPairSession()
 }
 
 // Secondary: primary acked the group-writer fan-out. Nothing to apply locally
 // (the grants ride each group's Autobase); just close out the session.
 function _handlePairGroupWritersAck (parsed) {
-  if (_pairSession?.role !== 'secondary') return
+  if (_pairSession?.role !== 'secondary' || !_pairSession.completed) return
   console.log('[pair] groupWriters granted on', (parsed?.granted ?? []).length, 'groups')
   _clearPairSession()
 }
@@ -7337,11 +7341,11 @@ async function _seedGroupsFromPair (groups) {
 // joinGroup for each so Hyperswarm topics come online and writer-announce
 // admission grants addWriter per group.
 async function _handlePairComplete (replySend) {
-  if (_pairSession?.role !== 'secondary') return
-  if (_pairSession.completed) return
-  _pairSession.completed = true
-  const groups = _pairSession.groupsReceived ?? []
-  const resolve = _pairSession.resolve
+  const sess = _pairSession
+  if (sess?.role !== 'secondary' || !sess.installed || sess.completed) return
+  sess.completed = true
+  const groups = sess.groupsReceived ?? []
+  const resolve = sess.resolve
   try {
     const newCount = await _seedGroupsFromPair(groups)
     await db.del('personalMeta:pendingGroups').catch(() => {})
@@ -7368,8 +7372,9 @@ async function _handlePairComplete (replySend) {
     return
   } catch (e) {
     console.error('[pair] complete handler error:', e.message)
+    if (_pairSession !== sess) return
     _emitPair('pairingFailed', { reason: 'secondary_complete_error', message: e.message })
-    _pairSession?.reject?.(e)
+    sess.reject?.(e)
     _clearPairSession()
   }
 }
@@ -11344,6 +11349,11 @@ async function closeStep (label, fn) {
 }
 async function _doShutdown () {
   try { groupLookAgain.stopAll() } catch {}
+  // The next start has no connection for this link.
+  try {
+    if (_pairSession?.completed) _clearPairSession()
+    else if (_pairSession) _failPair('lost')
+  } catch (e) { console.error('Shutdown step failed: pairing:', e.message) }
   try { stopRealtimeSyncTick() } catch (e) { console.error('Shutdown step failed: syncTick:', e.message) }
   try { await stopPeerloomSeeding() } catch (e) { console.error('Shutdown step failed: peerloom seeding:', e.message) }
   // Ordered most- to least- dependent, but every step is independent now, and
