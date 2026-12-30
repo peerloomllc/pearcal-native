@@ -1011,7 +1011,10 @@ fi
 fi # end NEEDS_BUILD (desktop artifacts)
 
 # ---------------------------------------------------------------------------
-# 5e. Generate .sha256 sidecars for the desktop artifacts, then the final gate
+# 5e. Generate and sign .sha256 sidecars for the desktop artifacts, then the final gate
+#
+# PearCal on Windows and the AppImage only install an update whose .sha256 carries
+# our signature (.sha256.sig, electron/src/main/update-verify.js).
 #
 # The APK got its sidecar in step 4e, so only the desktop artifacts need one
 # here. This is the last confirm before anything irreversible: step 6 commits
@@ -1023,10 +1026,10 @@ for _artifact in "${DESKTOP_ARTIFACTS[@]:-}"; do
   case "$_artifact" in
     *.sha256|*.yml|*.yaml) continue ;;   # sidecars and update manifests
   esac
-  [ -f "${_artifact}.sha256" ] && continue
   ( cd "$(dirname "$_artifact")" && sha256sum "$(basename "$_artifact")" > "$(basename "$_artifact").sha256" )
-  echo "    sha256  $(cut -d' ' -f1 < "${_artifact}.sha256")  $(basename "$_artifact")"
-  CHECKSUM_ARTIFACTS+=("${_artifact}.sha256")
+  release_sign_checksum "$_artifact"
+  echo "    sha256  $(cut -d' ' -f1 < "${_artifact}.sha256")  $(basename "$_artifact") (signed)"
+  CHECKSUM_ARTIFACTS+=("${_artifact}.sha256" "${_artifact}.sha256.sig")
 done
 
 echo ""
