@@ -119,14 +119,9 @@ function _scheduleForEvent (ev, reminders, getMainWindow) {
   if (handles.length) _reminders.set(ev.id, handles)
 }
 
-// ── Top-K reconcile scheduling (the live path the shared UI actually uses) ────
-// The UI calls `computeUpcomingReminders(K)` then `reconcileSchedule(triples)` on
-// every save/edit/foreground (src/ui/main.jsx). Mobile services it natively
-// (app/index.tsx:376); desktop was missing it, so live-scheduled reminders never
-// armed until the daily rehydration. Triples arrive sorted ascending by fireAt.
-// This is a single global batch (not per-event), so cancel is just clearing the
-// array — which keeps the UI's frequent reconciles AND the main-process daily
-// rehydration idempotent (each pass replaces the batch, never duplicates).
+// ── Reminders ─────────────────────────────────────────────────────────────────
+// The engine sends the whole list, soonest first, as its 'reminders' event after
+// every change. Each list replaces the one before.
 const _reconcileTimers = new Map() // eventId -> setTimeout handle[]
 function _reconcileSchedule (triples, getMainWindow) {
   for (const handles of _reminders.values()) {
@@ -214,6 +209,7 @@ function handleBareEvent (event, data, getMainWindow) {
     case 'scheduleMorningDigest': _scheduleMorningDigest(data, getMainWindow); return true
     case 'cancelMorningDigest': _cancelMorningDigest(); return true
     case 'cancelNotification': _cancelForEvent(data); return true
+    case 'reminders': _reconcileSchedule(data, getMainWindow); return true
     case 'syncNotify': _handleSyncNotify(data, getMainWindow); return true
     case 'appDataReset': _handleAppDataReset(data); return true
   }
@@ -331,10 +327,6 @@ async function tryHandle (method, args, { getMainWindow, sendToast, requestQuit,
 
     case 'cancelForEvent':
       _cancelForEvent(args?.[0])
-      return { handled: true, result: null }
-
-    case 'reconcileSchedule':
-      _reconcileSchedule(args?.[0], getMainWindow)
       return { handled: true, result: null }
 
     case 'restoreAll':
@@ -684,13 +676,4 @@ function scheduleForEvent (ev, reminders, getMainWindow) {
   _scheduleForEvent(ev, reminders, getMainWindow)
 }
 
-// Cold-launch / daily rehydration entry point (main/index.js). Feeds the same
-// `computeUpcomingReminders(K)` triples the UI sends through the top-K reconcile,
-// so a device that has run hidden in the tray for days still arms far-future
-// firings as they cross into the setTimeout window — without duplicating the
-// live UI reconcile (both drive the one _reconcileTimers batch).
-function reconcileSchedule (triples, getMainWindow) {
-  _reconcileSchedule(triples, getMainWindow)
-}
-
-module.exports = { tryHandle, scheduleForEvent, reconcileSchedule, handleBareEvent }
+module.exports = { tryHandle, scheduleForEvent, handleBareEvent }

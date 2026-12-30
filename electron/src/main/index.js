@@ -25,7 +25,6 @@ const path = require('path')
 const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell, dialog, powerMonitor } = require('electron')
 const { createBareKitShim } = require('./barekit-shim')
 const { installBridge } = require('./bare-bridge')
-const { reconcileSchedule } = require('./shell-handlers')
 const { wakeGapFrom, WAKE_POLL_INTERVAL_MS } = require('../../vendor/src/lib/wakeGap.js')
 const updateChecker = require('./update-checker')
 const autoUpdater = require('./auto-updater')
@@ -121,19 +120,13 @@ app.whenReady().then(() => {
 // far-future firings in as they approach.
 const REHYDRATE_INTERVAL_MS = 24 * 60 * 60 * 1000
 
-// Re-arm reminders through the SAME top-K reconcile the shared UI uses live
-// (computeUpcomingReminders → reconcileSchedule). Both drive the one
-// _reconcileTimers batch in shell-handlers, so the cold-launch/daily rehydration
-// and the UI's save/edit/foreground reconciles replace each other rather than
-// double-fire. This is what makes a reminder created while the window is hidden
-// in the tray actually arm without waiting for the next daily tick or a restart.
+// Ask the engine for the reminders again. It also sends them after every change;
+// both arrive as its 'reminders' event, which replaces the one batch of timers in
+// shell-handlers, so nothing fires twice.
 async function rehydrateReminders () {
   let tzName = null
   try { tzName = Intl.DateTimeFormat().resolvedOptions().timeZone } catch (_) {}
-  const triples = await bridge.callBare('computeUpcomingReminders', [50, tzName])
-  const list = Array.isArray(triples) ? triples : []
-  reconcileSchedule(list, () => mainWindow)
-  if (list.length) console.log('[main] rehydrated reminders: armed ' + list.length + ' upcoming firing(s)')
+  await bridge.callBare('refreshReminders', [tzName])
 }
 
 // Daily rolling rehydration so firings past setTimeout's ~24.8-day ceiling get

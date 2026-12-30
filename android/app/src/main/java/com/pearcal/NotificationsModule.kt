@@ -1,7 +1,5 @@
 package com.pearcal
 
-import android.app.AlarmManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -22,9 +20,6 @@ class NotificationsModule(reactContext: ReactApplicationContext) :
 
     override fun getName() = NAME
 
-    private val alarmMgr get() =
-        reactApplicationContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-
     // Wall-clock event semantics: a "9 AM" event should stay at 9 AM wherever
     // the user flies. AlarmManager.RTC_WAKEUP fires at an absolute UTC instant,
     // so a stale fireAt set in a previous TZ will fire at the wrong wall-clock
@@ -37,7 +32,7 @@ class NotificationsModule(reactContext: ReactApplicationContext) :
             if (!rnCtx.hasActiveCatalystInstance()) return
             try {
                 rnCtx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-                    .emit(TZ_EVENT, null)
+                    .emit(TZ_EVENT, java.util.TimeZone.getDefault().id)
             } catch (_: Exception) { /* RN not ready; visibilitychange will catch it */ }
         }
     }
@@ -85,17 +80,33 @@ class NotificationsModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun cancel(notifId: Int, promise: Promise) {
         try {
-            val intent = Intent(reactApplicationContext, NotificationReceiver::class.java)
-            val pending = PendingIntent.getBroadcast(
-                reactApplicationContext, notifId, intent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-            )
-            pending?.let { alarmMgr.cancel(it) }
+            ReminderStore.disarm(reactApplicationContext, notifId)
             // Drop the persisted mirror so it isn't replayed on next reboot.
             ReminderStore.remove(reactApplicationContext, notifId)
             promise.resolve(null)
         } catch (e: Exception) {
             promise.reject("CANCEL_ERROR", e.message)
+        }
+    }
+
+    // The whole list of reminders. Everything set before that is not in it goes.
+    @ReactMethod
+    fun setReminders(list: ReadableArray, promise: Promise) {
+        try {
+            val wanted = (0 until list.size()).mapNotNull { list.getMap(it) }.map { o ->
+                ReminderStore.Reminder(
+                    id      = 0,
+                    fireAt  = o.getDouble("fireAt").toLong(),
+                    title   = o.getString("title") ?: "",
+                    body    = o.getString("body") ?: "",
+                    eventId = o.getString("eventId") ?: "",
+                    tab     = o.getString("tab") ?: "calendar"
+                )
+            }
+            ReminderStore.replaceAll(reactApplicationContext, wanted)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            promise.reject("SET_REMINDERS_ERROR", e.message)
         }
     }
 
