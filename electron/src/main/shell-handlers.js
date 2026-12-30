@@ -329,10 +329,6 @@ async function tryHandle (method, args, { getMainWindow, sendToast, requestQuit,
       _cancelForEvent(args?.[0])
       return { handled: true, result: null }
 
-    case 'reconcileSchedule':
-      _reconcileSchedule(args?.[0], getMainWindow)
-      return { handled: true, result: null }
-
     case 'restoreAll':
       // Phase E5 will walk bare's reminder list and re-schedule on cold
       // launch. For now this is a no-op — same as mobile (its native

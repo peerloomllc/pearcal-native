@@ -1,6 +1,6 @@
 // Reminder fire-time math + notification body templates. Used by:
 //   - the bare worklet's top-K scheduler (TODO #82 Phase 2 — `computeUpcomingReminders`)
-//   - the RN shell's native alarm dispatcher (`reconcileSchedule` IPC handler)
+//   - the RN shell's native alarm dispatcher (the `reminders` event)
 //   - the WebView UI renderer (default-reminder picker labels)
 //
 // Authored as CommonJS so bare.js can `require()` it; esbuild does CJS→ESM
