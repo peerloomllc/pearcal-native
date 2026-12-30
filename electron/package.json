@@ -28,7 +28,7 @@
     "bip39-mnemonic": "^2.5.0",
     "blind-peering": "^2.0.1",
     "corestore": "^7.8.0",
-    "electron-updater": "^6.8.9",
+    "electron-updater": "^6.8.11",
     "hyperbee": "^2.27.3",
     "hypercore": "11.43.2",
     "hyperdht": "6.35.1",
@@ -38,8 +38,8 @@
     "sodium-native": "^5.0.10"
   },
   "devDependencies": {
-    "electron": "^33.0.0",
-    "electron-builder": "^25.1.0",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
     "patch-package": "^8.0.1"
   },
   "build": {
@@ -68,6 +68,14 @@
       "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}",
       "!**/node_modules/*/{test,__tests__,tests,powered-test,example,examples,docs,doc,.bin}"
     ],
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false
+    },
     "asar": true,
     "asarUnpack": [
       "**/node_modules/sodium-native/**/*",
@@ -102,6 +110,19 @@
       "notarize": false
     },
     "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libgbm1",
+        "libasound2t64 | libasound2"
+      ],
       "afterInstall": "build/deb-after-install.tpl"
     },
     "linux": {
@@ -115,8 +136,10 @@
       "synopsis": "Peer-to-peer calendar",
       "description": "PearCal is a peer-to-peer calendar with no servers and no accounts. Share calendars with friends and family directly between devices.",
       "desktop": {
-        "Name": "PearCal",
-        "StartupWMClass": "pearcal-electron"
+        "entry": {
+          "Name": "PearCal",
+          "StartupWMClass": "pearcal-electron"
+        }
       }
     },
     "win": {
@@ -135,6 +158,9 @@
     "hypercore": "11.43.2",
     "hypercore-storage": "3.4.0",
     "rocksdb-native": "3.19.7",
-    "fs-native-extensions": "1.5.0"
+    "fs-native-extensions": "1.5.0",
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   }
 }

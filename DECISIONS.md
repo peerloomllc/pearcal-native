@@ -2,6 +2,14 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-30 - The desktop app moves to a current Electron, and its page runs apart from it
+Tier: T2.
+Context: Electron 33 no longer gets fixes, and the page shared its globals with the preload.
+Choice: Electron 45 and electron-builder 26, as in PearGuard, PearCinema and PearTune. `contextIsolation` and the sandbox are on, also on Linux. The page gets two functions, `pearcalDesktop.call` and `onEvent`, and `electron/src/renderer/bridge.js` makes the globals from them that the phone app's page has, so the UI bundle did not change. The window shows only its own page. The packaged app does not run as plain Node, and has no developer tools.
+Linux packages: the `.deb` names the libraries it needs, and the AppImage is built with toolset 1.0.3, which opens without `libfuse2`.
+Alternatives considered: Electron 44 - rejected, 45 is supported for longer and the native modules load on it.
+Consequences: The Mac app needs macOS 13 or newer. On Linux the app is a native Wayland window, so the system decides on which screen it opens. The clipboard calls return promises. Electron 46 removes the functions that protect `mnemonic.bin` (TODO #319).
+
 ## 2026-12-30 - Nothing PearCal stores goes into a phone backup
 Tier: T3.
 Context: Android and iPhone put an app's data into their own backups unless the app says otherwise.

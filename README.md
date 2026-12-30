@@ -112,7 +112,7 @@ PearCal also runs on macOS, Windows and Linux as a native desktop app built on E
 
 Installers are produced by the local build scripts in `electron/scripts/` and land in `electron/dist/`:
 
-- **macOS**: `PearCal-X.Y.Z-arm64.dmg` and `PearCal-X.Y.Z.dmg` - signed with a Developer ID Application certificate. Hardened runtime and notarization are currently **off**, because macOS Sequoia's local-network handling does not recognize Hyperswarm's raw sockets under the hardened runtime. Restoring them is tracked as an open item, so expect an "unidentified developer" prompt on first launch
+- **macOS 13 or newer**: `PearCal-X.Y.Z-arm64.dmg` and `PearCal-X.Y.Z.dmg` - signed with a Developer ID Application certificate. Hardened runtime and notarization are currently **off**, because macOS Sequoia's local-network handling does not recognize Hyperswarm's raw sockets under the hardened runtime. Restoring them is tracked as an open item, so expect an "unidentified developer" prompt on first launch
 - **Windows**: `PearCal Setup X.Y.Z.exe` - NSIS installer, currently unsigned (Authenticode signing not yet wired), so SmartScreen warns on first download
 - **Linux**: `PearCal-X.Y.Z.AppImage` and `pearcal-electron_X.Y.Z_amd64.deb`
 
@@ -121,7 +121,7 @@ Pairing on desktop uses the same `pearcal://pair?topic=…` URL the mobile app g
 The full architecture pivot from the original Pear runtime to Electron is documented at `docs/superpowers/plans/2026-04-27-pear-desktop-electron-pivot.md` - that's the canonical reference for build pipeline, signing posture, native module replacements and what survives vs. what was replaced.
 
 Known coverage gaps:
-- **Linux distro coverage**: on Ubuntu, Debian and Linux Mint, use the `.deb`. The AppImage does not open on a fresh Ubuntu 24.04: it needs `libfuse2t64`, and Ubuntu blocks the sandbox it uses. On other distros, use the AppImage.
+- **Linux distro coverage**: on Ubuntu, Debian and Linux Mint, use the `.deb`. On other distros, use the AppImage.
 - **UI density**: the calendar UI still renders as a stretched mobile layout on a wide window. A desktop-tailored multi-pane redesign is tracked separately and not part of this beta.
 
 ---

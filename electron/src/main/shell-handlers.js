@@ -274,7 +274,7 @@ async function tryHandle (method, args, { getMainWindow, sendToast, requestQuit,
     case 'nativeShare': {
       const [title, text] = args ?? []
       try {
-        clipboard.writeText(String(text ?? ''))
+        await clipboard.writeText(String(text ?? ''))
         sendToast((title ? title + ' — c' : 'C') + 'opied to clipboard')
       } catch (e) {
         sendToast('Could not copy: ' + (e?.message ?? e))
