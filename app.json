@@ -71,7 +71,7 @@
       "bundleIdentifier": "com.pearcal",
       "buildNumber": "74",
       "infoPlist": {
-        "NSCameraUsageDescription": "Used to set your profile photo",
+        "NSCameraUsageDescription": "Used to set your profile photo and to scan QR codes",
         "NSPhotoLibraryUsageDescription": "Used to set your profile photo",
         "NSMicrophoneUsageDescription": "Required by AVCaptureSession for QR scanning and camera capture",
         "NSLocalNetworkUsageDescription": "PearCal connects directly to nearby devices on your Wi-Fi to sync calendars peer-to-peer.",
