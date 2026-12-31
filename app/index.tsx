@@ -6,7 +6,7 @@ const originalHandler = (global as any).ErrorUtils?.getGlobalHandler?.()
   if (!isFatal && error?.message?.includes('keep awake')) return
   originalHandler?.(error, isFatal)
 })
-import { View, Text, StyleSheet, NativeModules, Platform, BackHandler, AppState, Appearance, StatusBar, Animated, Easing, DeviceEventEmitter, NativeEventEmitter } from 'react-native'
+import { View, Text, StyleSheet, NativeModules, Platform, BackHandler, AppState, Appearance, StatusBar, Animated, Easing, DeviceEventEmitter, NativeEventEmitter, PixelRatio, useWindowDimensions } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { Worklet } from 'react-native-bare-kit'
 import b4a from 'b4a'
@@ -623,7 +623,14 @@ async function handleNotification (msg: any, webViewRef: any) {
   }
 }
 
+// The text follows the phone's text size, from 100 to 140%. Android scales the page's
+// text with textZoom, iPhone with -webkit-text-size-adjust. Boxes that hold text grow
+// with --text-scale.
+const MAX_TEXT = 1.4
+const textPercent = (fontScale: number) => Math.round(Math.min(Math.max(fontScale, 1), MAX_TEXT) * 100)
+
 function buildHtml (appBundleJs: string): string {
+  const text = textPercent(PixelRatio.getFontScale())
   // Prefer the NATIVE app version (Android versionName / iOS
   // CFBundleShortVersionString) so the About page always matches the installed
   // binary. The app.json require is baked into the JS bundle at Metro-bundle
@@ -639,11 +646,12 @@ function buildHtml (appBundleJs: string): string {
     '<meta charset="UTF-8" />',
     // Pictures come with the calendar data, never from an address (as on the desktop).
     '<meta http-equiv="Content-Security-Policy" content="img-src data: blob:" />',
-    '<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />',
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />',
     '<style>',
     '* { box-sizing: border-box; margin: 0; padding: 0; }',
     'html, body, #root { height: 100dvh; width: 100%; overflow: hidden; }',
-    ':root { --sat: env(safe-area-inset-top); --sab: env(safe-area-inset-bottom); }',
+    ':root { --sat: env(safe-area-inset-top); --sab: env(safe-area-inset-bottom); --text-scale: ' + text / 100 + '; }',
+    'body { -webkit-text-size-adjust: ' + (Platform.OS === 'ios' ? text : 100) + '%; }',
     '</style>',
     '<script>window.__PEARCAL_VERSION__="' + APP_VERSION + '"</script>',
     '</head>',
@@ -1337,11 +1345,17 @@ export default function Root () {
     return () => sub.remove()
   }, [])
 
+  const textSize = textPercent(useWindowDimensions().fontScale)
+  useEffect(() => {
+    if (!webViewReady) return
+    webViewRef.current?.injectJavaScript(`document.documentElement.style.setProperty('--text-scale',${textSize / 100});${Platform.OS === 'ios' ? `document.body.style.webkitTextSizeAdjust='${textSize}%';` : ''}true;`)
+  }, [textSize, webViewReady])
+
   if (error) return (
     <View style={styles.center}>
-      <Text style={styles.emoji}>warning</Text>
-      <Text style={styles.errorText}>Failed to start PearCal</Text>
-      <Text style={styles.errorDetail}>{error}</Text>
+      <Text maxFontSizeMultiplier={MAX_TEXT} style={styles.emoji}>warning</Text>
+      <Text maxFontSizeMultiplier={MAX_TEXT} style={styles.errorText}>Failed to start PearCal</Text>
+      <Text maxFontSizeMultiplier={MAX_TEXT} style={styles.errorDetail}>{error}</Text>
     </View>
   )
 
@@ -1353,6 +1367,7 @@ export default function Root () {
       ref={webViewRef}
       source={{ html, baseUrl: 'https://localhost' }}
       style={styles.webview}
+      textZoom={textSize}
       onMessage={onWebViewMessage}
       javaScriptEnabled
       domStorageEnabled
