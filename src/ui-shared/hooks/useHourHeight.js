@@ -49,7 +49,8 @@ export function useHourHeight (base, scrollRef) {
       setZoom(clampZoom(z))
     }
     const start = e => {
-      if (e.touches.length !== 2 || !inside(e.touches[0]) || !inside(e.touches[1])) { pinch = null; return }
+      // Zoomed in, a pinch belongs to the page, or there would be no way back out.
+      if (e.touches.length !== 2 || window.visualViewport?.scale > 1.01 || !inside(e.touches[0]) || !inside(e.touches[1])) { pinch = null; return }
       if (e.cancelable) e.preventDefault()
       const { dist, y } = read(e.touches)
       pinch = { dist, hour: hourAt(y), zoom: cur.current.zoom }

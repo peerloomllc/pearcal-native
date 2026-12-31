@@ -454,6 +454,14 @@ const pillBtn = {
 // that is what the rest of the suite does (PearList, PearPetal and PearCircle
 // are all single-file too; only PearGuard decomposed).
 
+// A size that grows with the phone's text size, for a box that holds text
+// (--text-scale: app/index.tsx).
+const grow = px => `calc(${px}px * var(--text-scale, 1))`
+
+// One finger on a page that is not zoomed in. Anything else is a pinch or a look
+// around, never a swipe.
+const oneFinger = e => e.touches.length === 1 && !(window.visualViewport?.scale > 1.01)
+
 // The one form-field recipe, previously copy-pasted verbatim into EventModal,
 // GroupSettingsModal and NewGroupModal.
 const inputStyle = {
@@ -468,6 +476,10 @@ const inputStyle = {
 // With its own look, iOS adds the padding of a date or time box to its width,
 // so it runs past its column. Without it, an empty box collapses in height.
 const dateInputStyle = { ...inputStyle, appearance: 'none', minHeight: 44 }
+// A date next to a time, or above it when the text is too large for both.
+const dateRow = { display: 'flex', flexWrap: 'wrap', gap: 10 }
+const dateBox = { ...dateInputStyle, width: 'auto', flex: `3 1 ${grow(150)}` }
+const timeBox = { ...dateInputStyle, width: 'auto', flex: `2 1 ${grow(115)}` }
 
 // `danger` keeps white text: white on our red clears AA at 4.68:1, where white
 // on the gold primary does not — primary takes dark ink via text.onPrimary.
@@ -1047,6 +1059,18 @@ export default function App ({ db, notifs, sync }) {
     }
   }, [showOnboarding, onboardStep])
   useEffect(() => { window.__pearBack = () => backHandlerRef.current?.() }, [])
+  // After zooming in and out with the keyboard open, Android leaves the page moved up.
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!vv) return
+    let zoomed = false
+    const back = () => {
+      if (vv.scale > 1.01) zoomed = true
+      else if (zoomed) { zoomed = false; setTimeout(() => document.getElementById('root').scrollIntoView(), 300) }
+    }
+    vv.addEventListener('resize', back)
+    return () => vv.removeEventListener('resize', back)
+  }, [])
   useEffect(() => { window.__pearSync = sync }, [sync])
   useEffect(() => {
     function onQrScanResult(url) {
@@ -2127,7 +2151,7 @@ export default function App ({ db, notifs, sync }) {
                 value={unlockPw}
                 onChange={e => { setUnlockPw(e.target.value); if (unlockErr) setUnlockErr('') }}
                 placeholder="Backup password"
-                style={{ width:'100%', boxSizing:'border-box', padding:'10px 12px', borderRadius:10, fontSize:14,
+                style={{ width:'100%', boxSizing:'border-box', padding:'10px 12px', borderRadius:10, fontSize:16,
                   border:`1px solid ${colors.edge}`, background:colors.surface.input, color:colors.text.primary, fontFamily:FONT, outline:'none' }}
               />
               {unlockErr && (
@@ -2691,9 +2715,10 @@ function GroupIcon ({ group, size = 42, radius = 12 }) {
  */
 function MemberAvatar ({ avatar, avatarHash, name = '?', color = '#6C9BF5', size = 34, fontSize = 13 }) {
   const isPhoto = typeof avatar === 'string' && avatar.startsWith('data:')
+  const box = size < 40 ? grow(size) : size // or its letters would not fit
   if (isPhoto || !avatarHash) {
     return (
-      <div style={{ width:size, height:size, borderRadius:'50%', background:color,
+      <div style={{ width:box, height:box, borderRadius:'50%', background:color,
         display:'flex', alignItems:'center', justifyContent:'center',
         overflow:'hidden', flexShrink:0 }}>
         {isPhoto
@@ -2715,8 +2740,9 @@ function MemberAvatarByHash ({ avatarHash, fallback, name, color, size, fontSize
     return () => { cancelled = true }
   }, [avatarHash])
   const isPhoto = typeof resolved === 'string' && resolved.startsWith('data:')
+  const box = size < 40 ? grow(size) : size
   return (
-    <div style={{ width:size, height:size, borderRadius:'50%', background:color,
+    <div style={{ width:box, height:box, borderRadius:'50%', background:color,
       display:'flex', alignItems:'center', justifyContent:'center',
       overflow:'hidden', flexShrink:0 }}>
       {isPhoto
@@ -2992,13 +3018,13 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
         const ghost = dnd.draft?.at ?? (dragEv ? dnd.preview(dragEv) : null)
         return (<>
             {bars.length > 0 && (
-              <div style={{ position:'relative', flexShrink:0, height: laneEnds.length * 22 + 4, margin:`0 8px 0 ${8 + GUTTER}px`,
+              <div style={{ position:'relative', flexShrink:0, height: grow(laneEnds.length * 22 + 4), margin:`0 8px 0 ${8 + GUTTER}px`,
                 borderBottom:`1px solid ${colors.border}` }}>
                 {bars.map(({ e, c0, c1, lane, cutL, cutR }) => {
                   const cs = derivedEventColors(e, groups)
                   return (
                     <div key={e.id} role="button" tabIndex={0} onClick={() => { window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...e } }) }}
-                      style={{ position:'absolute', top: lane * 22 + 2, height:20,
+                      style={{ position:'absolute', top: grow(lane * 22 + 2), height: grow(20),
                         left: `calc(${c0} * (100% / 7) + 1px)`, width: `calc(${c1 - c0 + 1} * (100% / 7) - 2px)`,
                         borderRadius: `${cutL ? 0 : 6}px ${cutR ? 0 : 6}px ${cutR ? 0 : 6}px ${cutL ? 0 : 6}px`,
                         ...nameBarStyle(cs, colors.surface.elevated, colors.text.primary), fontSize:12, fontWeight:500,
@@ -3234,7 +3260,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
               style={{ position:'absolute', top: h * HOUR_H, left:0, right:0, height: HOUR_H,
                 borderBottom: `1px solid ${colors.border}`, cursor:'pointer',
                 display:'flex', alignItems:'flex-start' }}>
-              <span style={{ fontSize:12, color:colors.text.muted, width:48,
+              <span style={{ fontSize:12, color:colors.text.muted, width: grow(48),
                 textAlign:'right', paddingRight:8, paddingTop:2, flexShrink:0 }}>
                 {formatHour(h)}
               </span>
@@ -3243,9 +3269,9 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
 
           {/* Event blocks */}
           {positioned.map(({ ev, top, height, col, totalCols }) => {
-            const gutterPx = 56
-            const colWidth = `calc((100% - ${gutterPx}px) / ${totalCols})`
-            const colLeft = `calc(${gutterPx}px + ${col} * (100% - ${gutterPx}px) / ${totalCols})`
+            const gutter = '56px * var(--text-scale, 1)'
+            const colWidth = `calc((100% - ${gutter}) / ${totalCols})`
+            const colLeft = `calc(${gutter} + ${col} * (100% - ${gutter}) / ${totalCols})`
             const isShadow = !!ev.isShadow
             const shadowEditable = isShadow && ev.creatorId && ev.creatorId === myProfileId
             const creatorName = isShadow ? shadowCreatorName(ev, groups) : null
@@ -3302,7 +3328,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
             const height = Math.max(timeToY(ghost.end || ghost.start) - top, 30)
             const cs = derivedEventColors(dragEv, groups)
             return (
-              <div style={{ position:'absolute', top, height, left:56, right:4, zIndex:30, pointerEvents:'none',
+              <div style={{ position:'absolute', top, height, left: grow(56), right:4, zIndex:30, pointerEvents:'none',
                 borderRadius:8, overflow:'hidden', background: cs[0] ?? dragEv.color,
                 boxShadow:'0 4px 12px rgba(0,0,0,0.35)', padding:'4px 8px 4px 12px', color:inkOn(cs[0]) }}>
                 <div style={{ fontSize:12, fontWeight:600, lineHeight:'1.3' }}>{dragEv.title}</div>
@@ -3315,7 +3341,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
           {selectedDate === dateStr(now.getFullYear(), now.getMonth(), now.getDate()) && (() => {
             const y = (now.getHours() + now.getMinutes() / 60) * HOUR_H
             return (
-              <div style={{ position:'absolute', top:y, left:48, right:0, height:2,
+              <div style={{ position:'absolute', top:y, left: grow(48), right:0, height:2,
                 background:colors.error, borderRadius:1, zIndex:20, pointerEvents:'none' }}>
                 <div style={{ position:'absolute', left:-4, top:-3, width:8, height:8,
                   borderRadius:'50%', background:colors.error }} />
@@ -3469,7 +3495,7 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
                   borderTop:`1px solid ${colors.border}` }}>{monthLabel}</div>
               )}
               <div style={{ position:'relative', display:'grid', gridTemplateColumns:'repeat(7,1fr)',
-                minHeight:92, borderBottom:`1px solid ${colors.border}`,
+                minHeight: grow(92), borderBottom:`1px solid ${colors.border}`,
                 borderLeft: idx === range.before ? `3px solid ${colors.primary}` : '3px solid transparent' }}>
                 {Array.from({ length:7 }).map((_, col) => {
                   const cellDate = fromDate(addDays(firstDay, col))
@@ -3492,7 +3518,7 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
                   )
                 })}
                 {/* Event bars layer */}
-                <div style={{ position:'absolute', top:22, left:0, right:0, bottom:0,
+                <div style={{ position:'absolute', top: grow(22), left:0, right:0, bottom:0,
                   pointerEvents:'none' }}>
                   {placed.map((p, i) => {
                     const cs = derivedEventColors(p.event, groups)
@@ -3502,10 +3528,10 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
                         style={{ position:'absolute',
                           left: `calc(${(p.startCol / 7) * 100}% + 2px)`,
                           width: `calc(${((p.endCol - p.startCol + 1) / 7) * 100}% - 4px)`,
-                          top: p.lane * 18,
-                          height: 16, borderRadius: 4,
+                          top: grow(p.lane * 18),
+                          height: grow(16), borderRadius: 4,
                           ...nameBarStyle(cs, colors.surface.elevated, colors.text.primary),
-                          fontSize: 12, fontWeight: 500, lineHeight:'16px',
+                          fontSize: 12, fontWeight: 500, lineHeight: 4 / 3,
                           padding:'0 5px', overflow:'hidden', whiteSpace:'nowrap', textOverflow:'ellipsis',
                           pointerEvents:'auto', cursor:'pointer',
                           borderTopLeftRadius: p.continuesLeft ? 0 : 4,
@@ -3520,7 +3546,7 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
                   {overflow.map((n, col) => n > 0 ? (
                     <div key={'ov_' + col} style={{ position:'absolute',
                       left: `${(col / 7) * 100}%`, width: `${100 / 7}%`,
-                      top: MAX_LANES * 18, height: 14,
+                      top: grow(MAX_LANES * 18), height: grow(14),
                       fontSize: 12, fontWeight: 500, color: colors.text.muted, textAlign:'center',
                       pointerEvents:'none' }}>
                       +{n}
@@ -3672,7 +3698,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
   function prev () { navigate(1) }
   function next () { navigate(-1) }
 
-  function onTouchStart (e) { touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }
+  function onTouchStart (e) { touchStart.current = oneFinger(e) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null }
   function onTouchEnd (e) {
     if (touchStart.current === null) return
     const dx = e.changedTouches[0].clientX - touchStart.current.x
@@ -3869,7 +3895,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
       <div style={{ padding:'8px 16px 6px', borderTop:'1px solid ' + colors.border,
         display:'flex', alignItems:'center', justifyContent:'space-between', flexShrink:0 }}>
         <span style={{ fontWeight:500, fontSize:15, color: colors.text.primary,
-          minWidth:0, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
+          minWidth:0 }}>
           {selectedDate === todayStr ? 'Today · ' : ''}
           {selectedDate && new Date(selectedDate + 'T12:00:00').toLocaleDateString('en-US',
             { weekday:'short', month:'short', day:'numeric' })}
@@ -4520,7 +4546,7 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
               placeholder="pearcal://pair?topic=…"
               rows={2}
               style={{ background:colors.surface.input, border:`1px solid ${colors.edge}`, borderRadius:10,
-                padding:'10px 12px', color:colors.text.primary, fontSize:13, 
+                padding:'10px 12px', color:colors.text.primary, fontSize:16, 
                 fontFamily:'monospace', width:'100%', maxWidth:260, boxSizing:'border-box',
                 outline:'none', resize:'none', lineHeight:'1.4' }} />
             <button onClick={submitPairPaste} disabled={!pairInput.trim()}
@@ -5450,8 +5476,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
       <div style={{ position:'sticky', top:0, zIndex:10, background:'var(--color-bg)',
         padding:'12px 20px', display:'flex', justifyContent:'space-between', alignItems:'center',
         gap:10, borderBottom:`1px solid ${colors.border}` }}>
-          <span style={{ fontSize:17, color: colors.text.primary, flex:1, minWidth:0,
-            overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+          <span style={{ fontSize:17, color: colors.text.primary, flex:1, minWidth:0, overflowWrap:'anywhere' }}>
             {modal.mode === 'create' ? 'New Event' : 'Edit Event'}
             {(() => {
               // GitHub #400: who added this shared event.
@@ -5607,15 +5632,15 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   keep a one-day form, where an end before the start means it
                   ends the next morning, so they get no end date. */}
               <div><Label>Starts</Label>
-                <div style={{ display:'grid', gridTemplateColumns: ev.allDay ? '1fr' : '3fr 2fr', gap:10 }}>
-                  <input type="date" aria-label="Start date" style={dateInputStyle} value={ev.date} onChange={e => {
+                <div style={dateRow}>
+                  <input type="date" aria-label="Start date" style={dateBox} value={ev.date} onChange={e => {
                     const nextDate = e.target.value
                     setEv(prev => (!prev.allDay && prev.start && nextDate && !timedRepeats)
                       ? { ...prev, date: nextDate, ...moveStartKeepLength(prev, nextDate, prev.start) }
                       : { ...prev, date: nextDate, endDate: prev.endDate && nextDate && prev.endDate < nextDate ? '' : prev.endDate })
                   }} />
                   {!ev.allDay && (
-                    <input type="time" aria-label="Start time" style={dateInputStyle} value={ev.start} onChange={e => {
+                    <input type="time" aria-label="Start time" style={timeBox} value={ev.start} onChange={e => {
                         const newStart = e.target.value
                         if (!/^\d{2}:\d{2}$/.test(newStart)) { set('start', newStart); return }
                         // Keep the event's length, so the end (and its date) moves too.
@@ -5629,13 +5654,13 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               </div>
               {(!ev.allDay || (!ev.recurrenceId && ev.recurrence === 'none')) && (
                 <div><Label>Ends</Label>
-                  <div style={{ display:'grid', gridTemplateColumns: ev.allDay || timedRepeats ? '1fr' : '3fr 2fr', gap:10 }}>
+                  <div style={dateRow}>
                     {!timedRepeats && (
-                      <input type="date" aria-label="End date" style={dateInputStyle} value={ev.endDate || ev.date} min={ev.date}
+                      <input type="date" aria-label="End date" style={dateBox} value={ev.endDate || ev.date} min={ev.date}
                         onChange={e => set('endDate', e.target.value === ev.date ? '' : e.target.value)} />
                     )}
                     {!ev.allDay && (
-                      <input type="time" aria-label="End time" style={dateInputStyle} value={ev.end} onChange={e => set('end', e.target.value)} />
+                      <input type="time" aria-label="End time" style={timeBox} value={ev.end} onChange={e => set('end', e.target.value)} />
                     )}
                   </div>
                   {timeErr && <div style={{ fontSize:12, color:colors.error, marginTop:4 }}>{timeErr}</div>}
@@ -5806,7 +5831,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                     const sel = ev.groups.includes(g.id)
                     return (
                       <Chip key={g.id} color={g.color} on={sel} onClick={() => toggleGroup(g.id)}>
-                        <span style={{ width:18, height:18, borderRadius:4, overflow:'hidden',
+                        <span style={{ width:grow(18), height:grow(18), borderRadius:4, overflow:'hidden',
                           display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:14, flexShrink:0 }}>
                           {isPicture(g.icon)
                             ? <img src={g.icon} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
@@ -5840,7 +5865,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                     const sel = myForwards.includes(g.id)
                     return (
                       <Chip key={g.id} color={g.color} on={sel} onClick={() => toggleForward(g.id)}>
-                        <span style={{ width:18, height:18, borderRadius:4, overflow:'hidden',
+                        <span style={{ width:grow(18), height:grow(18), borderRadius:4, overflow:'hidden',
                           display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:14, flexShrink:0 }}>
                           {isPicture(g.icon)
                             ? <img src={g.icon} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
@@ -6198,7 +6223,7 @@ function JoinGroupModal ({ onClose, closeRef, db, sync, onJoined, onPendingJoin 
               autoCapitalize="none" autoCorrect="off" spellCheck={false}
               placeholder='Paste invite link here…'
               style={{ width:'100%', minHeight:80, borderRadius:10, padding:'10px 12px',
-                fontSize:13, fontFamily:'inherit', resize:'none', boxSizing:'border-box',
+                fontSize:16, fontFamily:'inherit', resize:'none', boxSizing:'border-box',
                 background: colors.surface.input, border:'1px solid ' + (pasteErr ? colors.error : colors.edge),
                 color: colors.text.primary, outline:'none' }} />
             {pasteErr && <div style={{ fontSize:12, color:colors.error }}>{pasteErr}</div>}
@@ -6267,7 +6292,7 @@ function NicknameBeforeJoinSheet ({ groupName, defaultName, onConfirm, onClose, 
           onChange={e => setNickname(e.target.value)}
           placeholder='Your nickname'
           style={{ background:colors.surface.input, border:`1px solid ${colors.edge}`, borderRadius:8,
-            padding:'9px 12px', color:colors.text.primary, fontSize:14, 
+            padding:'9px 12px', color:colors.text.primary, fontSize:16, 
             fontFamily:FONT, width:'100%', boxSizing:'border-box', outline:'none' }}
         />
         {err ? <div style={{ fontSize:12, color:colors.error }}>{err}</div> : null}
@@ -7564,12 +7589,20 @@ function BottomSheet ({ label, onClose, children, zIndex = 200, closeRef }) {
   useEffect(() => {
     const vv = window.visualViewport
     if (!vv) return
-    const fit = () => setArea(document.documentElement.clientHeight - vv.height > 100 ? { top: vv.offsetTop, height: vv.height } : null)
+    // Zoomed in, the part shown is smaller too: leave the sheet as it is.
+    const fit = () => { if (vv.scale < 1.01) setArea(document.documentElement.clientHeight - vv.height > 100 ? { top: vv.offsetTop, height: vv.height } : null) }
     vv.addEventListener('resize', fit)
     vv.addEventListener('scroll', fit)
     return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit) }
   }, [])
-  useEffect(() => { if (area) document.activeElement?.scrollIntoView({ block: 'nearest' }) }, [area?.height])
+  // Android can make the sheet smaller once more a moment later.
+  useEffect(() => {
+    if (!area) return
+    const show = () => document.activeElement?.scrollIntoView({ block: 'nearest' })
+    show()
+    const again = setTimeout(show, 300)
+    return () => clearTimeout(again)
+  }, [area?.height])
 
   function close () {
     if (closing) return
@@ -7578,7 +7611,7 @@ function BottomSheet ({ label, onClose, children, zIndex = 200, closeRef }) {
   }
 
   function onHandleTouchStart (e) {
-    touchStartY.current = e.touches[0].clientY
+    touchStartY.current = oneFinger(e) ? e.touches[0].clientY : null
   }
   function onHandleTouchMove (e) {
     if (touchStartY.current === null) return
@@ -7797,7 +7830,7 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
       <button onClick={onEdit} disabled={!onEdit}
         style={{ flex:1, minWidth:0, minHeight:44, margin:'-10px 0', textAlign:'left', background:'none', border:'none', padding:0,
           fontFamily:FONT, fontSize:15, color:colors.text.primary, cursor: onEdit ? 'pointer' : 'default',
-          overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+          overflowWrap:'anywhere' }}>
         {extra}{name}
       </button>
       <Toggle label={name} val={!cal.isHidden(key)} onChange={() => cal.toggle(key)} accent={color || colors.primary} />
@@ -7889,8 +7922,7 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
         <div style={{ fontSize:17, fontWeight:500, color: colors.text.primary, marginBottom:4 }}>
           Import {toImport.length} Event{toImport.length !== 1 ? 's' : ''}
         </div>
-        <div style={{ fontSize:13, color:colors.text.muted, marginBottom:16,
-          overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+        <div style={{ fontSize:13, color:colors.text.muted, marginBottom:16, overflowWrap:'anywhere' }}>
           {filename}
         </div>
         {/* Destination — asked every import, so a file never silently shares.
@@ -7909,7 +7941,7 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
               const sel = dest === g.id
               return (
                 <Chip key={g.id} color={g.color} on={sel} onClick={() => setDest(g.id)}>
-                  <span style={{ width:18, height:18, borderRadius:4, overflow:'hidden',
+                  <span style={{ width:grow(18), height:grow(18), borderRadius:4, overflow:'hidden',
                     display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:14, flexShrink:0 }}>
                     {isPicture(g.icon)
                       ? <img src={g.icon} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
@@ -8970,7 +9002,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                   onChange={e => setHolidayQuery(e.target.value)}
                   placeholder="Filter countries…"
                   style={{ width:'100%', boxSizing:'border-box', padding:'8px 12px', marginBottom:10,
-                    borderRadius:10, fontSize:13, border:`1px solid ${colors.edge}`,
+                    borderRadius:10, fontSize:16, border:`1px solid ${colors.edge}`,
                     background:colors.surface.input, color:colors.text.primary, fontFamily:FONT, outline:'none' }}
                 />
                 <div>
@@ -9105,7 +9137,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                             if (e.key === 'Escape') { e.preventDefault(); cancelRenameDevice() }
                           }}
                           placeholder={deviceDefaultLabel(d)}
-                          style={{ fontSize:14, fontFamily:FONT,
+                          style={{ fontSize:16, fontFamily:FONT,
                             background:'transparent', border:`1px solid ${colors.edge}`,
                             borderRadius:8, padding:'8px 10px', color:colors.text.primary, outline:'none' }} />
                         <div style={{ display:'flex', justifyContent:'flex-end', gap:8 }}>
@@ -9129,8 +9161,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                     ) : (
                       <div style={{ display:'flex', alignItems:'center', gap:10 }}>
                         <div style={{ flex:1, minWidth:0 }}>
-                          <div style={{ fontSize:14, color: colors.text.primary,
-                            whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
+                          <div style={{ fontSize:14, color: colors.text.primary, overflowWrap:'anywhere' }}>
                             {label}
                           </div>
                           <div style={{ fontSize:12, color:colors.text.muted, marginTop:2 }}>
@@ -9227,8 +9258,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 </div>
                 {autoExport.enabled && autoExport.hasFolder && (<>
                   <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-                    <div style={{ flex:1, minWidth:0, fontSize:12, color: colors.text.muted,
-                      overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+                    <div style={{ flex:1, minWidth:0, fontSize:12, color: colors.text.muted, overflowWrap:'anywhere' }}>
                       {autoExport.folderName || 'Folder chosen'}
                     </div>
                     <button disabled={autoExportBusy}
@@ -9272,11 +9302,11 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                       border:`1px solid ${colors.border}`, background: colors.surface.input }}>
                       <input type="password" value={encPw} onChange={e => { setEncPw(e.target.value); setEncErr('') }}
                         placeholder="Backup password"
-                        style={{ width:'100%', boxSizing:'border-box', padding:'8px 10px', borderRadius:8, fontSize:13,
+                        style={{ width:'100%', boxSizing:'border-box', padding:'8px 10px', borderRadius:8, fontSize:16,
                           border:`1px solid ${colors.edge}`, background: colors.surface.base, color: colors.text.primary, fontFamily:FONT, outline:'none' }} />
                       <input type="password" value={encConfirm} onChange={e => { setEncConfirm(e.target.value); setEncErr('') }}
                         placeholder="Confirm password"
-                        style={{ width:'100%', boxSizing:'border-box', padding:'8px 10px', borderRadius:8, fontSize:13,
+                        style={{ width:'100%', boxSizing:'border-box', padding:'8px 10px', borderRadius:8, fontSize:16,
                           border:`1px solid ${colors.edge}`, background: colors.surface.base, color: colors.text.primary, fontFamily:FONT, outline:'none' }} />
                       <div style={{ fontSize:12, color: colors.text.muted, lineHeight:1.4 }}>
                         A forgotten password cannot be recovered.
@@ -9393,7 +9423,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
             <div style={{ display:'flex', gap:8 }}>
               <input value={plLink} onChange={e => setPlLink(e.target.value)} placeholder="Paste the seeder link"
                 aria-label="Seeder pairing link" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus={!IS_DESKTOP}
-                style={{ flex:1, minWidth:0, padding:'8px 10px', fontSize:12, borderRadius:8, fontFamily:FONT,
+                style={{ flex:1, minWidth:0, padding:'8px 10px', fontSize:16, borderRadius:8, fontFamily:FONT,
                   border:`1px solid ${colors.edge}`, background:'transparent', color: colors.text.primary }} />
               <button onClick={() => pairAnySeeder(plLink)} disabled={plBusy || !plLink.trim()}
                 style={{ padding:'8px 12px', fontSize:12, borderRadius:8, cursor:'pointer', fontFamily:FONT,
@@ -9482,7 +9512,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                         if (e.key === 'Escape') { e.preventDefault(); cancelRenameBp() }
                       }}
                       placeholder={bp.seederName || 'Blind peer'}
-                      style={{ fontSize:14, fontFamily:FONT,
+                      style={{ fontSize:16, fontFamily:FONT,
                         background:'transparent', border:`1px solid ${colors.edge}`,
                         borderRadius:8, padding:'8px 10px', color:colors.text.primary, outline:'none' }} />
                     <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.4 }}>
@@ -9958,7 +9988,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 const h = Number(hStr), m = Number(mStr)
                 if (!isNaN(h) && !isNaN(m)) { window.__pearSync?.haptic('light'); onUpdateProfile({ digestHour: h, digestMinute: m }) }
               }}
-              style={{ padding:'6px 10px', borderRadius:8, fontSize:14, border:`1px solid ${colors.edge}`,
+              style={{ padding:'6px 10px', borderRadius:8, fontSize:16, border:`1px solid ${colors.edge}`,
                 background:colors.surface.input, color:colors.text.primary, fontFamily:FONT, appearance:'none' }} /> }),
           settingsRow({ label:'Widget shows upcoming events', sub:'On empty days, list the next few events instead of just tomorrow.',
             right: <Toggle label={'Widget shows upcoming events'} val={profile?.widgetShowUpcoming === true} onChange={v => { onUpdateProfile({ widgetShowUpcoming: v }) }} accent={colors.primary} /> }),
