@@ -17,7 +17,7 @@ import { withRepeatDays, moveRepeatDay, parseDate } from '../../ui-shared/lib/re
 import { TitleInput } from './TitleInput.jsx'
 import { ScopePrompt } from './ScopePrompt.jsx'
 import { canEditEvent, isHolidayEvent as isHoliday } from '../lib/eventPermissions.js'
-import { ask, useWindowKeys, windowProps } from '../../ui-shared/index.js'
+import { useWindowKeys, windowProps } from '../../ui-shared/index.js'
 
 function makeEventId () {
   return 'e' + Date.now() + Math.floor(Math.random() * 1000)
@@ -330,10 +330,9 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
     onSave(ev, opts)
   }
 
-  async function handleDelete () {
+  function handleDelete () {
     if (isReadOnly) return
     if (mode !== 'edit' || !initial?.id) return
-    if (!initial.recurrenceId && !await ask({ title: 'Delete "' + (initial.title ?? 'this event') + '"?', confirmLabel: 'Delete', danger: true })) return
     onDelete(initial.id)
   }
 
