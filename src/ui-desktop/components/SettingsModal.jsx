@@ -269,7 +269,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           {saving && !saved && (
             <div style={{ position: 'absolute', top: 0, right: 36, fontSize: 12, color: tokens.muted }}>Saving…</div>
           )}
-          <button onClick={onClose} style={{
+          <button aria-label="Close" onClick={onClose} style={{
             ...btnBase, padding: '4px 10px', fontSize: 14,
             background: 'transparent', border: 'none',
             position: 'absolute', top: 0, right: 0,
@@ -330,7 +330,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           </div>
           <div style={row}>
             <div style={{ flex: 1, fontSize: 13 }}>24-hour time</div>
-            <ToggleSwitch tokens={tokens} value={use24h} onChange={handleUse24hChange} />
+            <ToggleSwitch tokens={tokens} label={'24-hour time'} value={use24h} onChange={handleUse24hChange} />
           </div>
           <div style={row}>
             <div style={{ flex: 1, fontSize: 13 }}>Start week on</div>
@@ -368,7 +368,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           </div>
           <div style={row}>
             <div style={{ flex: 1, fontSize: 13 }}>Launch at startup</div>
-            <ToggleSwitch tokens={tokens} value={launchAtLogin} onChange={handleLaunchAtLoginChange} />
+            <ToggleSwitch tokens={tokens} label={'Launch at startup'} value={launchAtLogin} onChange={handleLaunchAtLoginChange} />
           </div>
           <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 2 }}>
             Opens PearCal to the tray when you log in, so reminders still fire after a restart.
@@ -385,7 +385,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           {groups.length > 0 && (<>
             <div style={row}>
               <div style={{ flex: 1, fontSize: 13 }}>Default group</div>
-              <select
+              <select aria-label="Default group"
                 value={defaultGroupsFor(profile, groups)[0] ?? ''}
                 onChange={e => persist({ defaultGroupId: e.target.value })}
                 style={selectStyle}>
@@ -405,7 +405,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           {FORM_FIELDS.filter(f => !f.phoneOnly).map(f => (
             <div key={f.key} style={row}>
               <div style={{ flex: 1, fontSize: 13 }}>{f.label}</div>
-              <ToggleSwitch tokens={tokens} value={!hiddenFields(profile).includes(f.key)}
+              <ToggleSwitch tokens={tokens} label={f.label} value={!hiddenFields(profile).includes(f.key)}
                 onChange={v => persist({ hiddenFields: setFieldShown(profile, f.key, v) })} />
             </div>
           ))}
@@ -446,11 +446,11 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
                     <span style={{ fontSize: 18, color: flagColor }}>{flag}</span>
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: 13 }}>{cLabel}</div>
-                      <div style={{ fontSize: 11, color: tokens.muted }}>
+                      <div style={{ fontSize: 12, color: tokens.muted }}>
                         {fn(thisYear).length} holidays · {thisYear}–{thisYear + 1}
                       </div>
                     </div>
-                    <ToggleSwitch tokens={tokens} value={activeCountries.has(code)}
+                    <ToggleSwitch tokens={tokens} label={cLabel} value={activeCountries.has(code)}
                       onChange={v => { if (!holidayWorking) toggleCountry(code, fn, v) }} />
                   </div>
                 ))}
@@ -581,7 +581,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
           <Section tokens={tokens} title="Connection" value={relayStatus.useRelay === false ? 'Direct only' : 'Relay on'} {...section('connection')}>
             <div style={row}>
               <div style={{ flex: 1, fontSize: 13 }}>Use a relay when direct fails</div>
-              <ToggleSwitch tokens={tokens} value={relayStatus.useRelay !== false}
+              <ToggleSwitch tokens={tokens} label={'Use a relay when direct fails'} value={relayStatus.useRelay !== false}
                 onChange={handleUseRelayChange} />
             </div>
             <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 2 }}>
@@ -693,7 +693,7 @@ function BirthdaysSection ({ tokens, events, section, btnBase, onSaveEvent, onDe
         <div key={b.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderBottom: `1px solid ${tokens.border}` }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, color: tokens.text }}>{b.birthday.name}</div>
-            <div style={{ fontSize: 11, color: tokens.muted }}>
+            <div style={{ fontSize: 12, color: tokens.muted }}>
               {b.birthday.day} {MONTHS[b.birthday.month - 1]}{b.birthday.year ? ' ' + b.birthday.year + ' · turns ' + (Number(b.next.slice(0, 4)) - b.birthday.year) + ' on ' + Number(b.next.slice(8, 10)) + ' ' + MONTHS[Number(b.next.slice(5, 7)) - 1] + ' ' + b.next.slice(0, 4) : ''}
             </div>
           </div>
@@ -709,11 +709,11 @@ function BirthdaysSection ({ tokens, events, section, btnBase, onSaveEvent, onDe
       ))}
       <div style={{ display: 'flex', gap: 6, paddingTop: 8 }}>
         <input value={name} onChange={e => { setName(e.target.value); setErr('') }} placeholder="Name" style={{ ...field, flex: 1, minWidth: 0 }} />
-        <select value={day} onChange={e => { setDay(e.target.value); setErr('') }} style={{ ...field, width: 64 }}>
+        <select aria-label="Day" value={day} onChange={e => { setDay(e.target.value); setErr('') }} style={{ ...field, width: 64 }}>
           <option value="">Day</option>
           {Array.from({ length: 31 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
         </select>
-        <select value={month} onChange={e => { setMonth(e.target.value); setErr('') }} style={{ ...field, width: 110 }}>
+        <select aria-label="Month" value={month} onChange={e => { setMonth(e.target.value); setErr('') }} style={{ ...field, width: 110 }}>
           <option value="">Month</option>
           {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
         </select>
@@ -851,14 +851,14 @@ function SeederSection ({ tokens, db, sync, section, btnBase }) {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 12, color: tokens.text }}>{g.name}</div>
                   {g.on && !g.canChange && (
-                    <div style={{ fontSize: 11, color: tokens.muted }}>
+                    <div style={{ fontSize: 12, color: tokens.muted }}>
                       Added by {g.addedByName || 'a member'}. Only they or the group owner can remove it.
                     </div>
                   )}
                 </div>
-                {busyRow && <span style={{ fontSize: 11, color: tokens.muted }}>{p ? 'Adding…' : 'Removing…'}</span>}
+                {busyRow && <span style={{ fontSize: 12, color: tokens.muted }}>{p ? 'Adding…' : 'Removing…'}</span>}
                 <div style={g.canChange && !busyRow ? undefined : { pointerEvents: 'none', opacity: 0.6 }}>
-                  <ToggleSwitch tokens={tokens} value={busyRow ? p : g.on} onChange={(v) => setGroup(sd.seederKey, g.groupId, v)} />
+                  <ToggleSwitch tokens={tokens} label={g.name} value={busyRow ? p : g.on} onChange={(v) => setGroup(sd.seederKey, g.groupId, v)} />
                 </div>
               </div>
             )
@@ -947,7 +947,7 @@ function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport
     <Section tokens={tokens} title="Automatic export" value={config.enabled && config.folder ? 'On' : ''} {...section}>
       <div style={row}>
         <div style={{ flex: 1, fontSize: 13 }}>Keep a copy in a folder</div>
-        <ToggleSwitch tokens={tokens} value={!!(config.enabled && config.folder)} onChange={handleEnable} />
+        <ToggleSwitch tokens={tokens} label={'Keep a copy in a folder'} value={!!(config.enabled && config.folder)} onChange={handleEnable} />
       </div>
       {config.folder && (
         <div style={row}>
@@ -959,13 +959,13 @@ function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport
       {config.enabled && config.folder && calendars.map(c => (
         <div key={c.id} style={{ ...row, padding: '5px 0' }}>
           <div style={{ flex: 1, fontSize: 13 }}>{c.name}</div>
-          <ToggleSwitch tokens={tokens} value={chosen.has(c.id)} onChange={on => toggleCalendar(c.id, on)} />
+          <ToggleSwitch tokens={tokens} label={c.name} value={chosen.has(c.id)} onChange={on => toggleCalendar(c.id, on)} />
         </div>
       ))}
       {config.enabled && config.folder && (<>
         <div style={{ ...row, marginTop: 4, paddingTop: 8, borderTop: `1px solid ${tokens.border}` }}>
           <div style={{ flex: 1, fontSize: 13 }}>Encrypt backups (.ics.enc)</div>
-          <ToggleSwitch tokens={tokens} value={!!config.encrypted} onChange={on => { if (!encBusy) handleEncryptToggle(on) }} />
+          <ToggleSwitch tokens={tokens} label={'Encrypt the files'} value={!!config.encrypted} onChange={on => { if (!encBusy) handleEncryptToggle(on) }} />
         </div>
         {config.encrypted && !encFormOpen && (
           <div style={row}>
@@ -983,10 +983,10 @@ function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport
               placeholder="Confirm password"
               style={{ width: '100%', boxSizing: 'border-box', padding: '6px 10px', borderRadius: 6, fontSize: 12,
                 border: `1px solid ${tokens.edge}`, background: tokens.surface, color: tokens.text, fontFamily: tokens.font, outline: 'none' }} />
-            <div style={{ fontSize: 11, color: tokens.muted }}>
+            <div style={{ fontSize: 12, color: tokens.muted }}>
               A forgotten password cannot be recovered.
             </div>
-            {encErr && <div style={{ fontSize: 11, color: tokens.error }}>{encErr}</div>}
+            {encErr && <div style={{ fontSize: 12, color: tokens.error }}>{encErr}</div>}
             <div style={{ display: 'flex', gap: 8 }}>
               <button disabled={encBusy} onClick={() => { setEncFormOpen(false); setEncPw(''); setEncConfirm(''); setEncErr('') }}
                 style={{ ...btnBase, flex: 1 }}>Cancel</button>
@@ -1035,12 +1035,13 @@ function Section ({ tokens, title, value, open, onToggle, children }) {
   )
 }
 
-export function ToggleSwitch ({ tokens, value, onChange }) {
+export function ToggleSwitch ({ tokens, value, onChange, label }) {
   return (
     <button
       onClick={() => onChange(!value)}
       role="switch"
       aria-checked={value}
+      aria-label={label}
       style={{
         width: 36, height: 20, borderRadius: 10,
         background: value ? tokens.accent : tokens.edge,

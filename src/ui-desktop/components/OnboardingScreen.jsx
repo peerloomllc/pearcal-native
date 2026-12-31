@@ -177,7 +177,7 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile, openedLi
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
+    fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 7,
   }
   const btnBase = {
@@ -310,7 +310,7 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile, openedLi
                   }}>{em}</button>
                 ))}
               </div>
-              <div style={{ fontSize: 11, color: tokens.muted, marginTop: 6 }}>
+              <div style={{ fontSize: 12, color: tokens.muted, marginTop: 6 }}>
                 You can change this later, and add a photo, in Profile.
               </div>
             </div>
@@ -350,7 +350,7 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile, openedLi
                     onChange={e => setPasteUrl(e.target.value)}
                     placeholder="pearcal://pair?topic=…"
                     rows={3}
-                    style={{ ...inputBase, fontFamily: 'ui-monospace, monospace', fontSize: 11, resize: 'none' }} />
+                    style={{ ...inputBase, fontFamily: 'ui-monospace, monospace', fontSize: 12, resize: 'none' }} />
                 </div>
                 {askLink && <PairErrorModal tokens={tokens} error={linkQuestion('computer')} onClose={() => setAskLink(false)} onConfirm={() => handlePairConsume(pasteUrl.trim())} />}
                 {pairErr && <PairErrorModal tokens={tokens} error={pairErr} onClose={() => setPairErr(null)} />}

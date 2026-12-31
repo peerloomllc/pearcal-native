@@ -50,7 +50,7 @@ function Notice ({ tone, theme, icon, title, children, footer }) {
       <div style={{ flex: 1, fontSize: 12, color: theme.text, lineHeight: 1.4 }}>
         <div style={{ fontWeight: 600, marginBottom: 2 }}>{title}</div>
         <div>{children}</div>
-        {footer ? <div style={{ marginTop: 4, fontSize: 11 }}>{footer}</div> : null}
+        {footer ? <div style={{ marginTop: 4, fontSize: 12 }}>{footer}</div> : null}
       </div>
     </div>
   )
@@ -112,7 +112,7 @@ export function SyncHealthNotice ({
           <button onClick={e => { e.stopPropagation(); onRetrySync() }} disabled={retryBusy}
             style={{
               background: theme.warn, color: theme.ink, border: 'none', borderRadius: 8,
-              padding: '6px 12px', fontSize: 12, cursor: retryBusy ? 'default' : 'pointer',
+              padding: '6px 14px', fontSize: 13, cursor: retryBusy ? 'default' : 'pointer',
               opacity: retryBusy ? 0.6 : 1, fontFamily: 'inherit',
             }}>
             {retryBusy ? 'Syncing…' : 'Try syncing now'}
@@ -146,7 +146,7 @@ export function QuorumStalledNotice ({
           <button onClick={e => { e.stopPropagation(); onReset() }} disabled={resetBusy}
             style={{
               background: theme.error, color: theme.ink, border: 'none', borderRadius: 8,
-              padding: '6px 12px', fontSize: 12, cursor: resetBusy ? 'default' : 'pointer',
+              padding: '6px 14px', fontSize: 13, cursor: resetBusy ? 'default' : 'pointer',
               opacity: resetBusy ? 0.6 : 1, fontFamily: 'inherit',
             }}>
             {resetBusy ? 'Resetting…' : 'Reset calendar'}
@@ -176,7 +176,7 @@ export function BrokenLocalNotice ({
           <button onClick={e => { e.stopPropagation(); onRebuild() }} disabled={rebuildBusy}
             style={{
               background: theme.error, color: theme.ink, border: 'none', borderRadius: 8,
-              padding: '6px 12px', fontSize: 12, cursor: rebuildBusy ? 'default' : 'pointer',
+              padding: '6px 14px', fontSize: 13, cursor: rebuildBusy ? 'default' : 'pointer',
               opacity: rebuildBusy ? 0.6 : 1, fontFamily: 'inherit',
             }}>
             {rebuildBusy ? 'Rebuilding…' : 'Rebuild from peers'}
@@ -223,7 +223,7 @@ export function RecoveryNotice ({ group, theme, icon = null, onCopy = null, busy
           <button onClick={onCopy} disabled={busy}
             style={{
               background: theme.warn, color: theme.ink, border: 'none', borderRadius: 8,
-              padding: '6px 12px', fontSize: 12, cursor: busy ? 'default' : 'pointer',
+              padding: '6px 14px', fontSize: 13, cursor: busy ? 'default' : 'pointer',
               opacity: busy ? 0.6 : 1, fontFamily: 'inherit',
             }}>
             {busy ? 'Copying…' : 'Make a copy you own'}

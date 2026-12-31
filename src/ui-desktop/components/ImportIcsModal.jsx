@@ -34,7 +34,7 @@ export function ImportIcsModal ({ tokens, events, filename, calName, groups = []
   const skippedCount = routed.length - toImport.length
 
   const label = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
+    fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 7,
   }
   const btnBase = {
@@ -77,7 +77,7 @@ export function ImportIcsModal ({ tokens, events, filename, calName, groups = []
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {filename}
           </div>
-          <button onClick={onClose} style={{
+          <button aria-label="Close" onClick={onClose} style={{
             ...btnBase, padding: '4px 10px', fontSize: 14,
             background: 'transparent', border: 'none',
             position: 'absolute', top: 0, right: 0,
@@ -158,7 +158,7 @@ export function ImportIcsModal ({ tokens, events, filename, calName, groups = []
               <div style={{ fontSize: 13 }}>
                 {r.ev.title}{r.skipped ? ' · (skipped)' : ''}
               </div>
-              <div style={{ fontSize: 11, color: tokens.muted }}>
+              <div style={{ fontSize: 12, color: tokens.muted }}>
                 {r.ev.date}
                 {r.ev.allDay
                   ? (r.ev.endDate ? ` - ${r.ev.endDate} · All day` : ' · All day')

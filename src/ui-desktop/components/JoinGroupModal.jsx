@@ -72,7 +72,7 @@ export function JoinGroupModal ({ tokens, profile, db, sync, onJoined, onClose, 
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
+    fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 7,
   }
   const btnBase = {
@@ -101,7 +101,7 @@ export function JoinGroupModal ({ tokens, profile, db, sync, onJoined, onClose, 
                     onChange={e => { setUrl(e.target.value); setErr('') }}
                     placeholder="Paste invite link here"
                     rows={3}
-                    style={{ ...inputBase, fontFamily: 'ui-monospace, monospace', fontSize: 11, resize: 'none' }} />
+                    style={{ ...inputBase, fontFamily: 'ui-monospace, monospace', fontSize: 12, resize: 'none' }} />
           {valid && groupName && (
             <div style={{ fontSize: 12, color: tokens.muted, marginTop: 6 }}>
               Joining: {groupName}
@@ -113,7 +113,7 @@ export function JoinGroupModal ({ tokens, profile, db, sync, onJoined, onClose, 
           <div style={label}>Display name in this group</div>
           <input value={nickname} onChange={e => setNickname(e.target.value)}
                  placeholder={profile?.name ?? 'Your name'} style={inputBase} />
-          <div style={{ fontSize: 11, color: tokens.muted, marginTop: 5 }}>
+          <div style={{ fontSize: 12, color: tokens.muted, marginTop: 5 }}>
             How other members will see you. Defaults to your profile name.
           </div>
         </div>

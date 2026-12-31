@@ -65,7 +65,7 @@ function AgendaRow ({ ev, day, past, tokens, groupsById, declined, use24h, inter
   const groups = (ev.groups ?? []).map(id => groupsById.get(id)).filter(Boolean)
   const details = [ev.location, groups.map(g => g.name).join(', ')].filter(Boolean).join(' · ')
   return (
-    <div data-event-id={ev.id}
+    <div data-event-id={ev.id} role="button" tabIndex={0}
       onClick={e => interactions.onEventClick?.(ev, e.clientX, e.clientY)}
       onContextMenu={e => { e.preventDefault(); interactions.onEventContextMenu?.(ev, e.clientX, e.clientY) }}
       style={{

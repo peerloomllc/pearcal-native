@@ -19,7 +19,7 @@ export function DragPreview ({ tokens, fromMin, toMin, hourHeight }) {
       pointerEvents: 'none',
       color: tokens.text,
       padding: '2px 6px',
-      fontSize: 11, fontWeight: 500,
+      fontSize: 12, fontWeight: 500,
       fontVariantNumeric: 'tabular-nums',
       fontFamily: tokens.font,
       overflow: 'hidden',

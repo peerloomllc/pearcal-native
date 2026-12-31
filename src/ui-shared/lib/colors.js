@@ -7,6 +7,12 @@ export const MAX_COLOR_SEGMENTS = 3
 // For events saved without a color; the one phones give a new event.
 export const DEFAULT_EVENT_COLOR = '#6C9BF5'
 
+// What a screen reader calls the colors people can pick for groups and calendars.
+export const COLOR_NAMES = {
+  '#6C9BF5': 'Blue', '#5DBF8A': 'Green', '#E5864A': 'Orange', '#D45F7A': 'Pink',
+  '#A97FD4': 'Purple', '#4BBDCC': 'Teal', '#F5C842': 'Yellow', '#E07B54': 'Rust',
+}
+
 export function eventColors (ev) {
   const cs = Array.isArray(ev?.colors) && ev.colors.length ? ev.colors : [ev?.color || DEFAULT_EVENT_COLOR]
   return cs.slice(0, MAX_COLOR_SEGMENTS)

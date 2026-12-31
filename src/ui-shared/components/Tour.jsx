@@ -126,7 +126,7 @@ export function Tour ({ steps, onDone, onSkip, tokens }) {
           {step.body}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ flex: 1, fontSize: 11, color: muted, fontVariantNumeric: 'tabular-nums' }}>
+          <div style={{ flex: 1, fontSize: 12, color: muted, fontVariantNumeric: 'tabular-nums' }}>
             {stepIdx + 1} / {steps.length}
           </div>
           <button onClick={skip} style={btn(border, 'transparent', muted, font)}>

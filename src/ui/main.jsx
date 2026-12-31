@@ -5,11 +5,13 @@ import { installFixtures } from './screenshot-fixtures.js'
 import { injectGlobalStyles } from './theme.js'
 import { drainEarlyInvites } from '../lib/inviteDelivery.js'
 import { isPearcalLink } from '../ui-shared/lib/pearLinks.js'
+import { addPressKeys } from '../ui-shared/lib/pressKeys.js'
 
 // Tokens + reset go in before the first render, so nothing paints unthemed.
 // (:root is the dark palette, so no data-theme attribute is needed to start —
 // App flips it to light once the profile loads.)
 injectGlobalStyles()
+addPressKeys()
 
 // IPC bridge — installed only if a host hasn't already wired one.
 // Desktop pre-sets __pearDB inline in index.html to talk over a Pear worker pipe;

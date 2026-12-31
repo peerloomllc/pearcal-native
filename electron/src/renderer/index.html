@@ -35,6 +35,9 @@
     [data-event-id]:hover {
       box-shadow: inset 0 0 0 999px var(--hover-wash);
     }
+    /* A button takes clicks on at least 28 by 28 px, also when it looks smaller. */
+    button { position: relative; }
+    button::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 28px); height: max(100%, 28px); transform: translate(-50%, -50%); }
     button, [data-clickable], [data-event-id] {
       transition: box-shadow 80ms ease;
     }

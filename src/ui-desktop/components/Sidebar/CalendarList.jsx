@@ -6,10 +6,10 @@ export function CalendarList ({ tokens, cal, web, onNewCalendar, onCalendarConte
   const headerBtn = {
     background: 'transparent', border: 'none',
     fontSize: 16, fontWeight: 600, cursor: 'pointer', color: tokens.muted,
-    padding: '2px 6px', borderRadius: 4, fontFamily: tokens.font, lineHeight: 1,
+    padding: 0, minWidth: 28, minHeight: 28, margin: '-5px 0', borderRadius: 4, fontFamily: tokens.font, lineHeight: 1,
   }
   const heading = {
-    flex: 1, fontSize: 11, fontWeight: 600, color: tokens.muted,
+    flex: 1, fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em',
   }
   const row = (key, name, color, onContextMenu, prefix) => {
@@ -18,10 +18,10 @@ export function CalendarList ({ tokens, cal, web, onNewCalendar, onCalendarConte
       <button key={key}
         onClick={() => cal.toggle(key)}
         onContextMenu={onContextMenu ? (e) => { e.preventDefault(); onContextMenu(e.clientX, e.clientY) } : undefined}
-        title={visible ? 'Hide on this device' : 'Show on this device'}
+        title={visible ? 'Hide on this device' : 'Show on this device'} aria-label={name} aria-pressed={visible}
         style={{
           display: 'flex', alignItems: 'center', gap: 9,
-          padding: '5px 4px', width: '100%',
+          padding: '5px 4px', minHeight: 28, width: '100%',
           background: 'transparent', border: 'none', borderRadius: 4,
           color: visible ? tokens.text : tokens.muted, fontFamily: tokens.font, fontSize: 13, fontWeight: 400,
           cursor: 'pointer', textAlign: 'left',

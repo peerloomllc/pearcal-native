@@ -348,7 +348,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
   }
 
   const label = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
+    fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 5,
   }
 
@@ -400,7 +400,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
           const pending  = inviteCandidates.filter(m => !respIds.has(m.id))
           const nameFor  = id => inviteCandidates.find(m => m.id === id)?.name || id.slice(0, 6)
           return (
-            <div onClick={() => setRsvpExpanded(e => !e)} style={{
+            <div role="button" tabIndex={0} aria-expanded={rsvpExpanded} onClick={() => setRsvpExpanded(e => !e)} style={{
               cursor: 'pointer', marginBottom: 12, padding: '8px 12px',
               border: `1px solid ${tokens.border}`, borderRadius: 6, fontSize: 13,
               display: 'flex', flexDirection: 'column', gap: 6,
@@ -448,7 +448,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
         <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
           <div style={{ flex: 1 }}>
             <div style={label}>Date</div>
-            <input type="date" value={date} onChange={e => handleDateChange(e.target.value)} style={inputBase} />
+            <input type="date" aria-label="Start date" value={date} onChange={e => handleDateChange(e.target.value)} style={inputBase} />
           </div>
           <label style={{
             display: 'flex', alignItems: 'flex-end', gap: 6, paddingBottom: 8,
@@ -475,7 +475,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
         {showEndDate && (
           <div style={{ marginBottom: 12 }}>
             <div style={label}>End date</div>
-            <input type="date" value={endDate || date} min={date}
+            <input type="date" aria-label="End date" value={endDate || date} min={date}
                    onChange={e => { setTimeErr(''); setEndDate(e.target.value === date ? '' : e.target.value) }}
                    style={inputBase} />
             {timeErr && <div style={{ fontSize: 12, color: tokens.error, marginTop: 4 }}>{timeErr}</div>}
@@ -492,7 +492,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
         {fields.shown('repeat') && (
         <div style={{ marginBottom: 12 }}>
           <div style={label}>Repeat</div>
-          <select value={customMode ? 'custom' : recurrence}
+          <select aria-label="Repeats" value={customMode ? 'custom' : recurrence}
                   onChange={e => handleFreqChange(e.target.value)} style={inputBase}>
             <option value="none">Does not repeat</option>
             <option value="daily">Daily</option>
@@ -524,7 +524,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
                        setRecInterval(Number.isFinite(parsed) ? Math.max(1, Math.min(999, parsed)) : 1)
                        setIntervalDraft(null)
                      }} />
-              <select value={recurrence} onChange={e => setRecurrence(e.target.value)}
+              <select aria-label="Repeats every, unit of time" value={recurrence} onChange={e => setRecurrence(e.target.value)}
                       style={{ ...inputBase, flex: 1 }}>
                 <option value="daily">{recInterval === 1 ? 'day' : 'days'}</option>
                 <option value="weekly">{recInterval === 1 ? 'week' : 'weeks'}</option>
@@ -554,7 +554,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
             {!repeatForever && (
               <>
                 <div style={label}>Repeat until</div>
-                <input type="date" value={recEnd} min={date}
+                <input type="date" aria-label="Repeat until" value={recEnd} min={date}
                        onChange={e => setRecEnd(e.target.value)} style={inputBase} />
               </>
             )}
@@ -649,7 +649,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
         {groupIds.length > 0 && fields.shown('whoCanEdit') && (
           <div style={{ marginBottom: 12 }}>
             <div style={label}>Who can edit</div>
-            <select value={editPermission} onChange={e => setEditPermission(e.target.value)} style={inputBase}>
+            <select aria-label="Who can edit" value={editPermission} onChange={e => setEditPermission(e.target.value)} style={inputBase}>
               <option value="creator">Only me</option>
               <option value="everyone">Anyone in the group</option>
             </select>
@@ -811,12 +811,12 @@ function TimeSelect ({ tokens, value, use24h, onChange }) {
   if (use24h) {
     return (
       <div style={{ display: 'flex', gap: 4 }}>
-        <select value={h} onChange={e => fire(parseInt(e.target.value, 10), m)} style={{ ...sel, flex: 1 }}>
+        <select aria-label="Hour" value={h} onChange={e => fire(parseInt(e.target.value, 10), m)} style={{ ...sel, flex: 1 }}>
           {Array.from({ length: 24 }, (_, i) => (
             <option key={i} value={i}>{String(i).padStart(2, '0')}</option>
           ))}
         </select>
-        <select value={m} onChange={e => fire(h, parseInt(e.target.value, 10))} style={{ ...sel, flex: 1 }}>
+        <select aria-label="Minute" value={m} onChange={e => fire(h, parseInt(e.target.value, 10))} style={{ ...sel, flex: 1 }}>
           {Array.from({ length: 60 }, (_, i) => (
             <option key={i} value={i}>{String(i).padStart(2, '0')}</option>
           ))}
@@ -839,17 +839,17 @@ function TimeSelect ({ tokens, value, use24h, onChange }) {
   }
   return (
     <div style={{ display: 'flex', gap: 4 }}>
-      <select value={h12} onChange={e => setH12(parseInt(e.target.value, 10))} style={{ ...sel, flex: 1 }}>
+      <select aria-label="Hour" value={h12} onChange={e => setH12(parseInt(e.target.value, 10))} style={{ ...sel, flex: 1 }}>
         {Array.from({ length: 12 }, (_, i) => (
           <option key={i} value={i + 1}>{i + 1}</option>
         ))}
       </select>
-      <select value={m} onChange={e => fire(h, parseInt(e.target.value, 10))} style={{ ...sel, flex: 1 }}>
+      <select aria-label="Minute" value={m} onChange={e => fire(h, parseInt(e.target.value, 10))} style={{ ...sel, flex: 1 }}>
         {Array.from({ length: 60 }, (_, i) => (
           <option key={i} value={i}>{String(i).padStart(2, '0')}</option>
         ))}
       </select>
-      <select value={ampm} onChange={e => setAmPm(e.target.value)} style={{ ...sel, width: 60 }}>
+      <select aria-label="AM or PM" value={ampm} onChange={e => setAmPm(e.target.value)} style={{ ...sel, width: 60 }}>
         <option value="am">AM</option>
         <option value="pm">PM</option>
       </select>

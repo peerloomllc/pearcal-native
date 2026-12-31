@@ -96,6 +96,9 @@ input, textarea, select, button { font-family: var(--font-sans); }
 input, textarea { font-size: 16px; font-weight: 400; }  /* 16px is the iOS "don't zoom on focus" floor */
 button { transition: transform var(--duration-fast) var(--easing); }
 button:active { transform: scale(0.97); }
+/* A button takes taps on at least 44 by 44 px, also when it looks smaller. */
+button { position: relative; }
+button::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
 input:focus, textarea:focus { border-color: var(--color-primary) !important; }
 @keyframes pearFadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }

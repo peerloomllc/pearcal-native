@@ -65,7 +65,7 @@ export function TitleInput ({ tokens, inputRef, value, onChange, onPick, db, use
                   background: i === active ? tokens.border : 'transparent',
                 }}>
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t}</span>
-                <span style={{ fontSize: 11, color: tokens.muted, flexShrink: 0 }}>
+                <span style={{ fontSize: 12, color: tokens.muted, flexShrink: 0 }}>
                   {e.allDay ? 'All day' : e.start ? formatTime(e.start, use24h) + ' - ' + formatTime(e.end, use24h) : ''}
                 </span>
               </div>

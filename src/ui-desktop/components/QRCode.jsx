@@ -39,7 +39,7 @@ export function QRCodeCanvas ({ value, size = 260, tokens }) {
     return (
       <div style={{
         width: size, height: size, display: 'flex', alignItems: 'center',
-        justifyContent: 'center', fontSize: 11, color: tokens.error,
+        justifyContent: 'center', fontSize: 12, color: tokens.error,
         border: `1px solid ${tokens?.border ?? '#444'}`, borderRadius: 6,
         padding: 8, textAlign: 'center', fontFamily: tokens?.font,
       }}>

@@ -44,14 +44,14 @@ function ReminderRow ({ value, taken, onChange, onRemove, inputBase, btnBase }) 
         </select>
       </>)}
       {!custom && (
-        <select value={value} onChange={e => pick(e.target.value)} style={{ ...inputBase, flex: 1 }}>
+        <select value={value} aria-label="Reminder" onChange={e => pick(e.target.value)} style={{ ...inputBase, flex: 1 }}>
           {REMINDER_OPTIONS.map(o => (
             <option key={o.value} value={o.value} disabled={taken.includes(o.value) && o.value !== value}>{o.label}</option>
           ))}
           <option value="custom">Custom…</option>
         </select>
       )}
-      <button onClick={onRemove} style={{ ...btnBase, padding: '0 12px' }}>×</button>
+      <button onClick={onRemove} aria-label="Remove reminder" style={{ ...btnBase, padding: '0 12px' }}>×</button>
     </div>
   )
 }

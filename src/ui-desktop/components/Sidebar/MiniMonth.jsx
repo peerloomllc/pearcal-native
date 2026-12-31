@@ -79,7 +79,7 @@ export function MiniMonth ({ tokens, selectedDate, setSelectedDate, cursor, setC
 
       <div style={{
         display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2,
-        fontSize: 11, color: tokens.muted, marginBottom: 4,
+        fontSize: 12, color: tokens.muted, marginBottom: 4,
       }}>
         {DOW.map((_, i) => (
           <div key={i} style={{ textAlign: 'center', fontWeight: 500, padding: '2px 0' }}>{DOW[(weekStart + i) % 7]}</div>
@@ -100,6 +100,7 @@ export function MiniMonth ({ tokens, selectedDate, setSelectedDate, cursor, setC
           return (
             <button key={i}
               onClick={() => setSelectedDate(dateStr)}
+              aria-label={new Date(cursor.y, cursor.m, d).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })} aria-pressed={isSelected}
               style={{
                 aspectRatio: '1 / 1',
                 background: isSelected ? tokens.accent : (isToday ? tokens.border : 'transparent'),

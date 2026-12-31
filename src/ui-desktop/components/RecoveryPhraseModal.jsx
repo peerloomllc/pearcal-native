@@ -68,7 +68,7 @@ export function RecoveryPhraseModal ({ tokens, intro = false, onClose }) {
             {words.map((w, i) => (
               <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'baseline', padding: '8px 10px', borderRadius: 6,
                 border: `1px solid ${tokens.border}`, fontSize: 14, color: tokens.text, userSelect: 'none' }}>
-                <span style={{ fontSize: 11, color: tokens.muted, minWidth: 16 }}>{i + 1}</span>{w}
+                <span style={{ fontSize: 12, color: tokens.muted, minWidth: 16 }}>{i + 1}</span>{w}
               </div>
             ))}
           </div>

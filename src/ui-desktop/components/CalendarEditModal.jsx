@@ -3,6 +3,7 @@
 // go with it.
 
 import { useEffect, useState } from 'react'
+import { COLOR_NAMES } from '../../ui-shared/lib/colors.js'
 
 const CAL_COLORS = ['#6C9BF5','#5DBF8A','#E5864A','#D45F7A','#A97FD4','#4BBDCC','#F5C842','#E07B54']
 
@@ -48,7 +49,7 @@ export function CalendarEditModal ({ tokens, cal, calendar, events, saveEventQui
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
+    fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 7,
   }
   const btnBase = {
@@ -100,8 +101,8 @@ export function CalendarEditModal ({ tokens, cal, calendar, events, saveEventQui
               <div style={label}>Color</div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {CAL_COLORS.map(c => (
-                  <button key={c} onClick={() => setColor(c)} aria-label={c} style={{
-                    width: 24, height: 24, borderRadius: 12, background: c, cursor: 'pointer',
+                  <button key={c} onClick={() => setColor(c)} aria-label={COLOR_NAMES[c]} aria-pressed={color === c} style={{
+                    width: 28, height: 28, borderRadius: 14, background: c, cursor: 'pointer',
                     border: color === c ? `2px solid ${tokens.text}` : '2px solid transparent',
                   }} />
                 ))}

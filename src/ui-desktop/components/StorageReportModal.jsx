@@ -31,7 +31,7 @@ const ANALYZE_SECTIONS = [
 
 export function StorageReportModal ({ tokens, kind, report, error, onClose }) {
   const label = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
+    fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em', margin: '16px 0 8px',
   }
   const rowText = { display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13, color: tokens.text }

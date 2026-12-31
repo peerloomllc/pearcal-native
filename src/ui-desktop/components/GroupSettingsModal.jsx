@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react'
 import { compressImage } from '../lib/imagePicker.js'
 import { MemberAvatar } from './MemberAvatar.jsx'
 import { QRCodeCanvas } from './QRCode.jsx'
-import { GroupNotices } from '../../ui-shared/index.js'
+import { GroupNotices, COLOR_NAMES } from '../../ui-shared/index.js'
 import { claimOwnershipOffer, claimErrorMessage } from '../../lib/claimOffer.js'
 
 const GROUP_COLORS = ['#6C9BF5','#5DBF8A','#E5864A','#D45F7A','#A97FD4','#4BBDCC','#F5C842','#E07B54']
@@ -203,7 +203,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
+    fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 7,
   }
   const btnBase = {
@@ -230,7 +230,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 14 }}>
           <div style={{ fontSize: 14, fontWeight: 600, flex: 1 }}>Group Settings</div>
           {saved && <div style={{ fontSize: 12, color: tokens.success, marginRight: 10 }}>✓ Saved</div>}
-          <button onClick={onClose} style={{
+          <button aria-label="Close" onClick={onClose} style={{
             ...btnBase, padding: '4px 10px', fontSize: 14,
             background: 'transparent', border: 'none',
           }}>✕</button>
@@ -306,11 +306,11 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
           <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }}
                  onChange={handleFile} />
           {iconErr && (
-            <div style={{ fontSize: 11, color: tokens.error, marginBottom: 6 }}>{iconErr}</div>
+            <div style={{ fontSize: 12, color: tokens.error, marginBottom: 6 }}>{iconErr}</div>
           )}
           {isOwner && (
             <>
-              <div style={{ fontSize: 11, color: tokens.muted, marginBottom: 6 }}>
+              <div style={{ fontSize: 12, color: tokens.muted, marginBottom: 6 }}>
                 Or pick an emoji:
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
@@ -335,16 +335,15 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {GROUP_COLORS.map(c => (
               <button key={c} disabled={!isOwner}
-                onClick={() => setColor(c)}
+                onClick={() => setColor(c)} aria-label={COLOR_NAMES[c]} aria-pressed={color === c}
                 style={{
-                  width: 26, height: 26, borderRadius: '50%',
+                  width: 28, height: 28, borderRadius: '50%',
                   background: c, border: 'none',
                   outline: color === c ? `2px solid ${tokens.text}` : 'none',
                   outlineOffset: 2,
                   cursor: isOwner ? 'pointer' : 'default',
                   opacity: isOwner ? 1 : 0.6,
-                }}
-                aria-label={'Color ' + c} />
+                }} />
             ))}
           </div>
         </div>
@@ -365,7 +364,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
                 {nickSaved ? '✓ Saved' : (nickSaving ? 'Saving…' : 'Save')}
               </button>
             </div>
-            <div style={{ fontSize: 11, color: tokens.muted, marginTop: 5 }}>
+            <div style={{ fontSize: 12, color: tokens.muted, marginTop: 5 }}>
               Only changes how others in this group see you. Your profile name stays unchanged.
             </div>
           </div>
@@ -398,7 +397,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
                     {display}{isMe ? ' (you)' : ''}
                   </div>
                   {isOwnerMember && (
-                    <div style={{ fontSize: 11, color: tokens.muted, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    <div style={{ fontSize: 12, color: tokens.muted, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                       Owner
                     </div>
                   )}
@@ -464,15 +463,15 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
           <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}>
             <QRCodeCanvas value={inviteLink} size={220} tokens={tokens} />
           </div>
-          <textarea readOnly value={inviteLink} rows={3}
+          <textarea readOnly aria-label="Invite link" value={inviteLink} rows={3}
                     onClick={e => e.target.select()}
-                    style={{ ...inputBase, fontFamily: 'ui-monospace, monospace', fontSize: 11, resize: 'none' }} />
+                    style={{ ...inputBase, fontFamily: 'ui-monospace, monospace', fontSize: 12, resize: 'none' }} />
           <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
             <button onClick={copyInviteLink} style={{ ...btnBase, flex: 1 }}>
               {linkCopied ? '✓ Copied' : 'Copy invite link'}
             </button>
           </div>
-          <div style={{ fontSize: 11, color: tokens.muted, marginTop: 6, lineHeight: 1.5 }}>
+          <div style={{ fontSize: 12, color: tokens.muted, marginTop: 6, lineHeight: 1.5 }}>
             Anyone with this link can scan the QR or paste the link into PearCal to join.
           </div>
         </div>

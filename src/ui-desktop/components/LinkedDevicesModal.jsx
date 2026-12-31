@@ -263,7 +263,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
+    fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 7,
   }
   const btnBase = {
@@ -290,7 +290,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
       }}>
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 14 }}>
           <div style={{ fontSize: 14, fontWeight: 600, flex: 1 }}>Linked Devices</div>
-          <button onClick={onClose} style={{
+          <button aria-label="Close" onClick={onClose} style={{
             ...btnBase, padding: '4px 10px', fontSize: 14,
             background: 'transparent', border: 'none',
           }}>✕</button>
@@ -331,7 +331,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
             <button onClick={() => refresh(true)} disabled={loading}
                     title="Refresh device list"
                     style={{
-                      ...btnBase, padding: '3px 9px', fontSize: 11,
+                      ...btnBase, padding: '3px 9px', fontSize: 12,
                       opacity: loading ? 0.5 : 1,
                     }}>
               ↻ Refresh
@@ -358,7 +358,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
                     <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {d.nickname?.trim() || (d.platform ? d.platform.charAt(0).toUpperCase() + d.platform.slice(1) : 'Unnamed device')}
                     </div>
-                    <div style={{ fontSize: 11, color: tokens.muted, fontVariantNumeric: 'tabular-nums' }}>
+                    <div style={{ fontSize: 12, color: tokens.muted, fontVariantNumeric: 'tabular-nums' }}>
                       Paired {formatDate(d.pairedAt)}
                     </div>
                     {d.waitsFor && <div style={{ fontSize: 12, lineHeight: 1.4, marginTop: 2 }}>{deviceWaitsText(d)}</div>}
@@ -413,11 +413,11 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
                 </div>
               )}
               {pairUrl && (
-                <textarea readOnly value={pairUrl} rows={3}
+                <textarea readOnly aria-label="Link for the other device" value={pairUrl} rows={3}
                           onClick={e => e.target.select()}
                           style={{
                             ...inputBase, fontFamily: 'ui-monospace, monospace',
-                            fontSize: 11, resize: 'none', marginBottom: 8,
+                            fontSize: 12, resize: 'none', marginBottom: 8,
                           }} />
               )}
               <div style={{ display: 'flex', gap: 6 }}>
@@ -451,7 +451,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
                     rows={3}
                     style={{
                       ...inputBase, fontFamily: 'ui-monospace, monospace',
-                      fontSize: 11, resize: 'none', marginBottom: 8,
+                      fontSize: 12, resize: 'none', marginBottom: 8,
                     }} />
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button onClick={() => { setPairMode(null); setPasteUrl(''); setPairErr(null) }}
