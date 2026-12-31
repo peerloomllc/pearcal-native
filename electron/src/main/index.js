@@ -207,6 +207,9 @@ function createWindow () {
     minHeight: 480,
     backgroundColor: '#0f172a',
     title: 'PearCal',
+    // Electron opens the window where and how it was last left.
+    name: 'main',
+    windowStatePersistence: true,
     icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, '..', 'renderer', 'preload.js'),
