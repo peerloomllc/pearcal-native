@@ -575,7 +575,10 @@ export default function App ({ db, notifs, sync }) {
 
   const [profile,       setProfile]       = useProfile(db, emitter)
   useEffect(() => { setTheme(dark, profile) }, [dark, profile?.accent, profile?.background])
-  useEffect(() => { sync?.statusBar?.(dark ? 'dark' : 'light') }, [dark, sync])
+  // With the color too: the shell shows it behind the page, above an iPhone's keyboard.
+  useEffect(() => {
+    sync?.statusBar?.(dark ? 'dark' : 'light', getComputedStyle(document.documentElement).getPropertyValue('--color-surface-base').trim())
+  }, [dark, sync, profile?.background])
   const [groups,        setGroups]        = useGroups(db)
   const [events,        setEvents,       eventsReady] = useEvents(db)
   const [myRsvps,       setMyRsvps]       = useRsvps(db)
@@ -7652,6 +7655,12 @@ function BottomSheet ({ label, onClose, children, zIndex = 200, closeRef }) {
         </div>
         {children}
       </div>
+      {/* An iPhone's keyboard has a round top: the sheet goes on behind it. */}
+      {area && visible && !closing && (
+        <div aria-hidden="true" onClick={e => e.stopPropagation()} style={{ position: 'absolute', top: '100%', left: 0, right: 0, height: '100vh', background: 'rgba(0,0,0,0.55)' }}>
+          <div style={{ maxWidth: 430, height: '100%', margin: '0 auto', background: 'var(--color-bg)' }} />
+        </div>
+      )}
     </div>,
     document.body
   )

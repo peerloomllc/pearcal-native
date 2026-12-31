@@ -667,6 +667,7 @@ function buildHtml (appBundleJs: string): string {
 export default function Root () {
   const [dbReady,      setDbReady]      = useState(false)
   const [webViewReady, setWebViewReady] = useState(false)
+  const [pageColor,    setPageColor]    = useState('#111')
   // Bumped to force a fresh WebView after a reset wipes the data underneath
   // it; used as the component key so React drops the old tree entirely.
   const [webViewEpoch, setWebViewEpoch] = useState(0)
@@ -804,7 +805,7 @@ export default function Root () {
       if (msg.method === 'exitApp') { if (Platform.OS === 'android') BackHandler.exitApp(); return }
       // The app's own dark or light mode can differ from the phone's, which is
       // what Android colors the clock and icons for. iOS adapts by itself.
-      if (msg.method === 'statusBar') { if (Platform.OS === 'android') StatusBar.setBarStyle(msg.args?.[0] === 'light' ? 'dark-content' : 'light-content'); return }
+      if (msg.method === 'statusBar') { if (msg.args?.[1]) setPageColor(msg.args[1]); if (Platform.OS === 'android') StatusBar.setBarStyle(msg.args?.[0] === 'light' ? 'dark-content' : 'light-content'); return }
       if (msg.method === 'haptic') { PearCalHaptic?.impact?.(msg.args?.[0] ?? 'light'); return }
       if (msg.method === 'openURL') {
         // Answers true or false, so the UI can say "PearOffice isn't installed"
@@ -1374,7 +1375,7 @@ export default function Root () {
       key={webViewEpoch}
       ref={webViewRef}
       source={{ html, baseUrl: 'https://localhost' }}
-      style={styles.webview}
+      style={[styles.webview, { backgroundColor: pageColor }]}
       textZoom={textSize}
       onMessage={onWebViewMessage}
       javaScriptEnabled
