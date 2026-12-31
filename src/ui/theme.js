@@ -24,35 +24,34 @@ export const colors = {
   error: v('error'), warn: v('warn'), success: v('success'),
   text: { primary: v('text-primary'), secondary: v('text-secondary'), muted: v('text-muted'), onPrimary: v('text-on-primary') },
   surface: { base: v('surface-base'), card: v('surface-card'), elevated: v('surface-elevated'), input: v('surface-input') },
-  border: v('border'), divider: v('divider'), track: v('track'),
+  border: v('border'), divider: v('divider'),
+  // Edges of fields, and switches that are off.
+  edge: v('edge'),
   // Tinted washes for selected/active states on the two signal colours.
   accentFaint: v('accent-faint'), destructiveFaint: v('destructive-faint'),
 }
 
 // Dark is the default (plain :root), matching the suite.
 //
-// `text-on-primary` is dark ink, not white: white on our gold is 2.76:1 in dark
-// and 3.62:1 in light, both under the WCAG AA 4.5:1 floor. Dark ink is 6.36:1
-// and 4.86:1. Every filled-primary control reads from this token.
-//
-// Light `text-muted` is #6E6A5E rather than the old #9A9288 (2.82:1, failing) —
-// #6E6A5E clears AA at 4.96:1.
+// Every text color here reads at 4.5:1 or more on every surface of its theme, and
+// `edge` stands out at 3:1 or more. `text-on-primary` is for letters on a filled
+// button, also a red one: white in light mode, dark in dark mode.
 const THEME_VARS = `
 :root, :root[data-theme="dark"] {
   --color-primary:#C8922A; --color-primary-dark:#A5761F; --color-accent:var(--color-primary);
-  --color-error:#C0504A; --color-warn:#E5864A; --color-success:#5DBF8A;
+  --color-error:#CC726D; --color-warn:#E5864A; --color-success:#5DBF8A;
   --color-text-primary:#F2EFE8; --color-text-secondary:#B8B2A6; --color-text-muted:#9E988C; --color-text-on-primary:#1A1916;
   --color-surface-base:#0E0D0C; --color-surface-card:#1A1916; --color-surface-elevated:#252220; --color-surface-input:#0E0D0C;
-  --color-border:#2C2A26; --color-divider:#232120; --color-track:#4A4640;
-  --color-accent-faint:rgba(200,146,42,0.12); --color-destructive-faint:rgba(192,80,74,0.12);
+  --color-border:#2C2A26; --color-divider:#232120; --color-edge:#746D64;
+  --color-accent-faint:rgba(200,146,42,0.12); --color-destructive-faint:rgba(204,114,109,0.12);
 }
 :root[data-theme="light"] {
-  --color-primary:#B07D20; --color-primary-dark:#8E6318; --color-accent:var(--color-primary);
-  --color-error:#C0504A; --color-warn:#A85F1E; --color-success:#4A9E6E;
-  --color-text-primary:#1A1916; --color-text-secondary:#55514A; --color-text-muted:#6E6A5E; --color-text-on-primary:#1A1916;
+  --color-primary:#8A6219; --color-primary-dark:#6F4F14; --color-accent:var(--color-primary);
+  --color-error:#B3443E; --color-warn:#9C581C; --color-success:#367451;
+  --color-text-primary:#1A1916; --color-text-secondary:#55514A; --color-text-muted:#6E6A5E; --color-text-on-primary:#FFFFFF;
   --color-surface-base:#F7F5F0; --color-surface-card:#FFFFFF; --color-surface-elevated:#EFECE4; --color-surface-input:#F7F5F0;
-  --color-border:#E5E1D8; --color-divider:#EDEAE3; --color-track:#C9C4B8;
-  --color-accent-faint:rgba(176,125,32,0.10); --color-destructive-faint:rgba(192,80,74,0.08);
+  --color-border:#E5E1D8; --color-divider:#EDEAE3; --color-edge:#8F856D;
+  --color-accent-faint:rgba(138,98,25,0.10); --color-destructive-faint:rgba(179,68,62,0.08);
 }
 /* Pre-suite names, kept as aliases of the tokens above so the ~7k lines of
    App.jsx that still say var(--color-bg) keep working while call sites migrate.

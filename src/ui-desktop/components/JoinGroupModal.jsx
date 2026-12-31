@@ -68,7 +68,7 @@ export function JoinGroupModal ({ tokens, profile, db, sync, onJoined, onClose, 
   const inputBase = {
     width: '100%', padding: '7px 10px', borderRadius: 5,
     fontSize: 13, fontWeight: 400,
-    border: `1px solid ${tokens.border}`, background: tokens.bg, color: tokens.text,
+    border: `1px solid ${tokens.edge}`, background: tokens.bg, color: tokens.text,
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
@@ -118,7 +118,7 @@ export function JoinGroupModal ({ tokens, profile, db, sync, onJoined, onClose, 
           </div>
         </div>
 
-        {err && <div style={{ fontSize: 12, color: '#C0504A', marginBottom: 10 }}>{err}</div>}
+        {err && <div style={{ fontSize: 12, color: tokens.error, marginBottom: 10 }}>{err}</div>}
 
         <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 18 }}>
           <button onClick={onClose} style={{ ...btnBase, minWidth: 140 }}>Cancel</button>

@@ -259,7 +259,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
   const inputBase = {
     width: '100%', padding: '7px 10px', borderRadius: 5,
     fontSize: 13, fontWeight: 400,
-    border: `1px solid ${tokens.border}`, background: tokens.bg, color: tokens.text,
+    border: `1px solid ${tokens.edge}`, background: tokens.bg, color: tokens.text,
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
@@ -302,9 +302,9 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
 
         {personalErr && (
           <div style={{
-            fontSize: 12, color: '#C0504A', marginBottom: 12,
+            fontSize: 12, color: tokens.error, marginBottom: 12,
             padding: '7px 10px', borderRadius: 5,
-            background: tokens.bg, border: `1px solid #C0504A`,
+            background: tokens.bg, border: `1px solid ${tokens.error}`,
           }}>
             Could not enable personal sync: {personalErr}. Pairing and nicknames may not work until this is resolved.
           </div>
@@ -365,7 +365,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
                   </div>
                   <button onClick={() => removeDevice(d.writerKey)}
                           title="Hide this device from the linked-devices list (does not unpair)"
-                          style={{ ...btnBase, color: '#C0504A', borderColor: '#C0504A', padding: '4px 10px' }}>
+                          style={{ ...btnBase, color: tokens.error, borderColor: tokens.error, padding: '4px 10px' }}>
                     Hide
                   </button>
                 </div>
@@ -375,7 +375,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
         </div>
 
         {readOnly && (
-          <div style={{ fontSize: 12, color: '#C0504A', lineHeight: 1.5, marginBottom: 10 }}>
+          <div style={{ fontSize: 12, color: tokens.error, lineHeight: 1.5, marginBottom: 10 }}>
             This device can't send changes yet. Open PearCal on another linked device to finish linking. If that does not help, start linking over.
           </div>
         )}
@@ -500,7 +500,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
           {askLink && <PairErrorModal tokens={tokens} error={linkQuestion('computer')} onClose={() => setAskLink(false)} onConfirm={() => startGuestPairing(pasteUrl.trim())} />}
           {pairErr && <PairErrorModal tokens={tokens} error={pairErr} onClose={() => setPairErr(null)} />}
           {pairSuccess && (
-            <div style={{ fontSize: 12, color: '#5DBF8A', marginTop: 8 }}>{pairSuccess}</div>
+            <div style={{ fontSize: 12, color: tokens.success, marginTop: 8 }}>{pairSuccess}</div>
           )}
         </div>
 

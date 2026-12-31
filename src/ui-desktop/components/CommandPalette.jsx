@@ -125,7 +125,7 @@ export function CommandPalette ({ tokens, commands, onJumpToDate, onClose }) {
             width: '100%', boxSizing: 'border-box',
             padding: '13px 14px', fontSize: 14,
             background: 'transparent', border: 'none',
-            borderBottom: `1px solid ${tokens.border}`,
+            borderBottom: `1px solid ${tokens.edge}`,
             color: tokens.text, fontFamily: tokens.font,
             outline: 'none',
           }}
@@ -165,7 +165,6 @@ export function CommandPalette ({ tokens, commands, onJumpToDate, onClose }) {
                     <div style={{
                       fontSize: 11,
                       color: isActive ? tokens.bg : tokens.muted,
-                      opacity: isActive ? 0.75 : 1,
                       overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                     }}>
                       {c.hint}
@@ -175,7 +174,7 @@ export function CommandPalette ({ tokens, commands, onJumpToDate, onClose }) {
                 {c.shortcut && (
                   <div style={{
                     fontSize: 11, color: isActive ? tokens.bg : tokens.muted,
-                    opacity: 0.75, fontVariantNumeric: 'tabular-nums',
+                    fontVariantNumeric: 'tabular-nums',
                   }}>
                     {c.shortcut}
                   </div>

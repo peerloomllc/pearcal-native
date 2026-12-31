@@ -71,15 +71,15 @@ function AgendaRow ({ ev, day, past, tokens, groupsById, declined, use24h, inter
       style={{
         display: 'flex', alignItems: 'baseline', gap: 16,
         padding: '8px 12px', marginBottom: 6,
-        background: tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: 6,
-        opacity: declined || past ? 0.55 : 1, cursor: 'pointer',
+        background: past ? tokens.bg : tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: 6,
+        cursor: 'pointer',
         ...leftStripeStyle(derivedEventColors(ev, groups), 4),
       }}>
       <div style={{ width: 130, flexShrink: 0, fontSize: 12, color: tokens.muted, fontVariantNumeric: 'tabular-nums' }}>
         {timeLabel(ev, day, use24h)}
       </div>
       <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ fontSize: 13, fontWeight: 500, overflowWrap: 'anywhere', textDecoration: declined ? 'line-through' : 'none' }}>
+        <div style={{ fontSize: 13, fontWeight: 500, color: declined || past ? tokens.muted : tokens.text, overflowWrap: 'anywhere', textDecoration: declined ? 'line-through' : 'none' }}>
           {ev.title}
         </div>
         {details && (

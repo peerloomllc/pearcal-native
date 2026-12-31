@@ -243,7 +243,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
   }
   const selectStyle = {
     padding: '6px 10px', fontSize: 13, fontWeight: 400,
-    borderRadius: 5, border: `1px solid ${tokens.border}`,
+    borderRadius: 5, border: `1px solid ${tokens.edge}`,
     background: tokens.bg, color: tokens.text, fontFamily: tokens.font,
     cursor: 'pointer', outline: 'none',
   }
@@ -264,7 +264,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
         <div style={{ position: 'relative', marginBottom: 14 }}>
           <div style={{ fontSize: 14, fontWeight: 600, textAlign: 'center' }}>Settings</div>
           {saved && (
-            <div style={{ position: 'absolute', top: 0, right: 36, fontSize: 12, color: '#5DBF8A' }}>✓ Saved</div>
+            <div style={{ position: 'absolute', top: 0, right: 36, fontSize: 12, color: tokens.success }}>✓ Saved</div>
           )}
           {saving && !saved && (
             <div style={{ position: 'absolute', top: 0, right: 36, fontSize: 12, color: tokens.muted }}>Saving…</div>
@@ -302,7 +302,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
                 return (
                   <button key={a.value} title={a.label} aria-label={a.label} aria-pressed={on} onClick={() => persist({ accent: a.value })}
                     style={{
-                      width: 24, height: 24, padding: 0, borderRadius: '50%', cursor: 'pointer', background: a[dark ? 'dark' : 'desktopLight'],
+                      width: 24, height: 24, padding: 0, borderRadius: '50%', cursor: 'pointer', background: a[dark ? 'dark' : 'light'],
                       border: `2px solid ${tokens.surface}`, boxShadow: on ? `0 0 0 2px ${tokens.text}` : 'none',
                     }} />
                 )
@@ -422,7 +422,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
             placeholder="Filter countries…"
             style={{
               width: '100%', boxSizing: 'border-box', padding: '6px 10px', marginBottom: 8,
-              borderRadius: 6, fontSize: 12, border: `1px solid ${tokens.border}`,
+              borderRadius: 6, fontSize: 12, border: `1px solid ${tokens.edge}`,
               background: tokens.bg, color: tokens.text, fontFamily: tokens.font, outline: 'none',
             }}
           />
@@ -539,7 +539,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
                 onChange={e => { setUnlockPw(e.target.value); if (icsError) setIcsError('') }}
                 placeholder="Backup password"
                 style={{ width: '100%', boxSizing: 'border-box', padding: '6px 10px', borderRadius: 6, fontSize: 12,
-                  border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.text, fontFamily: tokens.font, outline: 'none' }}
+                  border: `1px solid ${tokens.edge}`, background: tokens.surface, color: tokens.text, fontFamily: tokens.font, outline: 'none' }}
               />
               <div style={{ display: 'flex', gap: 8 }}>
                 <button disabled={unlockBusy} onClick={() => { setEncryptedImport(null); setUnlockPw(''); setIcsError('') }}
@@ -628,7 +628,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
             <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, padding: '4px 0 8px' }}>
               Clear this computer's calendar and groups, and optionally start over as a new user.
             </div>
-            <button onClick={() => setResetOpen(true)} style={{ ...btnBase, width: '100%', color: '#C0504A', borderColor: '#C0504A' }}>
+            <button onClick={() => setResetOpen(true)} style={{ ...btnBase, width: '100%', color: tokens.error, borderColor: tokens.error }}>
               Reset app data
             </button>
           </Section>
@@ -668,7 +668,7 @@ function BirthdaysSection ({ tokens, events, section, btnBase, onSaveEvent, onDe
   const [err, setErr] = useState('')
   const [confirmId, setConfirmId] = useState(null)
   const small = { fontSize: 12, color: tokens.muted, lineHeight: 1.5 }
-  const field = { padding: '6px 8px', fontSize: 13, borderRadius: 5, border: `1px solid ${tokens.border}`,
+  const field = { padding: '6px 8px', fontSize: 13, borderRadius: 5, border: `1px solid ${tokens.edge}`,
     background: tokens.bg, color: tokens.text, fontFamily: tokens.font, outline: 'none', boxSizing: 'border-box' }
 
   function add () {
@@ -700,7 +700,7 @@ function BirthdaysSection ({ tokens, events, section, btnBase, onSaveEvent, onDe
           {confirmId === b.id ? (
             <>
               <button onClick={() => setConfirmId(null)} style={{ ...btnBase, padding: '3px 10px', fontSize: 12 }}>Keep</button>
-              <button onClick={() => remove(b.id)} style={{ ...btnBase, padding: '3px 10px', fontSize: 12, background: '#C0504A', color: '#fff', borderColor: '#C0504A' }}>Remove</button>
+              <button onClick={() => remove(b.id)} style={{ ...btnBase, padding: '3px 10px', fontSize: 12, background: tokens.error, color: tokens.bg, borderColor: tokens.error }}>Remove</button>
             </>
           ) : (
             <button onClick={() => setConfirmId(b.id)} style={{ ...btnBase, padding: '3px 10px', fontSize: 12 }}>Remove</button>
@@ -721,7 +721,7 @@ function BirthdaysSection ({ tokens, events, section, btnBase, onSaveEvent, onDe
           onKeyDown={e => { if (e.key === 'Enter') add() }} placeholder="Year" style={{ ...field, width: 64 }} />
         <button onClick={add} style={btnBase}>Add</button>
       </div>
-      {err && <div style={{ ...small, color: '#C0504A', paddingTop: 6 }}>{err}</div>}
+      {err && <div style={{ ...small, color: tokens.error, paddingTop: 6 }}>{err}</div>}
     </Section>
   )
 }
@@ -804,7 +804,7 @@ function SeederSection ({ tokens, db, sync, section, btnBase }) {
           onKeyDown={e => { if (e.key === 'Enter') pair() }}
           placeholder="Pairing link" spellCheck={false} disabled={busy}
           style={{ flex: 1, minWidth: 0, padding: '7px 10px', fontSize: 12, borderRadius: 5,
-            border: `1px solid ${tokens.border}`, background: tokens.bg, color: tokens.text,
+            border: `1px solid ${tokens.edge}`, background: tokens.bg, color: tokens.text,
             fontFamily: 'ui-monospace, monospace', outline: 'none' }} />
         <button onClick={pair} disabled={busy || !link.trim()}
           style={{ ...btnBase, opacity: busy || !link.trim() ? 0.5 : 1, cursor: busy || !link.trim() ? 'default' : 'pointer' }}>
@@ -814,7 +814,7 @@ function SeederSection ({ tokens, db, sync, section, btnBase }) {
       {msg && <div style={{ ...small, paddingTop: 6 }}>{msg}</div>}
       {listLine && <div style={{ ...small, paddingTop: 6 }}>{listLine}</div>}
       {persLine && <div style={{ ...small, paddingTop: 2 }}>{persLine}</div>}
-      {calLine && <div style={{ ...small, paddingTop: 2, color: calLine.warn ? '#F5A623' : tokens.muted }}>{calLine.text}</div>}
+      {calLine && <div style={{ ...small, paddingTop: 2, color: calLine.warn ? tokens.warn : tokens.muted }}>{calLine.text}</div>}
       {seeders.map(sd => (
         <div key={sd.seederKey} style={{ marginTop: 8, padding: '10px 12px', borderRadius: 6, border: `1px solid ${tokens.border}` }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -824,7 +824,7 @@ function SeederSection ({ tokens, db, sync, section, btnBase }) {
             </div>
             {sd.paired && confirm !== sd.seederKey && (
               <button onClick={() => setConfirm(sd.seederKey)} disabled={busy}
-                style={{ ...btnBase, padding: '4px 10px', fontSize: 12, color: '#C0504A', borderColor: '#C0504A' }}>
+                style={{ ...btnBase, padding: '4px 10px', fontSize: 12, color: tokens.error, borderColor: tokens.error }}>
                 Stop using
               </button>
             )}
@@ -832,7 +832,7 @@ function SeederSection ({ tokens, db, sync, section, btnBase }) {
               <>
                 <button onClick={() => setConfirm(null)} style={{ ...btnBase, padding: '4px 10px', fontSize: 12 }}>Keep</button>
                 <button onClick={() => forget(sd.seederKey)}
-                  style={{ ...btnBase, padding: '4px 10px', fontSize: 12, background: '#C0504A', color: '#fff', borderColor: '#C0504A' }}>
+                  style={{ ...btnBase, padding: '4px 10px', fontSize: 12, background: tokens.error, color: tokens.bg, borderColor: tokens.error }}>
                   Stop using it
                 </button>
               </>
@@ -847,8 +847,7 @@ function SeederSection ({ tokens, db, sync, section, btnBase }) {
             const p = pending[sd.seederKey + ':' + g.groupId]
             const busyRow = p !== undefined
             return (
-              <div key={g.groupId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0 0 12px',
-                opacity: g.canChange && !busyRow ? 1 : 0.6 }}>
+              <div key={g.groupId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0 0 12px' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 12, color: tokens.text }}>{g.name}</div>
                   {g.on && !g.canChange && (
@@ -858,7 +857,7 @@ function SeederSection ({ tokens, db, sync, section, btnBase }) {
                   )}
                 </div>
                 {busyRow && <span style={{ fontSize: 11, color: tokens.muted }}>{p ? 'Adding…' : 'Removing…'}</span>}
-                <div style={{ pointerEvents: g.canChange && !busyRow ? 'auto' : 'none' }}>
+                <div style={g.canChange && !busyRow ? undefined : { pointerEvents: 'none', opacity: 0.6 }}>
                   <ToggleSwitch tokens={tokens} value={busyRow ? p : g.on} onChange={(v) => setGroup(sd.seederKey, g.groupId, v)} />
                 </div>
               </div>
@@ -979,15 +978,15 @@ function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport
             <input type="password" value={encPw} onChange={e => { setEncPw(e.target.value); setEncErr('') }}
               placeholder="Backup password"
               style={{ width: '100%', boxSizing: 'border-box', padding: '6px 10px', borderRadius: 6, fontSize: 12,
-                border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.text, fontFamily: tokens.font, outline: 'none' }} />
+                border: `1px solid ${tokens.edge}`, background: tokens.surface, color: tokens.text, fontFamily: tokens.font, outline: 'none' }} />
             <input type="password" value={encConfirm} onChange={e => { setEncConfirm(e.target.value); setEncErr('') }}
               placeholder="Confirm password"
               style={{ width: '100%', boxSizing: 'border-box', padding: '6px 10px', borderRadius: 6, fontSize: 12,
-                border: `1px solid ${tokens.border}`, background: tokens.surface, color: tokens.text, fontFamily: tokens.font, outline: 'none' }} />
+                border: `1px solid ${tokens.edge}`, background: tokens.surface, color: tokens.text, fontFamily: tokens.font, outline: 'none' }} />
             <div style={{ fontSize: 11, color: tokens.muted }}>
               A forgotten password cannot be recovered.
             </div>
-            {encErr && <div style={{ fontSize: 11, color: '#D45F7A' }}>{encErr}</div>}
+            {encErr && <div style={{ fontSize: 11, color: tokens.error }}>{encErr}</div>}
             <div style={{ display: 'flex', gap: 8 }}>
               <button disabled={encBusy} onClick={() => { setEncFormOpen(false); setEncPw(''); setEncConfirm(''); setEncErr('') }}
                 style={{ ...btnBase, flex: 1 }}>Cancel</button>
@@ -999,7 +998,7 @@ function AutoExportSection ({ tokens, groups, personalCalendars = [], autoExport
           </div>
         )}
         {!encFormOpen && encErr && (
-          <div style={{ fontSize: 12, color: '#D45F7A', paddingTop: 4 }}>{encErr}</div>
+          <div style={{ fontSize: 12, color: tokens.error, paddingTop: 4 }}>{encErr}</div>
         )}
       </>)}
       <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5, paddingTop: 6 }}>
@@ -1044,7 +1043,7 @@ export function ToggleSwitch ({ tokens, value, onChange }) {
       aria-checked={value}
       style={{
         width: 36, height: 20, borderRadius: 10,
-        background: value ? tokens.accent : tokens.border,
+        background: value ? tokens.accent : tokens.edge,
         border: 'none', position: 'relative', cursor: 'pointer',
         padding: 0, flexShrink: 0,
         transition: 'background 120ms ease',
@@ -1052,7 +1051,7 @@ export function ToggleSwitch ({ tokens, value, onChange }) {
       <div style={{
         position: 'absolute', top: 2, left: value ? 18 : 2,
         width: 16, height: 16, borderRadius: '50%',
-        background: '#fff',
+        background: value ? tokens.bg : '#fff',
         transition: 'left 120ms ease',
       }} />
     </button>

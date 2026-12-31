@@ -236,7 +236,7 @@ function PositionedEvent ({ ev, col, cols, day, hourH, tokens, groupsById, myRsv
         borderRadius: 6,
         padding: '4px 8px 4px 12px',
         fontSize: 12, overflow: 'hidden',
-        opacity: declined ? 0.45 : (isDragged ? 0.7 : 1),
+        color: declined ? tokens.muted : tokens.text, opacity: isDragged ? 0.7 : 1,
         cursor: isDragged && dragState.mode !== 'move' ? 'ns-resize' : (isDragged ? 'grabbing' : 'pointer'),
         zIndex: isDragged ? 10 : 1,
         // Re-enable pointer events that were turned off on the parent
@@ -286,7 +286,7 @@ function EventChip ({ ev, tokens, groupsById, myRsvps, interactions }) {
       padding: '3px 10px',
       background: tokens.surface, border: `1px solid ${tokens.border}`,
       borderRadius: 4, fontSize: 12, fontWeight: 500,
-      opacity: declined ? 0.45 : 1,
+      color: declined ? tokens.muted : tokens.text,
       textDecoration: declined ? 'line-through' : 'none',
       cursor: 'pointer',
       ...leftStripeStyle(colors, 3),

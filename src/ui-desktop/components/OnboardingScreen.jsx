@@ -173,7 +173,7 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile, openedLi
   const inputBase = {
     width: '100%', padding: '8px 11px', borderRadius: 5,
     fontSize: 14, fontWeight: 400,
-    border: `1px solid ${tokens.border}`, background: tokens.bg, color: tokens.text,
+    border: `1px solid ${tokens.edge}`, background: tokens.bg, color: tokens.text,
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
@@ -258,12 +258,12 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile, openedLi
                       onBlur={() => completeWord(i)}
                       onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && i < 11) { e.preventDefault(); completeWord(i); wordRefs.current[i + 1]?.focus() } }}
                       style={{ ...inputBase, padding: '6px 6px', fontFamily: 'ui-monospace, monospace', fontSize: 12,
-                        borderColor: bad ? '#C0504A' : tokens.border }} />
+                        borderColor: bad ? tokens.error : tokens.edge }} />
                   </label>
                 )
               })}
             </div>
-            {err && <div style={{ fontSize: 12, color: '#C0504A', marginBottom: 10 }}>{err}</div>}
+            {err && <div style={{ fontSize: 12, color: tokens.error, marginBottom: 10 }}>{err}</div>}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 18 }}>
               <button onClick={() => { setMode(null); setWords(Array(12).fill('')); setErr('') }} disabled={busy}
                       style={{ ...btnBase, minWidth: 140, opacity: busy ? 0.5 : 1 }}>
@@ -314,7 +314,7 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile, openedLi
                 You can change this later, and add a photo, in Profile.
               </div>
             </div>
-            {err && <div style={{ fontSize: 12, color: '#C0504A', marginBottom: 10 }}>{err}</div>}
+            {err && <div style={{ fontSize: 12, color: tokens.error, marginBottom: 10 }}>{err}</div>}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 18 }}>
               {!restored && (
                 <button onClick={() => { setMode(null); setErr('') }} disabled={busy}

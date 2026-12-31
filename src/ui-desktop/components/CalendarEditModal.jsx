@@ -44,7 +44,7 @@ export function CalendarEditModal ({ tokens, cal, calendar, events, saveEventQui
 
   const inputBase = {
     width: '100%', padding: '7px 10px', borderRadius: 5, fontSize: 13, fontWeight: 400,
-    border: `1px solid ${tokens.border}`, background: tokens.bg, color: tokens.text,
+    border: `1px solid ${tokens.edge}`, background: tokens.bg, color: tokens.text,
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
@@ -82,7 +82,7 @@ export function CalendarEditModal ({ tokens, cal, calendar, events, saveEventQui
                 <button disabled={busy} onClick={() => doDelete(true)} style={btnBase}>Move events, delete calendar</button>
               )}
               <button disabled={busy} onClick={() => doDelete(false)}
-                style={{ ...btnBase, background: '#E5484D', borderColor: '#E5484D', color: '#fff' }}>
+                style={{ ...btnBase, background: tokens.error, borderColor: tokens.error, color: tokens.bg }}>
                 {count > 0 ? 'Delete with events' : 'Delete'}
               </button>
             </div>
@@ -107,15 +107,15 @@ export function CalendarEditModal ({ tokens, cal, calendar, events, saveEventQui
                 ))}
               </div>
             </div>
-            {err && <div style={{ fontSize: 12, color: '#E5484D', marginBottom: 10 }}>{err}</div>}
+            {err && <div style={{ fontSize: 12, color: tokens.error, marginBottom: 10 }}>{err}</div>}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               {!isNew && !calendar.isDefault && (
                 <button onClick={() => setConfirmDelete(true)}
-                  style={{ ...btnBase, marginRight: 'auto', color: '#E5484D' }}>Delete</button>
+                  style={{ ...btnBase, marginRight: 'auto', color: tokens.error }}>Delete</button>
               )}
               <button onClick={onClose} style={btnBase}>Cancel</button>
               <button disabled={busy} onClick={save}
-                style={{ ...btnBase, background: tokens.accent, borderColor: tokens.accent, color: '#fff' }}>Save</button>
+                style={{ ...btnBase, background: tokens.accent, borderColor: tokens.accent, color: tokens.bg }}>Save</button>
             </div>
           </>
         )}

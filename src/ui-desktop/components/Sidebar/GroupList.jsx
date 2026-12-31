@@ -72,17 +72,16 @@ export function GroupList ({ tokens, groups, isVisible, toggle, onContextMenu, o
               display: 'flex', alignItems: 'center', gap: 9,
               padding: '5px 4px', width: '100%',
               background: 'transparent', border: 'none', borderRadius: 4,
-              color: tokens.text, fontFamily: tokens.font,
+              color: visible ? tokens.text : tokens.muted, fontFamily: tokens.font,
               fontSize: 13, fontWeight: 400,
               cursor: 'pointer',
-              opacity: visible ? 1 : 0.4,
               textAlign: 'left',
             }}>
             {hasIcon ? (
               <div style={{
                 width: 18, height: 18, borderRadius: 4,
                 border: `1px solid ${g.color ?? tokens.muted}`,
-                overflow: 'hidden', flexShrink: 0,
+                overflow: 'hidden', flexShrink: 0, opacity: visible ? 1 : 0.4,
               }}>
                 <img src={g.icon} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
               </div>
@@ -102,7 +101,7 @@ export function GroupList ({ tokens, groups, isVisible, toggle, onContextMenu, o
               if (!trouble) return null
               return (
                 <span title={trouble} aria-label={trouble}
-                  style={{ flexShrink: 0, color: g.keyless ? '#E5484D' : '#F5A623', fontSize: 12, lineHeight: 1 }}>
+                  style={{ flexShrink: 0, color: g.keyless ? tokens.error : tokens.warn, fontSize: 12, lineHeight: 1 }}>
                   ▲
                 </span>
               )

@@ -56,8 +56,12 @@ const DARK_TOKENS = {
   surface:   '#1A1916',
   border:    '#2C2A26',
   text:      '#F2EFE8',
-  muted:     '#8A8478',
+  muted:     '#9E988C',
   accent:    '#C8922A',
+  edge:      '#746D64',   // edges of fields, and switches that are off
+  error:     '#CC726D',
+  warn:      '#E5864A',
+  success:   '#5DBF8A',
   font:      FONT,
 }
 
@@ -66,8 +70,12 @@ const LIGHT_TOKENS = {
   surface:   '#F6F4EE',
   border:    '#E2DED4',
   text:      '#1A1816',
-  muted:     '#6F6B62',
-  accent:    '#C8922A',
+  muted:     '#6E6A5E',
+  accent:    '#8A6219',
+  edge:      '#8F856D',
+  error:     '#B3443E',
+  warn:      '#9C581C',
+  success:   '#367451',
   font:      FONT,
 }
 
@@ -827,7 +835,7 @@ export default function App ({ db, notifs, sync }) {
               )}
               <button onClick={() => setLinkNotice(null)} style={{
                 padding: '6px 12px', fontSize: 12, borderRadius: 4, cursor: 'pointer', fontFamily: tokens.font,
-                border: 'none', background: tokens.accent, color: '#fff',
+                border: 'none', background: tokens.accent, color: tokens.bg,
               }}>OK</button>
             </div>
           </div>

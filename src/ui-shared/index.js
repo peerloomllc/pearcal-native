@@ -15,6 +15,8 @@ export {
   stripeBackground,
   leftStripeStyle,
   dotBackground,
+  inkOn,
+  nameBarStyle,
 } from './lib/colors.js'
 export {
   expandRecurring,
