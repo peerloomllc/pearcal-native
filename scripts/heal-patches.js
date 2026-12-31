@@ -75,6 +75,10 @@ for (const { name, version } of patches) {
     const tgz = execFileSync('npm', ['pack', name + '@' + version, '--pack-destination', tmp, '--silent'],
       { encoding: 'utf8' }).trim().split('\n').pop()
     execFileSync('tar', ['-xzf', path.join(tmp, tgz), '-C', tmp])
+    // Packages npm put inside this one, in the version it needs. The fresh copy
+    // has none, and without them it silently uses another version from outside.
+    const own = path.join(target, 'node_modules')
+    if (fs.existsSync(own)) fs.renameSync(own, path.join(tmp, 'package', 'node_modules'))
     fs.rmSync(target, { recursive: true, force: true })
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.renameSync(path.join(tmp, 'package'), target)
