@@ -72,8 +72,9 @@ import {
   Image, ArrowsClockwise, CurrencyDollar,
   ShieldCheck, Crown, UploadSimple, DownloadSimple,
   FunnelSimple, GridFour, PencilSimple, Broadcast, Cake, FolderSimple, FileText, LinkSimple,
-  Bell, DeviceMobile, Wrench,
+  Bell, DeviceMobile, Wrench, Code,
 } from '@phosphor-icons/react'
+import LICENSES from '../../licenses.json'
 
 // ─── Theme ────────────────────────────────────────────────────────────────────
 // Tokens, the CSS-variable palette and the global reset live in ./theme.js — the
@@ -8043,11 +8044,48 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
   )
 }
 
+// About > Open source licenses: the packages in the app with the full text of their
+// licenses, one row per license. The list comes from scripts/licenses.mjs.
+function LicensesSheet ({ onClose }) {
+  const closeRef = useRef(null)
+  const [shown, setShown] = useState(null)
+  return (
+    <BottomSheet label="Open source licenses" onClose={onClose} zIndex={300} closeRef={closeRef}>
+      <div style={{ padding:'0 20px 20px', fontFamily:FONT }}>
+        <div style={{ fontSize:18, fontWeight:500, color:colors.text.primary, textAlign:'center', marginBottom:16 }}>Open source licenses</div>
+        {LICENSES.map(({ license, texts }) => {
+          const on = shown === license
+          return (
+            <div key={license} style={{ borderTop:`1px solid ${colors.border}` }}>
+              <button onClick={() => setShown(on ? null : license)} aria-expanded={on}
+                style={{ width:'100%', minHeight:48, display:'flex', alignItems:'center', gap:10, padding:'8px 0',
+                  background:'none', border:'none', cursor:'pointer', fontFamily:FONT, fontSize:15, textAlign:'left', color:colors.text.primary }}>
+                <span style={{ flex:1 }}>{license}</span>
+                <span style={{ fontSize:13, color:colors.text.muted }}>{texts.reduce((n, t) => n + t.packages.length, 0)}</span>
+                <CaretRight size={16} weight="regular" color={colors.text.muted}
+                  style={{ flexShrink:0, transition:'transform 0.3s', transform: on ? 'rotate(90deg)' : 'none' }} />
+              </button>
+              {on && texts.map(t => (
+                <div key={t.packages[0]} style={{ fontSize:13, lineHeight:1.5, whiteSpace:'pre-line', overflowWrap:'anywhere', color:colors.text.secondary, paddingBottom:20 }}>
+                  <div style={{ color:colors.text.primary, paddingBottom:8 }}>{t.packages.join('\n')}</div>
+                  {t.text}
+                </div>
+              ))}
+            </div>
+          )
+        })}
+        <Button onClick={() => closeRef.current?.()} style={{ marginTop:12 }}>OK</Button>
+      </div>
+    </BottomSheet>
+  )
+}
+
 function AboutTab ({ sync, closeSheetRef, onReplayTour, onBack }) {
   const lsBsCloseRef = useRef(null)
   const [lightningModal, setLightningModal] = useState(false)
   const [lnDetected, setLnDetected] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
+  const [licensesOpen, setLicensesOpen] = useState(false)
   useEffect(() => {
     if (closeSheetRef) closeSheetRef.current = () => {
       if (lightningModal) { setLightningModal(false); return true }
@@ -8190,6 +8228,18 @@ function AboutTab ({ sync, closeSheetRef, onReplayTour, onBack }) {
           </button>
         </div>
       </Collapsible>
+
+      <button onClick={() => setLicensesOpen(true)}
+        style={{ width:'100%', background:colors.surface.elevated, border:'none', borderRadius:'var(--radius-xl)', padding:'14px 16px',
+          color:colors.text.primary, fontFamily:FONT, fontSize:14, fontWeight:500, textAlign:'left', cursor:'pointer',
+          display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+        <span style={{ display:'flex', alignItems:'center', gap:10 }}>
+          <Code size={18} weight="regular" color={colors.text.secondary} />
+          Open source licenses
+        </span>
+        <CaretRight size={16} weight="regular" color={colors.text.muted} />
+      </button>
+      {licensesOpen && <LicensesSheet onClose={() => setLicensesOpen(false)} />}
 
       {/* Lightning / on-chain donation chooser */}
       {lightningModal && (
