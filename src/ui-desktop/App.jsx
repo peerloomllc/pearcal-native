@@ -10,8 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   useProfile, useGroups, useEvents, useRsvps, useHolidayRepair, useForeverTopUp, useCalendars, useWebCalendars,
-  emitter, Tour, WhatsNew, readWhatsNew,
-} from '../ui-shared/index.js'
+  emitter, Tour, WhatsNew, readWhatsNew, Popup, PopupHost, ask } from '../ui-shared/index.js'
 import { Sidebar } from './components/Sidebar/index.jsx'
 import { Toolbar } from './components/Toolbar.jsx'
 import { DayView } from './components/DayView.jsx'
@@ -32,7 +31,7 @@ import { NewGroupModal } from './components/NewGroupModal.jsx'
 import { JoinGroupModal } from './components/JoinGroupModal.jsx'
 import { LinkedDevicesModal } from './components/LinkedDevicesModal.jsx'
 import { OnboardingScreen } from './components/OnboardingScreen.jsx'
-import { PairErrorModal, LinkConfirm } from './components/PairErrorModal.jsx'
+import { LinkConfirm } from './components/LinkConfirm.jsx'
 import { isPairLink, linkQuestion } from '../ui-shared/lib/linkQuestion.js'
 import { useViewState } from './hooks/useViewState.js'
 import { CalendarEditModal } from './components/CalendarEditModal.jsx'
@@ -670,7 +669,7 @@ export default function App ({ db, notifs, sync }) {
   // (either inline here or via a successful pair handshake) drops the
   // user into the calendar.
   const linkAsk = pendingLink && (
-    <PairErrorModal tokens={tokens} error={linkQuestion('computer')} onClose={() => setPendingLink('')}
+    <Popup tokens={tokens} {...linkQuestion('computer')} onClose={() => setPendingLink('')}
       onConfirm={() => {
         if (profile.onboardingComplete) openLinkedDevices()
         setAcceptedLink({ url: pendingLink }); setPendingLink('')
@@ -740,12 +739,12 @@ export default function App ({ db, notifs, sync }) {
             { divider: true },
             g.ownerId === profile.id
               ? { label: 'Delete group', danger: true, onClick: async () => {
-                  if (confirm('Delete "' + g.name + '" for everyone?')) await deleteGroupAction(g.id)
+                  if (await ask({ title: 'Delete "' + g.name + '" for everyone?', text: 'This removes the group from all members\' devices.', confirmLabel: 'Delete', danger: true })) await deleteGroupAction(g.id)
                 }}
               : { label: 'Leave group', danger: true, onClick: async () => {
                   const devices = await db.listLinkedDevices().catch(() => [])
                   const linked = devices.some(d => !d.isThisDevice)
-                  if (confirm('Leave "' + g.name + '"?' + (linked ? ' This also removes it from your other linked devices.' : ''))) await leaveGroup(g.id)
+                  if (await ask({ title: 'Leave "' + g.name + '"?', text: 'Your local copy of its events will be removed from this device' + (linked ? ' and your other linked devices.' : '.'), confirmLabel: 'Leave', danger: true })) await leaveGroup(g.id)
                 }},
           ])
         }}
@@ -815,31 +814,10 @@ export default function App ({ db, notifs, sync }) {
                      onCancel={() => setDragPrompt(null)} />
       )}
       {linkNotice && (
-        <div onMouseDown={() => setLinkNotice(null)} style={{
-          position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.35)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}>
-          <div onMouseDown={e => e.stopPropagation()} style={{
-            width: 320, padding: 18, borderRadius: 8, fontFamily: tokens.font,
-            background: tokens.surface, color: tokens.text, border: `1px solid ${tokens.border}`,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
-          }}>
-            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>{linkNotice.title}</div>
-            <div style={{ fontSize: 13, color: tokens.muted, lineHeight: 1.5 }}>{linkNotice.message}</div>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
-              {linkNotice.page && (
-                <button onClick={() => { sync?.openURL?.(linkNotice.page); setLinkNotice(null) }} style={{
-                  padding: '6px 12px', fontSize: 12, borderRadius: 4, cursor: 'pointer', fontFamily: tokens.font,
-                  border: `1px solid ${tokens.border}`, background: tokens.bg, color: tokens.text,
-                }}>Get {linkNotice.appName}</button>
-              )}
-              <button onClick={() => setLinkNotice(null)} style={{
-                padding: '6px 12px', fontSize: 12, borderRadius: 4, cursor: 'pointer', fontFamily: tokens.font,
-                border: 'none', background: tokens.accent, color: tokens.bg,
-              }}>OK</button>
-            </div>
-          </div>
-        </div>
+        <Popup tokens={tokens} title={linkNotice.title} text={linkNotice.message}
+          confirmLabel={'Get ' + linkNotice.appName} closeLabel="OK"
+          onConfirm={linkNotice.page ? () => { sync?.openURL?.(linkNotice.page); setLinkNotice(null) } : undefined}
+          onClose={() => setLinkNotice(null)} />
       )}
       {contextMenu && (
         <ContextMenu
@@ -1012,6 +990,7 @@ export default function App ({ db, notifs, sync }) {
         <RecoveryPhraseModal tokens={tokens} intro onClose={() => updateProfile({ recoveryPhraseIntroSeen: true })} />
       )}
       {showNewNotes && newNotes && <WhatsNew tokens={tokens} version={APP_VERSION} sections={newNotes} onClose={() => setNewNotes(null)} />}
+      <PopupHost tokens={tokens} />
       {profile.tourPending && (
         <Tour
           tokens={tokens}

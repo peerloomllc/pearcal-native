@@ -9,6 +9,7 @@
 // the parent doesn't need to know it exists.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useWindowKeys, windowProps } from '../../ui-shared/index.js'
 
 const PALETTE_WIDTH = 560
 
@@ -40,6 +41,8 @@ export function CommandPalette ({ tokens, commands, onJumpToDate, onClose }) {
   const [active, setActive] = useState(0)
   const inputRef = useRef(null)
   const listRef = useRef(null)
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   const filtered = useMemo(() => {
     const out = []
@@ -88,12 +91,6 @@ export function CommandPalette ({ tokens, commands, onJumpToDate, onClose }) {
       const cmd = filtered[active]
       if (cmd) { cmd.action(); onClose() }
       e.preventDefault()
-    } else if (e.key === 'Escape') {
-      onClose()
-      e.preventDefault()
-    } else if (e.key === 'Tab') {
-      // Don't let Tab leave the palette and start scrolling background.
-      e.preventDefault()
     }
   }
 
@@ -104,9 +101,10 @@ export function CommandPalette ({ tokens, commands, onJumpToDate, onClose }) {
       display: 'flex', justifyContent: 'center', alignItems: 'flex-start',
       paddingTop: '12vh',
     }}>
-      <div onMouseDown={e => e.stopPropagation()}
+      <div ref={box} {...windowProps('Commands')} onMouseDown={e => e.stopPropagation()}
            onKeyDown={onKey}
            style={{
+             outline: 'none',
              width: PALETTE_WIDTH, maxWidth: '92vw',
              background: tokens.surface, border: `1px solid ${tokens.border}`,
              borderRadius: 10,

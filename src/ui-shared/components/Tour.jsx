@@ -17,7 +17,8 @@
 // instead of an SVG mask — simpler, no clip-path/CSS-mask compatibility
 // to worry about, and the borders animate cleanly.
 
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useWindowKeys, windowProps } from '../hooks/useWindowKeys.js'
 
 const PADDING       = 6
 const TOOLTIP_W     = 280
@@ -51,10 +52,11 @@ export function Tour ({ steps, onDone, onSkip, tokens }) {
   }, [step?.anchor])
 
   // Keyboard: Esc skips; Enter / ArrowRight advances.
+  const box = useRef(null)
+  useWindowKeys(box, skip)
   useEffect(() => {
     function onKey (e) {
-      if (e.key === 'Escape') { e.preventDefault(); skip() }
-      else if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); next() }
+      if ((e.key === 'Enter' && e.target.tagName !== 'BUTTON') || e.key === 'ArrowRight') { e.preventDefault(); next() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -111,8 +113,8 @@ export function Tour ({ steps, onDone, onSkip, tokens }) {
       )}
 
       {/* Tooltip card */}
-      <div onClick={e => e.stopPropagation()} style={{
-        position: 'fixed', left: tooltipPos.left, top: tooltipPos.top,
+      <div ref={box} {...windowProps(step.title)} onClick={e => e.stopPropagation()} style={{
+        outline: 'none', position: 'fixed', left: tooltipPos.left, top: tooltipPos.top,
         width: TOOLTIP_W, maxWidth: 'calc(100vw - 24px)',
         background: surf, border: '1px solid ' + border, borderRadius: 10,
         boxShadow: '0 12px 40px rgba(0,0,0,0.5)',

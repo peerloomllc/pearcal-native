@@ -1,8 +1,8 @@
 // Add or edit a web calendar subscription (TODO #189 phase 2).
 
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { ToggleSwitch } from './SettingsModal.jsx'
-import { MAX_CALENDAR_EVENTS } from '../../ui-shared/index.js'
+import { MAX_CALENDAR_EVENTS, useWindowKeys, windowProps } from '../../ui-shared/index.js'
 
 const COLORS = ['#4BBDCC','#A97FD4','#F5C842','#E07B54','#6C9BF5','#5DBF8A','#E5864A','#D45F7A']
 
@@ -15,11 +15,8 @@ export function WebCalendarModal ({ tokens, web, subscription, onClose }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
-  useEffect(() => {
-    function onKey (e) { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   const feed = isNew ? null : web.feeds[subscription.id]
   const downloading = !isNew && !!web.busy[subscription.id]
@@ -66,7 +63,8 @@ export function WebCalendarModal ({ tokens, web, subscription, onClose }) {
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps(isNew ? 'Add a web calendar' : 'Web calendar')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`,
         borderRadius: 10, padding: 20, width: 460, maxWidth: '90vw',
         boxShadow: '0 12px 40px rgba(0,0,0,0.5)', fontFamily: tokens.font, color: tokens.text,

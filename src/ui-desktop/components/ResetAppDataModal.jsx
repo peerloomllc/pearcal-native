@@ -8,7 +8,8 @@
 // There is no success state: when the engine finishes it emits appDataReset,
 // and electron/src/main/shell-handlers.js clears session storage and relaunches.
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { useWindowKeys, windowProps } from '../../ui-shared/index.js'
 
 
 export function ResetAppDataModal ({ tokens, sync, onClose }) {
@@ -40,6 +41,8 @@ export function ResetAppDataModal ({ tokens, sync, onClose }) {
   }
 
   function close () { if (!busy) onClose() }
+  const box = useRef(null)
+  useWindowKeys(box, close)
 
   return (
     // stopPropagation because this renders inside the settings overlay, whose
@@ -48,7 +51,8 @@ export function ResetAppDataModal ({ tokens, sync, onClose }) {
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 110,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps('Reset app data')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`,
         borderRadius: 10, padding: 20, width: 460, maxWidth: '90vw',
         maxHeight: '85vh', overflowY: 'auto',
@@ -117,7 +121,7 @@ export function ResetAppDataModal ({ tokens, sync, onClose }) {
               the other members are around.
             </div>
             <div style={{ fontSize: 12, color: tokens.muted, marginBottom: 6 }}>Type RESET to confirm</div>
-            <input autoFocus value={typed} onChange={e => setTyped(e.target.value)} spellCheck={false}
+            <input aria-label="Type RESET to confirm" autoFocus value={typed} onChange={e => setTyped(e.target.value)} spellCheck={false}
               onKeyDown={e => { if (e.key === 'Enter' && !blocked) reset() }}
               style={{ width: '100%', boxSizing: 'border-box', padding: '7px 10px', borderRadius: 5,
                 marginBottom: 14, border: `1px solid ${tokens.edge}`, background: tokens.bg,

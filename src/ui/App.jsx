@@ -57,7 +57,7 @@ import {
   getUSFederalHolidays, getCanadaHolidays, getBitcoinHolidays, getUKHolidays, HOLIDAY_COUNTRIES, filterHolidayCountries,
   holidayEventId, holidayEvent, holidayCalendarIds, strayHolidayEvents,
   useProfile, useRsvps, useGroups, useEvents, useHolidayRepair, useCalendars, useWebCalendars,
-  emitter, Tour, WhatsNew, readWhatsNew,
+  emitter, Tour, WhatsNew, readWhatsNew, Popup as SharedPopup, useWindowKeys, windowProps,
   KeylessNotice, SyncHealthNotice, QuorumStalledNotice, PendingApprovalNotice, RecoveryNotice,
 } from '../ui-shared/index.js'
 export { parseIcs, generateIcs, emitter } from '../ui-shared/index.js'
@@ -605,7 +605,6 @@ export default function App ({ db, notifs, sync }) {
   const [modal,         setModal]         = useState(null)
   const [newGroupOpen,  setNewGroupOpen]  = useState(false)
   const [settingsGroup, setSettingsGroup] = useState(null)
-  const [blockedToast,  setBlockedToast]  = useState(false)
   // A join that was refused or that never landed (TODO #119). { message, tone }.
   const [joinToast,     setJoinToast]     = useState(null)
   const [pendingApprovalGroups, setPendingApprovalGroups] = useState(() => new Set())
@@ -640,7 +639,6 @@ export default function App ({ db, notifs, sync }) {
   const closeNewGroupSheetRef = useRef(null)
   const [groupCreatedToast, setGroupCreatedToast] = useState(null) // null | { group }
   const [confirmSheet, setConfirmSheet] = useState(null) // null | { title, message, icon, confirmLabel, dangerous, onConfirm }
-  const closeConfirmSheetRef = useRef(null)
   const [infoSheet, setInfoSheet] = useState(null) // null | { title, message, icon }
   // The .ics import sheet lives here, not in ProfileTab, because a calendar
   // file opened from another app (#24) can arrive on any tab.
@@ -675,7 +673,6 @@ export default function App ({ db, notifs, sync }) {
     window.addEventListener('pear:pendingIcs', drain)
     return () => window.removeEventListener('pear:pendingIcs', drain)
   }, [openIcsFile])
-  const closeInfoSheetRef = useRef(null)
   const [scopeSheet, setScopeSheet] = useState(null) // null | { ev }
   const closeScopeSheetRef = useRef(null)
   const [deleteScopeSheet, setDeleteScopeSheet] = useState(null) // null | { ev, isCreator }
@@ -914,24 +911,21 @@ export default function App ({ db, notifs, sync }) {
     emitter.on('restoreChanged', onRestoreChanged)
 
     function onInviteBlocked () {
-      setBlockedToast(true)
-      setTimeout(() => setBlockedToast(false), 4000)
+      setInfoSheet(REMOVED_FROM_GROUP)
     }
     emitter.on('inviteBlocked', onInviteBlocked)
 
     // TODO #119: these two used to be completely silent. A refused join sat on
     // the "? Inviter" placeholder forever; so did one where the peers never met.
     function onJoinFailed (detail) {
-      setJoinToast({ message: detail?.message || 'Could not join that group.', tone: 'error' })
-      setTimeout(() => setJoinToast(null), 8000)
+      setInfoSheet({ title: 'Could not join', message: detail?.message || 'Could not join that group.', icon: WARNING_ICON })
     }
     function onJoinStalled (detail) {
-      setJoinToast({
-        message: 'Still trying to join ' + (detail?.groupName || 'the group')
-          + '. No one has responded yet - they may be offline or on an older version.',
-        tone: 'warn',
+      setInfoSheet({
+        title: 'Still trying to join ' + (detail?.groupName || 'the group'),
+        message: 'No one has responded yet. They may be offline or on an older version.',
+        icon: WARNING_ICON,
       })
-      setTimeout(() => setJoinToast(null), 8000)
     }
     emitter.on('joinFailed', onJoinFailed)
     emitter.on('joinStalled', onJoinStalled)
@@ -1628,7 +1622,7 @@ export default function App ({ db, notifs, sync }) {
         if (eSeq === eventsLoadSeqRef.current) setEvents(evts)
       })
     }
-    if (result?.error === 'blocked_from_group') { setBlockedToast(true); setTimeout(() => setBlockedToast(false), 4000) }
+    if (result?.error === 'blocked_from_group') setInfoSheet(REMOVED_FROM_GROUP)
     // TODO #124: the invite repaired a group we already held but could not
     // decrypt. Refresh from the DB so the warning banner clears and the newly
     // reachable events land.
@@ -1825,6 +1819,8 @@ export default function App ({ db, notifs, sync }) {
       members: g.members?.map(m => m.id === updatedProfile2.id ? { ...m, name: updatedProfile2.name, avatar: memberAvatarForState, avatarHash: null } : m) ?? []
     })))
   }, [db, profile, groups, sync])
+  // Back ends the tour, the way Skip does.
+  useBackHandler(!!profile?.tourPending && !showOnboarding, () => updateProfile({ tourPending: false }))
   const updateProfileRef = useRef(updateProfile)
   updateProfileRef.current = updateProfile
 
@@ -1994,23 +1990,11 @@ export default function App ({ db, notifs, sync }) {
               closeFullGridRef={closeFullGridRef}
               onOpenCalendars={() => setCalendarsOpen(true)} hiddenCalendarCount={cal.hidden.size} />
           )}
-          {blockedToast && (
-            <div style={{ position:'fixed', bottom:'calc(53px + var(--safe-area-bottom) + 16px)',
-              left:'50%', transform:'translateX(-50%)',
-              width:'calc(100% - 32px)', maxWidth:398,
-              background:'var(--color-destructive)', color:colors.text.onPrimary, borderRadius:'var(--radius-lg)',
-              padding:'12px 16px', fontSize:13, zIndex:400,
-              textAlign:'center', lineHeight:1.5 }}>
-              You were removed from this group and cannot rejoin with this link.
-            </div>
-          )}
           {joinToast && (
             <div style={{ position:'fixed', bottom:'calc(53px + var(--safe-area-bottom) + 16px)',
               left:'50%', transform:'translateX(-50%)',
               width:'calc(100% - 32px)', maxWidth:398,
-              background: joinToast.tone === 'error' ? 'var(--color-destructive)' : 'var(--color-surface-card)',
-              color: joinToast.tone === 'error' ? colors.text.onPrimary : 'var(--color-text)',
-              border: joinToast.tone === 'error' ? 'none' : `1px solid ${colors.border}`,
+              background:'var(--color-surface-card)', color:'var(--color-text)', border:`1px solid ${colors.border}`,
               borderRadius:'var(--radius-lg)',
               padding:'12px 16px', fontSize:13, zIndex:400,
               textAlign:'center', lineHeight:1.5 }}>
@@ -2115,17 +2099,10 @@ export default function App ({ db, notifs, sync }) {
 
 
         {confirmSheet && (
-          <ConfirmSheet
-           
-            title={confirmSheet.title}
-            message={confirmSheet.message}
-            icon={confirmSheet.icon}
-            confirmLabel={confirmSheet.confirmLabel}
-            dangerous={confirmSheet.dangerous}
-            onConfirm={confirmSheet.onConfirm}
-            onDismiss={() => setConfirmSheet(null)}
-            closeRef={closeConfirmSheetRef}
-          />
+          <Popup title={confirmSheet.title} text={confirmSheet.message} icon={confirmSheet.icon}
+            confirmLabel={confirmSheet.confirmLabel} danger={confirmSheet.dangerous}
+            onConfirm={() => { setConfirmSheet(null); confirmSheet.onConfirm() }}
+            onClose={() => setConfirmSheet(null)} />
         )}
 
         {showPhraseIntro && (
@@ -2136,7 +2113,7 @@ export default function App ({ db, notifs, sync }) {
         )}
 
         {encryptedIcs && (
-          <BottomSheet onClose={() => { if (!unlockBusy) setEncryptedIcs(null) }}>
+          <BottomSheet label="Encrypted backup" onClose={() => { if (!unlockBusy) setEncryptedIcs(null) }}>
             <div style={{ padding:'4px 0 8px', display:'flex', flexDirection:'column', gap:12 }}>
               <div style={{ fontSize:16, fontWeight:600, color: colors.text.primary }}>
                 Encrypted backup
@@ -2240,14 +2217,7 @@ export default function App ({ db, notifs, sync }) {
         )}
 
         {infoSheet && (
-          <InfoSheet
-           
-            title={infoSheet.title}
-            message={infoSheet.message}
-            icon={infoSheet.icon}
-            onDismiss={() => setInfoSheet(null)}
-            closeRef={closeInfoSheetRef}
-          />
+          <Popup title={infoSheet.title} text={infoSheet.message} icon={infoSheet.icon} onClose={() => setInfoSheet(null)} />
         )}
 
         {scopeSheet && (
@@ -4069,61 +4039,25 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
 }
 
 function DonationReminderModal ({ sync, onDonate, onDismiss }) {
-  useBackHandler(true, onDismiss)
   return (
-    <div style={{ position:'fixed', inset:0, zIndex:490, background:'rgba(0,0,0,0.75)',
-      display:'flex', alignItems:'center', justifyContent:'center', padding:'0 28px', animation:'pearFadeIn 180ms ease' }}>
-      <div style={{ background: colors.surface.base, borderRadius:20, padding:'32px 24px', width:'100%', maxWidth:360, animation:'pearPopIn 200ms var(--easing)',
-        display:'flex', flexDirection:'column', alignItems:'center', gap:16, textAlign:'center' }}>
-        <div style={{ fontSize:52 }}>⚡</div>
-        <div style={{ fontSize:20, fontWeight:500, color: colors.text.primary }}>Enjoying PearCal?</div>
-        <div style={{ fontSize:14, color:colors.text.muted, lineHeight:'1.7' }}>
-          PearCal is free and open source with no ads or subscriptions. If you've received value from it, consider returning value to support development.
-        </div>
-        <button onClick={onDonate}
-          style={{ ...pillBtn, width:'100%', padding:'13px', fontSize:15, 
-            display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
-          Donate
-        </button>
-        <button onClick={onDismiss}
-          style={{ background:'none', border:'none', color:colors.text.muted, fontSize:13,
-            cursor:'pointer', fontFamily:FONT, padding:'4px' }}>
-          Maybe later
-        </button>
-        <button onClick={onDismiss}
-          style={{ background:'none', border:'none', color:colors.text.muted, fontSize:13,
-            cursor:'pointer', fontFamily:FONT, padding:'4px' }}>
-          Already donated ✓
-        </button>
-      </div>
-    </div>
+    <Popup icon={<span style={{ fontSize:40 }}>⚡</span>} title="Enjoying PearCal?"
+      text="PearCal is free and open source with no ads or subscriptions. If you've received value from it, consider returning value to support development."
+      confirmLabel="Donate" haptic="light" onConfirm={onDonate} closeLabel="Maybe later" onClose={onDismiss}>
+      <button onClick={onDismiss}
+        style={{ background:'none', border:'none', color:colors.text.muted, fontSize:14, marginTop:10,
+          cursor:'pointer', fontFamily:FONT, padding:'10px' }}>
+        Already donated ✓
+      </button>
+    </Popup>
   )
 }
 
 // One-time explainer shown after updating to the version that made new groups
 // encrypted. Gated by profile.encryptionNoticeSeen (proposal 2026-07-15).
 function EncryptionNoticeModal ({ onDismiss }) {
-  useBackHandler(true, onDismiss)
   return (
-    <div style={{ position:'fixed', inset:0, zIndex:490, background:'rgba(0,0,0,0.75)',
-      display:'flex', alignItems:'center', justifyContent:'center', padding:'0 28px', animation:'pearFadeIn 180ms ease' }}>
-      <div style={{ background: colors.surface.base, borderRadius:20, padding:'32px 24px', width:'100%', maxWidth:360, animation:'pearPopIn 200ms var(--easing)',
-        display:'flex', flexDirection:'column', alignItems:'center', gap:16, textAlign:'center' }}>
-        <Lock size={48} weight="regular" color="var(--color-accent)" />
-        <div style={{ fontSize:20, fontWeight:500, color: colors.text.primary }}>Groups are now encrypted</div>
-        <div style={{ fontSize:14, color:colors.text.muted, lineHeight:'1.7' }}>
-          New groups are end-to-end encrypted for privacy. Everyone in a group needs this version (or newer) to see it — invite members only after they've updated.
-        </div>
-        <div style={{ fontSize:14, color:colors.text.muted, lineHeight:'1.7' }}>
-          If an existing group stops syncing, recreate it with everyone on the latest version.
-        </div>
-        <button onClick={onDismiss}
-          style={{ ...pillBtn, width:'100%', padding:'13px', fontSize:15,
-            display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
-          Got it
-        </button>
-      </div>
-    </div>
+    <Popup icon={<Lock size={40} weight="regular" color="var(--color-accent)" />} title="Groups are now encrypted" closeLabel="Got it" onClose={onDismiss}
+      text={"New groups are end-to-end encrypted for privacy. Everyone in a group needs this version (or newer) to see it. Invite members only after they've updated.\n\nIf an existing group stops syncing, recreate it with everyone on the latest version."} />
   )
 }
 
@@ -4156,7 +4090,7 @@ const DRAG_TIP_CSS = `
 
 const WHATS_NEW_TOKENS = {
   text: 'var(--color-text)', bg: 'var(--color-bg)', surface: 'var(--color-bg)', border: 'var(--color-border)',
-  accent: 'var(--color-accent)', muted: 'var(--color-muted)', font: FONT,
+  accent: 'var(--color-accent)', error: 'var(--color-error)', muted: 'var(--color-muted)', font: FONT,
 }
 
 // The release notes: sections after an update, or every version from About.
@@ -4170,15 +4104,13 @@ function WhatsNewModal ({ sections, onClose }) {
 }
 
 function DragTipModal ({ onDismiss }) {
-  useBackHandler(true, onDismiss)
   const hours = ['9 AM', '10 AM', '11 AM', '12 PM']
   return (
-    <div style={{ position:'fixed', inset:0, zIndex:490, background:'rgba(0,0,0,0.75)',
-      display:'flex', alignItems:'center', justifyContent:'center', padding:'0 28px', animation:'pearFadeIn 180ms ease' }}>
-      <style>{DRAG_TIP_CSS}</style>
-      <div style={{ background: colors.surface.base, borderRadius:20, padding:'28px 24px', width:'100%', maxWidth:360, animation:'pearPopIn 200ms var(--easing)',
-        display:'flex', flexDirection:'column', alignItems:'center', gap:16, textAlign:'center' }}>
-        <div aria-hidden="true" style={{ position:'relative', width:200, height:160, borderRadius:12,
+    <Popup title="Organizing your calendar just got easier!" closeLabel="Got it" onClose={onDismiss}
+      text={"In Day or Week view, press and hold an event, then drag it to a new time or day.\n\nDrag its top or bottom edge to change when it starts or ends."}
+      icon={<>
+        <style>{DRAG_TIP_CSS}</style>
+        <div style={{ position:'relative', width:200, height:160, borderRadius:12, margin:'0 auto', textAlign:'left',
           background: colors.surface.input, border:`1px solid ${colors.border}`, overflow:'hidden' }}>
           {hours.map((h, i) => (
             <div key={h} style={{ position:'absolute', left:0, right:0, top: i * 40, height:40,
@@ -4196,20 +4128,7 @@ function DragTipModal ({ onDismiss }) {
             background:'rgba(255,255,255,0.85)', boxShadow:'0 0 0 4px rgba(255,255,255,0.25)',
             animation:'pcDragFinger 5s ease-in-out infinite' }} />
         </div>
-        <div style={{ fontSize:20, fontWeight:500, color: colors.text.primary }}>Organizing your calendar just got easier!</div>
-        <div style={{ fontSize:14, color:colors.text.muted, lineHeight:'1.7' }}>
-          In Day or Week view, press and hold an event, then drag it to a new time or day.
-        </div>
-        <div style={{ fontSize:14, color:colors.text.muted, lineHeight:'1.7' }}>
-          Drag its top or bottom edge to change when it starts or ends.
-        </div>
-        <button onClick={onDismiss}
-          style={{ ...pillBtn, width:'100%', padding:'13px', fontSize:15,
-            display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
-          Got it
-        </button>
-      </div>
-    </div>
+      </>} />
   )
 }
 
@@ -4612,8 +4531,7 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
             </button>
           </>
         )}
-        {restoreError && createPortal(
-          <SeederModal {...restoreError} onClose={() => setRestoreError(null)} closeLabel="OK" />, document.body)}
+        {restoreError && <Popup {...restoreError} onClose={() => setRestoreError(null)} closeLabel="OK" />}
         <button onClick={() => {
             // Release the bare-side swarm topic immediately instead of waiting
             // for the 15-min link expiry. Without this, backing out and then
@@ -4827,19 +4745,10 @@ function PairingHostModal ({ data, onRegenerate, onCancel }) {
   }
   const isCompleted = data?.status === 'completed'
   const isExpired   = data?.expired === true
-  // Once pairing completes the modal is not dismissible by tapping the scrim, so
-  // Back must not dismiss it either.
-  useBackHandler(!isCompleted, onCancel)
+  // Once pairing completes it closes by itself.
   return (
-    <div style={{ position:'fixed', top:0, left:0, right:0, bottom:0, zIndex:9999,
-      background:'rgba(0,0,0,0.55)', display:'flex', alignItems:'center', justifyContent:'center' }}
-      onClick={isCompleted ? undefined : onCancel}>
-      <div style={{ background: colors.surface.card, borderRadius:16, padding:24, display:'flex',
-        flexDirection:'column', alignItems:'center', gap:14, width:300 }}
-        onClick={e => e.stopPropagation()}>
-        <div style={{ fontSize:16, fontWeight:500, color: colors.text.primary }}>
-          {isCompleted ? 'Device paired' : 'Add a device'}
-        </div>
+    <Popup title={isCompleted ? 'Device paired' : 'Add a device'} closeLabel="Cancel" onClose={isCompleted ? undefined : onCancel}>
+      <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:14, marginTop:14 }}>
         {isCompleted ? (
           <div style={{ fontSize:13, color:colors.text.muted, textAlign:'center', padding:'20px 0' }}>
             The other device is now linked to your identity.
@@ -4870,17 +4779,8 @@ function PairingHostModal ({ data, onRegenerate, onCancel }) {
             </button>
           </>
         )}
-        {!isCompleted && (
-          <button onClick={onCancel}
-            style={{ background:'none', border:`1px solid ${colors.border}`,
-              color:colors.text.muted, fontFamily:FONT, padding:'8px 20px',
-              fontSize:13, cursor:'pointer', borderRadius:8,
-              width:'100%' }}>
-            Cancel
-          </button>
-        )}
       </div>
-    </div>
+    </Popup>
   )
 }
 
@@ -4901,7 +4801,7 @@ function QRModal ({ link, onClose }) {
   // zIndex above the 300-tier sheets: the QR is opened from group settings, which
   // is itself a sheet, so it has to sit on top of its opener.
   return (
-    <BottomSheet onClose={onClose} zIndex={400} closeRef={bsCloseRef}>
+    <BottomSheet label="Scan to Join" onClose={onClose} zIndex={400} closeRef={bsCloseRef}>
       <div style={{ position:'sticky', top:0, zIndex:10, background:'var(--color-bg)',
         padding:'12px 20px', display:'flex', justifyContent:'space-between', alignItems:'center',
         gap:10, borderBottom:`1px solid ${colors.border}` }}>
@@ -5481,7 +5381,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
     const cs = derivedEventColors(ev, groups)
     const row = { display:'flex', gap:10, alignItems:'flex-start', fontSize:14, color:colors.text.primary }
     return (
-      <BottomSheet onClose={() => setModal(null)} zIndex={100} closeRef={bsCloseRef}>
+      <BottomSheet label={ev.title || 'Event'} onClose={() => setModal(null)} zIndex={100} closeRef={bsCloseRef}>
         <div style={{ position:'sticky', top:0, zIndex:10, background:'var(--color-bg)',
           padding:'12px 20px', display:'grid', gridTemplateColumns:'1fr auto 1fr', alignItems:'center' }}>
           <div />
@@ -5546,7 +5446,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
   }
 
   return (
-    <BottomSheet onClose={() => setModal(null)} zIndex={100} closeRef={bsCloseRef}>
+    <BottomSheet label={modal.mode === 'create' ? 'New Event' : 'Edit Event'} onClose={() => setModal(null)} zIndex={100} closeRef={bsCloseRef}>
       <div style={{ position:'sticky', top:0, zIndex:10, background:'var(--color-bg)',
         padding:'12px 20px', display:'flex', justifyContent:'space-between', alignItems:'center',
         gap:10, borderBottom:`1px solid ${colors.border}` }}>
@@ -6271,7 +6171,7 @@ function JoinGroupModal ({ onClose, closeRef, db, sync, onJoined, onPendingJoin 
   }
 
   return (
-    <BottomSheet onClose={onClose} zIndex={100} closeRef={bsCloseRef}>
+    <BottomSheet label="Join a Group" onClose={onClose} zIndex={100} closeRef={bsCloseRef}>
       <div style={{ padding:'0 20px 8px', display:'flex', flexDirection:'column', gap:14 }}>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
           <span style={{ fontSize:17, color: colors.text.primary }}>Join a Group</span>
@@ -6343,7 +6243,7 @@ function NicknameBeforeJoinSheet ({ groupName, defaultName, onConfirm, onClose, 
       // either a silent close or "Check the invite link and try again" - which
       // is the wrong advice whenever the link is fine and the repair is what
       // failed. Say which of the dozen things actually happened.
-      // blocked_from_group keeps its dedicated toast, raised by joinWithNickname,
+      // blocked_from_group keeps its own message, raised by joinWithNickname,
       // so saying it twice here would be worse than saying it once.
       if (result.error === 'blocked_from_group') { bsCloseRef.current?.(); return }
       const outcome = joinOutcomeMessage({ error: result.error, reason: result.reason, groupName })
@@ -6353,7 +6253,7 @@ function NicknameBeforeJoinSheet ({ groupName, defaultName, onConfirm, onClose, 
   }
 
   return (
-    <BottomSheet onClose={onClose} zIndex={110} closeRef={bsCloseRef}>
+    <BottomSheet label={`Join ${groupName}`} onClose={onClose} zIndex={110} closeRef={bsCloseRef}>
       <div style={{ padding:'0 20px 16px', display:'flex', flexDirection:'column', gap:14 }}>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
           <span style={{ fontSize:17, color: colors.text.primary }}>Join {groupName}</span>
@@ -6388,7 +6288,7 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
   // Set when the worklet refuses to mint a link because this device holds no
   // block key for an encrypted group (#164). Better a visible refusal than a
   // link that quietly produces a member who can never sync.
-  const [copyFailed,       setCopyFailed]       = useState(null)
+  const [copyFailed,       setCopyFailed]       = useState(false)
   const [recovering,       setRecovering]       = useState(null)   // groupId being copied (#176)
   const [recoverErr,       setRecoverErr]       = useState({})
   const [retryingId,       setRetryingId]       = useState(null)   // groupId running Retry sync (#156)
@@ -6433,7 +6333,7 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
     // any group object missing the local-only encryptionKey mints a link with
     // no `enc=`, and whoever accepts it joins keyless and never syncs.
     const link = await db?.buildInvite(g.id).catch(() => null)
-    if (!link) { setCopyFailed(g.id); setTimeout(() => setCopyFailed(null), 4000); return }
+    if (!link) { setCopyFailed(true); return }
     navigator.clipboard?.writeText(link)
     setCopiedId(g.id)
     setTimeout(() => setCopiedId(null), 2000)
@@ -6530,22 +6430,6 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
             </div>
 
 
-            {/* #164 - the worklet refused to mint a link, which it only does
-                when this device holds no block key for an encrypted group.
-                Silence here would be the original bug in a new costume: the
-                user would think they had shared something. */}
-            {copyFailed === g.id && (
-              <div style={{ background:colors.destructiveFaint, border:`1px solid ${colors.error}`, borderRadius:10,
-                padding:'10px 12px', marginBottom:8, fontSize:12, color: colors.text.primary, lineHeight:1.4 }}>
-                <div style={{ marginBottom:2 }}>Can't create an invite on this device</div>
-                <div style={{ color:colors.text.muted }}>
-                  This calendar is encrypted and this device is missing the key, so any
-                  link it made would not work. Ask a member for a fresh invite and paste
-                  it into Join Group first.
-                </div>
-              </div>
-            )}
-
             <button onClick={async e => {
                 e.stopPropagation()
                 if (!readyGroupKeys.has(g.id)) return
@@ -6553,7 +6437,7 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
                 // record, and carry it into the modal. Building it at render
                 // time from a UI copy is what produced invites with no `enc=`.
                 const link = await db?.buildInvite(g.id).catch(() => null)
-                if (!link) { setCopyFailed(g.id); setTimeout(() => setCopyFailed(null), 4000); return }
+                if (!link) { setCopyFailed(true); return }
                 setInviteModalGroup({ group: g, link })
               }}
               disabled={!readyGroupKeys.has(g.id)}
@@ -6568,6 +6452,12 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
         ))}
       </div>
       </div>
+
+      {/* #164 - the worklet refused to mint a link, which it only does when this
+          device holds no block key for an encrypted group. */}
+      {copyFailed && <Popup error title="Can't create an invite on this device"
+        text="This calendar is encrypted and this device is missing the key, so any link it made would not work. Ask a member for a fresh invite and paste it into Join Group first."
+        onClose={() => setCopyFailed(false)} />}
 
       {/* Floating action buttons — anchored above bottom nav */}
       <div style={{ position:'fixed', bottom:'calc(53px + var(--safe-area-bottom) + 12px)',
@@ -6639,7 +6529,7 @@ function InviteOptionsModal ({ group, link, sync, onQrGroup, onClose, closeRef }
   )
 
   return (
-    <BottomSheet onClose={onClose} zIndex={300} closeRef={bsCloseRef}>
+    <BottomSheet label={`Invite to ${group.name}`} onClose={onClose} zIndex={300} closeRef={bsCloseRef}>
       <div style={{ padding:'0 16px 8px' }}>
         <div style={{ fontSize:16, color: colors.text.primary, marginBottom:16 }}>
           Invite to {group.name}
@@ -6659,88 +6549,30 @@ function InviteOptionsModal ({ group, link, sync, onQrGroup, onClose, closeRef }
   )
 }
 
-// ─── Seeder modal ─────────────────────────────────────────────────────────────
-// The seeder section's modal: a question with two buttons, a spinner while a
-// pairing or Stop using runs, or a result with one button.
-function SeederModal ({ title, text, busy = false, confirmLabel, danger = false, onConfirm, onClose, closeLabel = 'Cancel' }) {
-  useBackHandler(!busy && !!onClose, onClose)
-  return (
-    <div data-testid="seeder-modal" style={{ position:'fixed', inset:0, zIndex:1000, display:'flex',
-      alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.55)', padding:24, fontFamily:FONT, animation:'pearFadeIn 180ms ease' }}>
-      <div style={{ background: colors.surface.elevated, borderRadius:14, padding:20, maxWidth:400, width:'100%', animation:'pearPopIn 200ms var(--easing)',
-        border:`1px solid ${colors.border}`, textAlign:'center' }}>
-        {busy && (
-          <ArrowsClockwise size={30} weight="regular" color="var(--color-accent)"
-            style={{ animation:'pearSpin 900ms linear infinite', marginBottom:10 }} />
-        )}
-        <div style={{ fontSize:16, color: colors.text.primary, marginBottom: text ? 8 : 0 }}>{title}</div>
-        {text && <div style={{ fontSize:13, color: colors.text.muted, lineHeight:1.5 }}>{text}</div>}
-        {!busy && (onConfirm || onClose) && (
-          <div style={{ marginTop:18, display:'flex', flexDirection:'column', gap:8 }}>
-            {onConfirm && (
-              <button data-haptic="medium" onClick={onConfirm}
-                style={danger
-                  ? { width:'100%', padding:'11px', fontSize:14, borderRadius:10, cursor:'pointer', fontFamily:FONT, border:'none', background:colors.error, color:colors.text.onPrimary }
-                  : { ...pillBtn, width:'100%', padding:'11px', fontSize:14 }}>
-                {confirmLabel}
-              </button>
-            )}
-            {onClose && (
-              <button onClick={onClose}
-                style={{ width:'100%', padding:'11px', fontSize:14, borderRadius:10, cursor:'pointer', fontFamily:FONT,
-                  border:`1px solid ${colors.border}`, background:'transparent', color: colors.text.muted }}>
-                {closeLabel}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  )
+const WARNING_ICON = <Warning size={36} weight="regular" color="var(--color-muted)" />
+const REMOVED_FROM_GROUP = { title: 'You cannot rejoin', message: 'You were removed from this group and cannot rejoin with this link.', icon: WARNING_ICON }
+
+// ─── Pop-up ───────────────────────────────────────────────────────────────────
+// Every question, result and error: the shared pop-up, which Back closes too.
+function Popup (props) {
+  useBackHandler(true, () => { if (!props.busy) props.onClose?.() })
+  return <SharedPopup tokens={WHATS_NEW_TOKENS} {...props}
+    icon={props.busy ? <ArrowsClockwise size={30} weight="regular" color="var(--color-accent)" style={{ animation:'pearSpin 900ms linear infinite' }} /> : props.icon} />
 }
 
-// Asked before this phone links to another device. Back or a tap outside cancels.
+// Asked before this phone links to another device.
 function LinkDeviceModal ({ onConfirm, onClose }) {
-  useBackHandler(true, onClose)
-  const { title, text, confirmLabel } = linkQuestion('phone')
-  return createPortal(
-    <div data-testid="link-device-modal" role="alertdialog" aria-label={title} onClick={onClose}
-      style={{ position:'fixed', inset:0, zIndex:1000, display:'flex',
-        alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.55)', padding:24, fontFamily:FONT, animation:'pearFadeIn 180ms ease' }}>
-      <div onClick={e => e.stopPropagation()}
-        style={{ background: colors.surface.elevated, borderRadius:14, padding:20, maxWidth:400, width:'100%', animation:'pearPopIn 200ms var(--easing)',
-          border:`1px solid ${colors.border}`, textAlign:'center' }}>
-        <div style={{ fontSize:16, color: colors.text.primary, marginBottom:8 }}>{title}</div>
-        <div style={{ fontSize:13, color: colors.text.muted, lineHeight:1.5 }}>{text}</div>
-        <div style={{ marginTop:18, display:'flex', gap:10 }}>
-          <Button variant="secondary" onClick={onClose} style={{ flex:1 }}>Cancel</Button>
-          <Button data-haptic="medium" onClick={onConfirm} style={{ flex:1, border:`1px solid ${colors.primary}` }}>{confirmLabel}</Button>
-        </div>
-      </div>
-    </div>, document.body)
+  return <Popup {...linkQuestion('phone')} onConfirm={onConfirm} onClose={onClose} />
 }
 
 // Linking a device: the question with the number, or the number alone on the new
 // one. Above the code screen.
 function LinkConfirm ({ db }) {
   const modal = useLinkConfirm(db)
-  useBackHandler(!!modal, () => modal.onClose())
-  if (!modal) return null
-  return createPortal(
-    <div data-testid="link-confirm" role="alertdialog" aria-label={modal.title}
-      style={{ position:'fixed', inset:0, zIndex:10000, display:'flex',
-        alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.55)', padding:24, fontFamily:FONT, animation:'pearFadeIn 180ms ease' }}>
-      <div style={{ background: colors.surface.elevated, borderRadius:14, padding:20, maxWidth:400, width:'100%', animation:'pearPopIn 200ms var(--easing)',
-        border:`1px solid ${colors.border}`, textAlign:'center' }}>
-        <div style={{ fontSize:16, color: colors.text.primary, marginBottom:8 }}>{modal.title}</div>
-        <div style={{ fontSize:13, color: colors.text.muted, lineHeight:1.5 }}>{modal.text}</div>
-        {modal.number && <div style={{ fontSize:38, fontWeight:600, letterSpacing:2, color: colors.text.primary, marginTop:12, fontVariantNumeric:'tabular-nums' }}>{spacedNumber(modal.number)}</div>}
-        <div style={{ marginTop:18, display:'flex', gap:10 }}>
-          <Button variant="secondary" onClick={modal.onClose} style={{ flex:1 }}>{modal.closeLabel}</Button>
-          {modal.onConfirm && <Button data-haptic="success" onClick={modal.onConfirm} style={{ flex:1, border:`1px solid ${colors.primary}` }}>{modal.confirmLabel}</Button>}
-        </div>
-      </div>
-    </div>, document.body)
+  return modal && (
+    <Popup {...modal}>
+      {modal.number && <div style={{ fontSize:38, fontWeight:600, letterSpacing:2, marginTop:12, fontVariantNumeric:'tabular-nums' }}>{spacedNumber(modal.number)}</div>}
+    </Popup>)
 }
 
 // ─── Group Settings Modal ─────────────────────────────────────────────────────
@@ -6836,7 +6668,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
   )
 
   return (
-    <BottomSheet onClose={onClose} zIndex={200} closeRef={bsCloseRef}>
+    <BottomSheet label="Group Settings" onClose={onClose} zIndex={200} closeRef={bsCloseRef}>
       <div style={{ padding:'12px 20px 0', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
           <span style={{ fontSize:17, color: colors.text.primary }}>Group Settings</span>
           <div style={{ display:'flex', gap:8, alignItems:'center' }}>
@@ -7396,7 +7228,7 @@ function NewGroupModal ({ onClose, onAdd, onUpdate, me, sync, onCreated, closeRe
 
 
   return (
-    <BottomSheet onClose={onClose} zIndex={200} closeRef={bsCloseRef}>
+    <BottomSheet label="Create a Group" onClose={onClose} zIndex={200} closeRef={bsCloseRef}>
       <div style={{ padding:'12px 20px 0', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
         <span style={{ fontSize:17, color: colors.text.primary }}>Create a Group</span>
         <button onClick={() => bsCloseRef.current?.()} aria-label="Close" style={{ ...iconBtn, fontSize:20 }}>✕</button>
@@ -7561,7 +7393,7 @@ function ScopeSheet ({ ev, onSave, onDismiss, closeRef }) {
     setTimeout(() => onSave(ev, scope), 280)
   }
   return (
-    <BottomSheet onClose={onDismiss} zIndex={250} closeRef={bsCloseRef}>
+    <BottomSheet label="Edit recurring event" onClose={onDismiss} zIndex={250} closeRef={bsCloseRef}>
       <div style={{ padding:'24px 20px 8px', display:'flex', flexDirection:'column', alignItems:'center', gap:10, textAlign:'center' }}>
         <div style={{ marginBottom:4 }}><ArrowsClockwise size={28} weight="regular" color="var(--color-accent)" /></div>
         <div style={{ fontSize:17, color: colors.text.primary }}>Edit recurring event</div>
@@ -7623,7 +7455,7 @@ function DeleteScopeSheet ({ onChoose, onDismiss, closeRef }) {
     setTimeout(() => onChoose(scope), 280)
   }
   return (
-    <BottomSheet onClose={onDismiss} zIndex={250} closeRef={bsCloseRef}>
+    <BottomSheet label="Delete recurring event" onClose={onDismiss} zIndex={250} closeRef={bsCloseRef}>
       <div style={{ padding:'24px 20px 8px', display:'flex', flexDirection:'column', alignItems:'center', gap:10, textAlign:'center' }}>
         <div style={{ marginBottom:4 }}><Trash size={28} weight="regular" color="var(--color-destructive)" /></div>
         <div style={{ fontSize:17, color: colors.text.primary }}>Delete recurring event</div>
@@ -7636,47 +7468,6 @@ function DeleteScopeSheet ({ onChoose, onDismiss, closeRef }) {
         <Button variant="secondary" onClick={() => bsCloseRef.current?.()} style={{ marginBottom:8 }}>
           Cancel
         </Button>
-      </div>
-    </BottomSheet>
-  )
-}
-
-// ─── Confirm Sheet ────────────────────────────────────────────────────────────
-function ConfirmSheet ({ title, message, icon, confirmLabel, dangerous, onConfirm, onDismiss, closeRef }) {
-  const bsCloseRef = useRef(null)
-  const confirmedRef = useRef(false)
-
-  useEffect(() => {
-    if (closeRef) {
-      closeRef.current = () => { bsCloseRef.current?.(); return true }
-      return () => { closeRef.current = null }
-    }
-  }, [])
-
-  function handleConfirm () {
-    if (confirmedRef.current) return
-    confirmedRef.current = true
-    bsCloseRef.current?.()
-    setTimeout(onConfirm, 280)
-  }
-
-  return (
-    <BottomSheet onClose={onDismiss} zIndex={250} closeRef={bsCloseRef}>
-      <div style={{ padding:'24px 20px 8px', display:'flex', flexDirection:'column', alignItems:'center', gap:12, textAlign:'center' }}>
-        <div style={{ marginBottom:4 }}>{icon}</div>
-        <div style={{ fontSize:17, color: colors.text.primary }}>{title}</div>
-        <div style={{ fontSize:14, color:'var(--color-muted)', lineHeight:1.5 }}>{message}</div>
-        <div style={{ display:'flex', gap:10, width:'100%', marginTop:8 }}>
-          {/* Equal width: the confirm and Cancel carry the same weight, so neither
-              reads as the obvious choice by size alone. */}
-          <Button variant="secondary" onClick={() => bsCloseRef.current?.()} style={{ flex:1 }}>
-            Cancel
-          </Button>
-          <Button variant={dangerous ? 'danger' : 'primary'}
-            onClick={handleConfirm} style={{ flex:1 }}>
-            {confirmLabel}
-          </Button>
-        </div>
       </div>
     </BottomSheet>
   )
@@ -7713,7 +7504,7 @@ function RecoveryPhraseSheet ({ intro = false, onDismiss, closeRef }) {
   }
 
   return (
-    <BottomSheet onClose={onDismiss} zIndex={250} closeRef={bsCloseRef}>
+    <BottomSheet label="Your recovery phrase" onClose={onDismiss} zIndex={250} closeRef={bsCloseRef}>
       <div style={{ padding:'24px 20px 8px', display:'flex', flexDirection:'column', alignItems:'center', gap:12, textAlign:'center', fontFamily:FONT }}>
         <Key size={28} weight="regular" color={colors.primary} />
         <div style={{ fontSize:17, color: colors.text.primary }}>Your recovery phrase</div>
@@ -7749,31 +7540,7 @@ function RecoveryPhraseSheet ({ intro = false, onDismiss, closeRef }) {
   )
 }
 
-function InfoSheet ({ title, message, icon, onDismiss, closeRef }) {
-  const bsCloseRef = useRef(null)
-
-  useEffect(() => {
-    if (closeRef) {
-      closeRef.current = () => { bsCloseRef.current?.(); return true }
-      return () => { closeRef.current = null }
-    }
-  }, [])
-
-  return (
-    <BottomSheet onClose={onDismiss} zIndex={250} closeRef={bsCloseRef}>
-      <div style={{ padding:'24px 20px 8px', display:'flex', flexDirection:'column', alignItems:'center', gap:12, textAlign:'center' }}>
-        {icon && <div style={{ marginBottom:4 }}>{icon}</div>}
-        <div style={{ fontSize:17, color: colors.text.primary }}>{title}</div>
-        <div style={{ fontSize:14, color:'var(--color-muted)', lineHeight:1.5, whiteSpace:'pre-line' }}>{message}</div>
-        <Button onClick={() => bsCloseRef.current?.()} style={{ marginTop:8 }}>
-          OK
-        </Button>
-      </div>
-    </BottomSheet>
-  )
-}
-
-function BottomSheet ({ onClose, children, zIndex = 200, closeRef }) {
+function BottomSheet ({ label, onClose, children, zIndex = 200, closeRef }) {
   const [visible, setVisible] = useState(false)
   const [closing, setClosing] = useState(false)
   const touchStartY = useRef(null)
@@ -7782,6 +7549,8 @@ function BottomSheet ({ onClose, children, zIndex = 200, closeRef }) {
   // Back dismisses the sheet with its slide-out, rather than snapping it away.
   // close() already guards re-entry while closing, so a double-Back is a no-op.
   useBackHandler(true, close)
+  const box = useRef(null)
+  useWindowKeys(box, close)
 
   useEffect(() => {
     const id = setTimeout(() => setVisible(true), 20)
@@ -7827,9 +7596,9 @@ function BottomSheet ({ onClose, children, zIndex = 200, closeRef }) {
       justifyContent:'center', background: visible && !closing ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0)',
       transition:`background ${DURATION}ms ease` }}
       onClick={close}>
-      <div onClick={e => e.stopPropagation()}
+      <div ref={box} {...windowProps(label)} onClick={e => e.stopPropagation()}
         style={{
-          width: '100%', maxWidth: 430,
+          width: '100%', maxWidth: 430, outline: 'none',
           background: 'var(--color-bg)',
           borderRadius: 'var(--radius-sheet) var(--radius-sheet) 0 0',
           maxHeight: area ? 'calc(100% - var(--safe-area-top))' : '80dvh', overflowY: 'auto', overflowX: 'hidden',
@@ -7923,7 +7692,7 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
       : feed?.fetchedAt ? 'Updated ' + new Date(feed.fetchedAt).toLocaleString() + '.'
       : 'Not downloaded yet.'
     return (
-      <BottomSheet onClose={onClose} zIndex={250} closeRef={bsClose}>
+      <BottomSheet label={webEditing.id ? 'Web calendar' : 'Add a web calendar'} onClose={onClose} zIndex={250} closeRef={bsClose}>
         <div style={{ padding:'0 20px 16px' }}>
           <div style={{ fontSize:17, color:colors.text.primary, marginBottom:6 }}>
             {webEditing.id ? 'Web calendar' : 'Add a web calendar'}
@@ -7977,7 +7746,7 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
   if (editing) {
     const n = editing.id ? countFor(editing.id) : 0
     return (
-      <BottomSheet onClose={onClose} zIndex={250} closeRef={bsClose}>
+      <BottomSheet label={editing.id ? 'Edit calendar' : 'New calendar'} onClose={onClose} zIndex={250} closeRef={bsClose}>
         <div style={{ padding:'0 20px 16px' }}>
           <div style={{ fontSize:17, color:colors.text.primary, marginBottom:14 }}>
             {editing.id ? 'Edit calendar' : 'New calendar'}
@@ -8036,7 +7805,7 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
   )
 
   return (
-    <BottomSheet onClose={onClose} zIndex={250} closeRef={bsClose}>
+    <BottomSheet label="Calendars" onClose={onClose} zIndex={250} closeRef={bsClose}>
       <div style={{ padding:'0 20px 16px' }}>
         <div style={{ fontSize:17, color:colors.text.primary }}>Calendars</div>
         <div style={{ fontSize:12, color:colors.text.muted, marginTop:4, lineHeight:1.5 }}>
@@ -8115,7 +7884,7 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
     summaryRows.push({ label: g?.name ?? 'Unknown group', count, color: g?.color })
   }
   return (
-    <BottomSheet onClose={onClose} zIndex={250} closeRef={bsClose}>
+    <BottomSheet label="Import events" onClose={onClose} zIndex={250} closeRef={bsClose}>
       <div style={{ padding:'0 20px 16px' }}>
         <div style={{ fontSize:17, fontWeight:500, color: colors.text.primary, marginBottom:4 }}>
           Import {toImport.length} Event{toImport.length !== 1 ? 's' : ''}
@@ -8383,7 +8152,7 @@ function AboutTab ({ sync, closeSheetRef, onReplayTour, onBack }) {
 
       {/* Lightning / on-chain donation chooser */}
       {lightningModal && (
-        <BottomSheet onClose={() => setLightningModal(false)} zIndex={300} closeRef={lsBsCloseRef}>
+        <BottomSheet label="Bitcoin Lightning" onClose={() => setLightningModal(false)} zIndex={300} closeRef={lsBsCloseRef}>
           <div style={{ padding:'0 20px 20px' }}>
             <div style={{ fontSize:18, fontWeight:500, color: colors.text.primary, marginBottom:8, textAlign:'center', display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
               <Lightning size={18} weight="regular" /> Bitcoin Lightning <Lightning size={18} weight="regular" />
@@ -8574,7 +8343,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   const [plBusy,    setPlBusy]    = useState(false)
   const [plMsg,     setPlMsg]     = useState('')
   const [plPasting, setPlPasting] = useState(false)
-  const [plModal,   setPlModal]   = useState(null) // SeederModal's props, or null
+  const [plModal,   setPlModal]   = useState(null) // Popup's props, or null
   const [plPending, setPlPending] = useState({})   // seederKey:groupId -> the switch's new state
   const [showPhrase, setShowPhrase] = useState(false)
   // The calendar list backup (proposals/2026-10-22-phrase-recovers-calendars.md):
@@ -8801,17 +8570,12 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   const [pairHostError,    setPairHostError]    = useState(null)
   const [linkedDevices,    setLinkedDevices]    = useState([])
   const [personalReadOnly, setPersonalReadOnly] = useState(false)   // TODO #209
-  const [linkModal, setLinkModal] = useState(null) // SeederModal's props, or null
+  const [linkModal, setLinkModal] = useState(null) // Popup's props, or null
   const [renamingKey,      setRenamingKey]      = useState(null)
   const [renameDraft,      setRenameDraft]      = useState('')
   const [renameSaving,     setRenameSaving]     = useState(false)
-  const [removeConfirmKey, setRemoveConfirmKey] = useState(null)
-  const [removingKey,      setRemovingKey]      = useState(null)
-  const [removeDeviceErr,  setRemoveDeviceErr]  = useState('')
+  const [removeDevice,     setRemoveDevice]     = useState(null) // { key, label } asks, { error } reports
 
-  useBackHandler(!!reportOpen, () => setReportOpen(null))
-  useBackHandler(!!rebuildConfirm && !reclaimBusy, () => setRebuildConfirm(false))
-  useBackHandler(!!sweepReport && !sweepBusy, () => { setSweepReport(null); setSweepResult(null) })
 
   async function saveName () {
     setSaving(true)
@@ -9038,24 +8802,19 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   }
 
   async function confirmRemoveDevice (writerKey) {
-    if (!writerKey || removingKey) return
-    setRemovingKey(writerKey)
-    setRemoveDeviceErr('')
+    setRemoveDevice(null)
     try {
       const res = await db.removeDeviceFromList(writerKey)
       if (res && res.ok === false) {
-        setRemoveDeviceErr(res.reason === 'not_writable' ? 'Cannot hide device while offline or syncing.' : (res.reason || 'Could not hide device.'))
-        setRemovingKey(null)
+        setRemoveDevice({ error: res.reason === 'not_writable' ? 'Cannot hide device while offline or syncing.' : (res.reason || '') })
         return
       }
       // Optimistic local prune; apply event will follow and reconcile.
       setLinkedDevices(list => list.filter(d => d.writerKey !== writerKey))
-      setRemoveConfirmKey(null)
     } catch (e) {
       console.error('removeDeviceFromList failed', e)
-      setRemoveDeviceErr(e?.message || 'Could not hide device.')
+      setRemoveDevice({ error: e?.message || '' })
     }
-    setRemovingKey(null)
   }
 
   async function cancelDevicePairing () {
@@ -9322,8 +9081,6 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
             <div style={{ marginTop:12, display:'flex', flexDirection:'column', gap:8 }}>
               {linkedDevices.map(d => {
                 const isRenaming = renamingKey       === d.writerKey
-                const isConfirmingRemove = removeConfirmKey === d.writerKey
-                const isRemoving = removingKey       === d.writerKey
                 const label = (d.nickname && d.nickname.trim()) || deviceDefaultLabel(d)
                 const subtitle = devicePlatformLabel(d) + (d.isThisDevice ? ' · this device' : '')
                 const cardStyle = {
@@ -9337,7 +9094,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 return (
                   <div key={d.writerKey}
                     {...(d.isThisDevice && !isRenaming && { role:'button', tabIndex:0 })}
-                    onClick={() => { if (!isRenaming && !isConfirmingRemove && d.isThisDevice) { window.__pearSync?.haptic('light'); startRenameDevice(d) } }}
+                    onClick={() => { if (!isRenaming && d.isThisDevice) { window.__pearSync?.haptic('light'); startRenameDevice(d) } }}
                     style={cardStyle}>
                     {isRenaming ? (
                       <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
@@ -9369,33 +9126,6 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                           </button>
                         </div>
                       </div>
-                    ) : isConfirmingRemove ? (
-                      <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
-                        <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.5, textAlign:'center' }}>
-                          <div style={{ color: colors.text.primary, fontWeight:500 }}>Hide {label} from your devices?</div>
-                          It keeps syncing. To stop that, reset PearCal on that device.
-                        </div>
-                        {removeDeviceErr && (
-                          <div style={{ fontSize:12, color:'var(--color-destructive)', textAlign:'center' }}>{removeDeviceErr}</div>
-                        )}
-                        <div style={{ display:'flex', justifyContent:'center', gap:8 }}>
-                          <button onClick={e => { e.stopPropagation(); setRemoveDeviceErr(''); setRemoveConfirmKey(null) }}
-                            disabled={isRemoving}
-                            style={{ padding:'6px 12px', borderRadius:8, fontSize:13, 
-                              fontFamily:FONT, border:`1px solid ${colors.border}`, background:'transparent',
-                              color:colors.text.muted, cursor:'pointer' }}>
-                            Cancel
-                          </button>
-                          <button onClick={e => { e.stopPropagation(); confirmRemoveDevice(d.writerKey) }}
-                            disabled={isRemoving}
-                            style={{ padding:'6px 12px', borderRadius:8, fontSize:13, 
-                              fontFamily:FONT, border:`1px solid var(--color-destructive)`, background:'transparent',
-                              color:'var(--color-destructive)', cursor:'pointer',
-                              opacity: isRemoving ? 0.5 : 1 }}>
-                            {isRemoving ? 'Hiding…' : 'Hide'}
-                          </button>
-                        </div>
-                      </div>
                     ) : (
                       <div style={{ display:'flex', alignItems:'center', gap:10 }}>
                         <div style={{ flex:1, minWidth:0 }}>
@@ -9411,7 +9141,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                         {d.isThisDevice ? (
                           <CaretRight size={14} weight="regular" color="var(--color-muted)" />
                         ) : (
-                          <button onClick={e => { e.stopPropagation(); setRemoveDeviceErr(''); setRemoveConfirmKey(d.writerKey) }}
+                          <button onClick={e => { e.stopPropagation(); setRemoveDevice({ key: d.writerKey, label }) }}
                             aria-label="Hide device"
                             style={{ background:'transparent', border:'none', padding:6,
                               cursor:'pointer', display:'flex', alignItems:'center',
@@ -9850,15 +9580,8 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         {page === 'storage' && (<>
       {/* Storage */}
       {reportOpen && reclaimResult && (
-        <div onClick={() => setReportOpen(null)}
-          style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.5)', zIndex:1000,
-            display:'flex', alignItems:'center', justifyContent:'center', padding:'24px', animation:'pearFadeIn 180ms ease' }}>
-          <div onClick={e => e.stopPropagation()}
-            style={{ background: colors.surface.card, borderRadius:14, padding:'20px', animation:'pearPopIn 200ms var(--easing)', maxWidth:460, width:'100%',
-              maxHeight:'80vh', overflowY:'auto', border:`1px solid ${colors.border}` }}>
-            <div style={{ fontSize:16, fontWeight:500, marginBottom:14, textAlign:'center', color: colors.text.primary }}>
-              {reportOpen === 'breakdown' ? 'Storage Breakdown' : 'Reclaimable Storage'}
-            </div>
+        <Popup wide title={reportOpen === 'breakdown' ? 'Storage Breakdown' : 'Reclaimable Storage'} closeLabel="Close" onClose={() => setReportOpen(null)}>
+          <div style={{ textAlign:'left', marginTop:14 }}>
             {reportOpen === 'breakdown' && reclaimResult.breakdown && (() => {
               const b = reclaimResult.breakdown
               const typeLabel = { blob:'Large values', log_old:'Old log files', sst:'Index data',
@@ -9947,67 +9670,44 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 </>
               )
             })()}
-            <button onClick={() => setReportOpen(null)}
-              style={{ marginTop:18, width:'100%', padding:'10px 16px', borderRadius:8,
-                border:`1px solid ${colors.border}`, background:'transparent', color:colors.text.primary,
-                fontFamily:FONT, fontSize:13, cursor:'pointer' }}>
-              Close
-            </button>
           </div>
-        </div>
+        </Popup>
       )}
       {rebuildConfirm && (
-        <div onClick={() => !reclaimBusy && setRebuildConfirm(false)}
-          style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.5)', zIndex:1000,
-            display:'flex', alignItems:'center', justifyContent:'center', padding:'24px', animation:'pearFadeIn 180ms ease' }}>
-          <div onClick={e => e.stopPropagation()}
-            style={{ background: colors.surface.card, borderRadius:14, padding:'20px', animation:'pearPopIn 200ms var(--easing)', maxWidth:420, width:'100%', border:`1px solid ${colors.border}` }}>
-            <div style={{ fontSize:16, fontWeight:500, marginBottom:10, textAlign:'center', color: colors.text.primary }}>
-              Reclaim Storage?
-            </div>
-            <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.5, marginBottom:16, textAlign:'center' }}>
-              This rebuilds your local database to drop stale event history. Your groups, memberships, and settings stay intact. Events re-sync from each group's peers and local cache automatically.
-            </div>
-            <div style={{ display:'flex', gap:10 }}>
-              <button onClick={() => setRebuildConfirm(false)} disabled={reclaimBusy}
-                style={{ flex:1, padding:'10px 16px', borderRadius:8, border:`1px solid ${colors.border}`,
-                  background:'transparent', color:colors.text.primary, fontFamily:FONT, fontSize:13, 
-                  cursor: reclaimBusy ? 'wait' : 'pointer', opacity: reclaimBusy ? 0.5 : 1 }}>
-                Cancel
-              </button>
-              <button data-haptic="medium" onClick={async () => {
-                window.__pearSync?.haptic('medium')
-                setReclaimBusy(true)
-                setReclaimResult(null)
-                try {
-                  const r = await sync.rebuildLocalDb()
-                  setReclaimResult(r)
-                } catch (e) {
-                  setReclaimResult({ error: e.message })
-                } finally {
-                  setReclaimBusy(false)
-                  setRebuildConfirm(false)
-                }
-              }} disabled={reclaimBusy}
-                style={{ flex:1, padding:'10px 16px', borderRadius:8, border:'none',
-                  background: colors.primary, color: colors.text.onPrimary, fontFamily:FONT, fontSize:13, fontWeight:500,
-                  cursor: reclaimBusy ? 'wait' : 'pointer', opacity: reclaimBusy ? 0.7 : 1 }}>
-                {reclaimBusy ? 'Reclaiming…' : 'Reclaim'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <Popup title={reclaimBusy ? 'Reclaiming…' : 'Reclaim Storage?'} busy={reclaimBusy} confirmLabel="Reclaim"
+          text="This rebuilds your local database to drop stale event history. Your groups, memberships, and settings stay intact. Events re-sync from each group's peers and local cache automatically."
+          onClose={() => setRebuildConfirm(false)}
+          onConfirm={async () => {
+            setReclaimBusy(true)
+            setReclaimResult(null)
+            try {
+              const r = await sync.rebuildLocalDb()
+              setReclaimResult(r)
+            } catch (e) {
+              setReclaimResult({ error: e.message })
+            } finally {
+              setReclaimBusy(false)
+              setRebuildConfirm(false)
+            }
+          }} />
       )}
       {sweepReport && (
-        <div onClick={() => !sweepBusy && (sweepResult ? (setSweepReport(null), setSweepResult(null)) : setSweepReport(null))}
-          style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.5)', zIndex:1000,
-            display:'flex', alignItems:'center', justifyContent:'center', padding:'24px', animation:'pearFadeIn 180ms ease' }}>
-          <div onClick={e => e.stopPropagation()}
-            style={{ background: colors.surface.card, borderRadius:14, padding:'20px', animation:'pearPopIn 200ms var(--easing)', maxWidth:460, width:'100%',
-              maxHeight:'80vh', overflowY:'auto', border:`1px solid ${colors.border}` }}>
-            <div style={{ fontSize:16, fontWeight:500, marginBottom:10, textAlign:'center', color: colors.text.primary }}>
-              {sweepResult ? 'Sweep Complete' : 'Sweep Orphaned Group Data?'}
-            </div>
+        <Popup wide title={sweepResult ? 'Sweep Complete' : sweepBusy ? 'Sweeping…' : 'Sweep Orphaned Group Data?'} busy={sweepBusy}
+          closeLabel={sweepResult ? 'Close' : 'Cancel'} onClose={() => { setSweepReport(null); setSweepResult(null) }}
+          confirmLabel={sweepReport.orphans === 0 ? 'Nothing to sweep' : 'Purge'} danger
+          canConfirm={sweepReport.orphans > 0 && !sweepReport.liveWithoutBase?.length && !sweepReport.personalWithoutBase}
+          onConfirm={sweepResult ? undefined : async () => {
+            setSweepBusy(true)
+            try {
+              const r = await sync.auditStorage({ purge: true })
+              setSweepResult(r)
+            } catch (e) {
+              setSweepResult({ error: e.message })
+            } finally {
+              setSweepBusy(false)
+            }
+          }}>
+          <div style={{ textAlign:'left', marginTop:14 }}>
             {!sweepResult && (
               <>
                 <div style={{ textAlign:'center', marginBottom:16 }}>
@@ -10043,34 +9743,6 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                     Sweeping now could mistakenly purge sibling-device data. Reopen the app and retry.
                   </div>
                 )}
-                <div style={{ display:'flex', gap:10 }}>
-                  <button onClick={() => setSweepReport(null)} disabled={sweepBusy}
-                    style={{ flex:1, padding:'10px 16px', borderRadius:8, border:`1px solid ${colors.border}`,
-                      background:'transparent', color:colors.text.primary, fontFamily:FONT, fontSize:13, 
-                      cursor: sweepBusy ? 'wait' : 'pointer', opacity: sweepBusy ? 0.5 : 1 }}>
-                    Cancel
-                  </button>
-                  <button data-haptic="medium" onClick={async () => {
-                    if (sweepReport.liveWithoutBase?.length > 0) return
-                    if (sweepReport.personalWithoutBase) return
-                    window.__pearSync?.haptic('medium')
-                    setSweepBusy(true)
-                    try {
-                      const r = await sync.auditStorage({ purge: true })
-                      setSweepResult(r)
-                    } catch (e) {
-                      setSweepResult({ error: e.message })
-                    } finally {
-                      setSweepBusy(false)
-                    }
-                  }} disabled={sweepBusy || sweepReport.orphans === 0 || sweepReport.liveWithoutBase?.length > 0 || sweepReport.personalWithoutBase}
-                    style={{ flex:1, padding:'10px 16px', borderRadius:8, border:'none',
-                      background: colors.primary, color: colors.text.onPrimary, fontFamily:FONT, fontSize:13, fontWeight:500,
-                      cursor: sweepBusy ? 'wait' : 'pointer',
-                      opacity: (sweepBusy || sweepReport.orphans === 0 || sweepReport.liveWithoutBase?.length > 0 || sweepReport.personalWithoutBase) ? 0.5 : 1 }}>
-                    {sweepBusy ? 'Sweeping…' : sweepReport.orphans === 0 ? 'Nothing to sweep' : 'Purge'}
-                  </button>
-                </div>
               </>
             )}
             {sweepResult && (
@@ -10095,16 +9767,10 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                     </div>
                   </>
                 )}
-                <button onClick={() => { setSweepReport(null); setSweepResult(null) }}
-                  style={{ width:'100%', padding:'10px 16px', borderRadius:8,
-                    border:`1px solid ${colors.border}`, background:'transparent', color:colors.text.primary,
-                    fontFamily:FONT, fontSize:13, cursor:'pointer' }}>
-                  Close
-                </button>
               </>
             )}
           </div>
-        </div>
+        </Popup>
       )}
       <div style={{ marginBottom:12 }}>
         <div style={{ padding:'14px 16px', display:'flex', flexDirection:'column', gap:8 }}>
@@ -10325,7 +9991,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
 
       {showPhrase && <RecoveryPhraseSheet onDismiss={() => setShowPhrase(false)} />}
       {choice && (
-        <BottomSheet onClose={() => setChoice(null)}>
+        <BottomSheet label={choice.title} onClose={() => setChoice(null)}>
           <div style={{ padding:'0 20px 20px' }}>
             <div style={{ fontSize:17, fontWeight:600, color:colors.text.primary, marginBottom:4 }}>{choice.title}</div>
             {choice.note && <div style={{ fontSize:13, color:colors.text.muted, marginBottom:8 }}>{choice.note}</div>}
@@ -10340,137 +10006,104 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
           </div>
         </BottomSheet>
       )}
-      {resetSheet && (
-        <BottomSheet closeRef={closeResetSheetRef}
-          onClose={() => { if (!resetBusy) { setResetSheet(false); setResetMode(null) } }}>
+      {resetSheet && resetMode === null && (
+        <BottomSheet label="Reset app data" closeRef={closeResetSheetRef}
+          onClose={() => { setResetSheet(false) }}>
           <div style={{ padding:'0 20px 20px' }}>
             <div style={{ fontSize:17, color:colors.text.primary, marginBottom:6 }}>
-              {resetMode === null ? 'Reset app data'
-                : resetMode === 'keep' ? 'Clear calendar and groups?'
-                : 'Start over as a new user?'}
+              Reset app data
             </div>
 
-            {resetMode === null && (
-              <>
-                <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.55, marginBottom:16 }}>
-                  Both options clear this device. Only the second one tells anybody else.
-                </div>
-                <button onClick={() => { setResetMode('keep'); setResetError(null) }}
-                  style={{ display:'block', width:'100%', textAlign:'left', marginBottom:10,
-                    padding:'14px 16px', borderRadius:12, cursor:'pointer',
-                    border:`1px solid ${colors.border}`, background:'transparent', fontFamily:FONT }}>
-                  <div style={{ fontSize:14, color:colors.text.primary, marginBottom:3 }}>Clear calendar and groups</div>
-                  <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.5 }}>
-                    You stay the same person. Your events and groups are removed from this
-                    device, and you can rejoin a group with its invite link to get everything back.
-                  </div>
-                </button>
-                <button onClick={() => { setResetMode('full'); setResetError(null) }}
-                  style={{ display:'block', width:'100%', textAlign:'left',
-                    padding:'14px 16px', borderRadius:12, cursor:'pointer',
-                    border:`1px solid ${colors.error}`, background:'transparent', fontFamily:FONT }}>
-                  <div style={{ fontSize:14, color:colors.error, marginBottom:3 }}>Start over as a new user</div>
-                  <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.5 }}>
-                    Everything above, and this device stops being you. It gets a brand new
-                    identity, with no way back to the account you are using now. You also leave
-                    every group, so you stop showing in their member lists. Groups you run are
-                    handed to another member, or deleted if you are the only one in them.
-                  </div>
-                </button>
-              </>
-            )}
-
-            {resetMode === 'keep' && (
-              <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.55, marginBottom:16 }}>
-                Your events and groups will be removed from this device. You stay signed in
-                as yourself and keep your name, so you can rejoin any group with its invite
-                link and your calendar comes back from the other members. Nobody else is told,
-                and you stay in their member lists.
+            <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.55, marginBottom:16 }}>
+              Both options clear this device. Only the second one tells anybody else.
+            </div>
+            <button onClick={() => { setResetMode('keep') }}
+              style={{ display:'block', width:'100%', textAlign:'left', marginBottom:10,
+                padding:'14px 16px', borderRadius:12, cursor:'pointer',
+                border:`1px solid ${colors.border}`, background:'transparent', fontFamily:FONT }}>
+              <div style={{ fontSize:14, color:colors.text.primary, marginBottom:3 }}>Clear calendar and groups</div>
+              <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.5 }}>
+                You stay the same person. Your events and groups are removed from this
+                device, and you can rejoin a group with its invite link to get everything back.
               </div>
-            )}
-
-            {resetMode === 'full' && (
-              <>
-                <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.55, marginBottom:14 }}>
-                  This device stops being you. It gets a brand new identity, so there is no way
-                  back to the account you are using now, and anything only this device was
-                  holding is gone for good. You will also leave every group you are in, and any
-                  group you run is handed to another member or deleted if nobody else is in it.
-                </div>
-                {/* The departure only reaches peers connected at that moment: the
-                    durable pending-leave record lives in the database the reset is
-                    about to delete, so there is no second attempt. Say so plainly
-                    here rather than let a member discover it by still seeing a
-                    person who left. */}
-                <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.55, marginBottom:14,
-                  padding:'11px 13px', borderRadius:10, border:`1px solid ${colors.border}` }}>
-                  <span style={{ color:colors.text.primary }}>One thing to know:</span> leaving
-                  only reaches people who have the app open at that moment. Anyone offline may
-                  still see you in their group's member list, and once your data is gone there is
-                  no way to tell them. If that matters, leave your groups by hand first, while
-                  the other members are around.
-                </div>
-                <div style={{ fontSize:12, color:colors.text.muted, marginBottom:6 }}>
-                  Type RESET to confirm
-                </div>
-                <input value={resetTyped} onChange={e => setResetTyped(e.target.value)}
-                  autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-                  style={{ width:'100%', boxSizing:'border-box', padding:'11px 14px', borderRadius:10,
-                    marginBottom:14, border:`1px solid ${colors.edge}`, background:'transparent',
-                    color:colors.text.primary, fontFamily:FONT, fontSize:14 }} />
-              </>
-            )}
-
-            {resetError && (
-              <div style={{ fontSize:12, color:colors.error, lineHeight:1.5, marginBottom:12 }}>
-                {resetError}
+            </button>
+            <button onClick={() => { setResetMode('full') }}
+              style={{ display:'block', width:'100%', textAlign:'left',
+                padding:'14px 16px', borderRadius:12, cursor:'pointer',
+                border:`1px solid ${colors.error}`, background:'transparent', fontFamily:FONT }}>
+              <div style={{ fontSize:14, color:colors.error, marginBottom:3 }}>Start over as a new user</div>
+              <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.5 }}>
+                Everything above, and this device stops being you. It gets a brand new
+                identity, with no way back to the account you are using now. You also leave
+                every group, so you stop showing in their member lists. Groups you run are
+                handed to another member, or deleted if you are the only one in them.
               </div>
-            )}
-
-            {resetMode !== null && (
-              <div style={{ display:'flex', gap:10 }}>
-                <button onClick={() => { setResetMode(null); setResetTyped(''); setResetError(null) }}
-                  disabled={resetBusy}
-                  style={{ flex:1, padding:'12px 16px', borderRadius:10, border:`1px solid ${colors.border}`,
-                    background:'transparent', color:colors.text.primary, fontFamily:FONT, fontSize:14,
-                    cursor: resetBusy ? 'wait' : 'pointer', opacity: resetBusy ? 0.5 : 1 }}>
-                  Back
-                </button>
-                <button data-haptic="medium"
-                  disabled={resetBusy || (resetMode === 'full' && resetTyped.trim().toUpperCase() !== 'RESET')}
-                  onClick={async () => {
-                    window.__pearSync?.haptic('medium')
-                    setResetBusy(true); setResetError(null)
-                    try {
-                      // The shell reloads (mobile) or relaunches (desktop) when
-                      // this lands, so there is no success state to render here.
-                      await sync.resetAppData({ keepIdentity: resetMode === 'keep' })
-                    } catch (e) {
-                      setResetError(e.message)
-                      setResetBusy(false)
-                    }
-                  }}
-                  style={{ flex:1, padding:'12px 16px', borderRadius:10, border:'none',
-                    background:colors.error, color:colors.text.onPrimary, fontFamily:FONT, fontSize:14,
-                    cursor: resetBusy ? 'wait' : 'pointer',
-                    opacity: (resetBusy || (resetMode === 'full' && resetTyped.trim().toUpperCase() !== 'RESET')) ? 0.5 : 1 }}>
-                  {resetBusy ? 'Resetting…' : resetMode === 'keep' ? 'Clear it' : 'Delete everything'}
-                </button>
-              </div>
-            )}
+            </button>
           </div>
         </BottomSheet>
       )}
+      {resetMode !== null && (
+        <Popup wide danger busy={resetBusy}
+          title={resetBusy ? 'Resetting…' : resetMode === 'keep' ? 'Clear calendar and groups?' : 'Start over as a new user?'}
+          text={resetBusy ? null : resetMode === 'keep'
+            ? 'Your events and groups will be removed from this device. You stay signed in as yourself and keep your name, so you can rejoin any group with its invite link and your calendar comes back from the other members. Nobody else is told, and you stay in their member lists.'
+            : 'This device stops being you. It gets a brand new identity, so there is no way back to the account you are using now, and anything only this device was holding is gone for good. You will also leave every group you are in, and any group you run is handed to another member or deleted if nobody else is in it.'}
+          confirmLabel={resetMode === 'keep' ? 'Clear it' : 'Delete everything'}
+          canConfirm={resetMode === 'keep' || resetTyped.trim().toUpperCase() === 'RESET'}
+          onClose={() => { setResetSheet(false); setResetMode(null); setResetTyped('') }}
+          onConfirm={async () => {
+            setResetBusy(true)
+            try {
+              // The shell reloads (mobile) or relaunches (desktop) when
+              // this lands, so there is no success state to render here.
+              await sync.resetAppData({ keepIdentity: resetMode === 'keep' })
+            } catch (e) {
+              setResetMode(null); setResetTyped('')
+              setResetError(e.message)
+              setResetBusy(false)
+            }
+          }}>
+          {resetMode === 'full' && !resetBusy && (
+            <>
+              {/* The departure only reaches peers connected at that moment: the
+                  durable pending-leave record lives in the database the reset is
+                  about to delete, so there is no second attempt. Say so plainly
+                  here rather than let a member discover it by still seeing a
+                  person who left. */}
+              <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.55, margin:'14px 0',
+                padding:'11px 13px', borderRadius:10, border:`1px solid ${colors.border}` }}>
+                <span style={{ color:colors.text.primary }}>One thing to know:</span> leaving
+                only reaches people who have the app open at that moment. Anyone offline may
+                still see you in their group's member list, and once your data is gone there is
+                no way to tell them. If that matters, leave your groups by hand first, while
+                the other members are around.
+              </div>
+              <div style={{ fontSize:14, color:colors.text.primary, marginBottom:6 }}>
+                Type RESET to confirm
+              </div>
+              <input aria-label="Type RESET to confirm" value={resetTyped} onChange={e => setResetTyped(e.target.value)}
+                autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+                style={{ width:'100%', boxSizing:'border-box', padding:'11px 14px', borderRadius:10,
+                  border:`1px solid ${colors.edge}`, background:'transparent',
+                  color:colors.text.primary, fontFamily:FONT, fontSize:16, textAlign:'center' }} />
+            </>
+          )}
+        </Popup>
+      )}
+      {resetError && <Popup error title="Could not reset" text={resetError} onClose={() => setResetError(null)} />}
+
+      {removeDevice?.key && <Popup title={`Hide ${removeDevice.label} from your devices?`} text="It keeps syncing. To stop that, reset PearCal on that device."
+        confirmLabel="Hide" danger onConfirm={() => confirmRemoveDevice(removeDevice.key)} onClose={() => setRemoveDevice(null)} />}
+      {removeDevice && !removeDevice.key && <Popup error title="Could not hide the device" text={removeDevice.error} onClose={() => setRemoveDevice(null)} />}
 
       {pairHost && (
         <PairingHostModal data={pairHost}
           onRegenerate={async () => { await cancelDevicePairing(); startDevicePairing() }}
           onCancel={cancelDevicePairing} />
       )}
-      {pairHostError && createPortal(
-        <SeederModal {...pairHostError} onClose={() => setPairHostError(null)} closeLabel="OK" />, document.body)}
-      {linkModal && createPortal(<SeederModal {...linkModal} />, document.body)}
-      {plModal && createPortal(<SeederModal {...plModal} />, document.body)}
+      {pairHostError && <Popup {...pairHostError} onClose={() => setPairHostError(null)} closeLabel="OK" />}
+      {linkModal && <Popup {...linkModal} />}
+      {plModal && <Popup {...plModal} />}
     </div>
   )
 }

@@ -4,7 +4,8 @@
 // lib/whatsNew.js decides what to show. The version seen stays on this device:
 // the profile is shared with linked devices, which update on their own.
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+import { useWindowKeys, windowProps } from '../hooks/useWindowKeys.js'
 import { whatsNew, boldParts } from '../lib/whatsNew.js'
 import RELEASE_NOTES from '../../../whats-new.json'
 
@@ -40,17 +41,15 @@ function Sections ({ tokens, sections }) {
 export function WhatsNew ({ tokens, version, sections, onClose }) {
   // Seen once it is on screen.
   useEffect(() => { try { localStorage.setItem(KEY, version) } catch {} }, [])
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
   return (
     <div onClick={(e) => { e.stopPropagation(); onClose() }} style={{
       position: 'fixed', inset: 0, zIndex: 490, background: 'rgba(0,0,0,0.6)', padding: 24, boxSizing: 'border-box',
       display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: tokens.font,
     }}>
-      <div role="dialog" aria-label="What's new in PearCal" onClick={(e) => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps("What's new in PearCal")} onClick={(e) => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, color: tokens.text, border: `1px solid ${tokens.border}`, borderRadius: 16,
         width: '100%', maxWidth: 420, maxHeight: '80vh', padding: 20, boxSizing: 'border-box',
         display: 'flex', flexDirection: 'column',

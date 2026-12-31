@@ -17,6 +17,7 @@ import { withRepeatDays, moveRepeatDay, parseDate } from '../../ui-shared/lib/re
 import { TitleInput } from './TitleInput.jsx'
 import { ScopePrompt } from './ScopePrompt.jsx'
 import { canEditEvent, isHolidayEvent as isHoliday } from '../lib/eventPermissions.js'
+import { ask, useWindowKeys, windowProps } from '../../ui-shared/index.js'
 
 function makeEventId () {
   return 'e' + Date.now() + Math.floor(Math.random() * 1000)
@@ -256,12 +257,8 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
   useEffect(() => { titleRef.current?.focus() }, [])
 
   // Esc-to-close at the modal level — App.jsx wires its own global
-  // Esc handler in D5; for now keep the listener local.
-  useEffect(() => {
-    function onKey (e) { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   // A suggested title was picked: take over what that event had, as on phones.
   function fillFrom (e) {
@@ -333,10 +330,10 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
     onSave(ev, opts)
   }
 
-  function handleDelete () {
+  async function handleDelete () {
     if (isReadOnly) return
     if (mode !== 'edit' || !initial?.id) return
-    if (!initial.recurrenceId && !confirm('Delete "' + (initial.title ?? 'this event') + '"?')) return
+    if (!initial.recurrenceId && !await ask({ title: 'Delete "' + (initial.title ?? 'this event') + '"?', confirmLabel: 'Delete', danger: true })) return
     onDelete(initial.id)
   }
 
@@ -373,7 +370,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
     display: 'flex', alignItems: 'center', justifyContent: 'center', padding: MODAL_MARGIN,
   }
   const panelStyle = {
-    background: tokens.surface, border: `1px solid ${tokens.border}`,
+    outline: 'none', background: tokens.surface, border: `1px solid ${tokens.border}`,
     borderRadius: 10, padding: 20, width: MODAL_WIDTH, maxWidth: '90vw',
     maxHeight: `calc(100vh - ${MODAL_MARGIN * 2}px)`, overflowY: 'auto',
     boxShadow: '0 12px 40px rgba(0,0,0,0.5)',
@@ -381,7 +378,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
 
   return (
     <div onClick={onClose} style={overlayStyle}>
-      <div onClick={e => e.stopPropagation()} className="pearcal-modal-enter" style={panelStyle}>
+      <div ref={box} {...windowProps(mode === 'edit' ? 'Edit event' : 'New event')} onClick={e => e.stopPropagation()} className="pearcal-modal-enter" style={panelStyle}>
         <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 14 }}>
           {mode === 'edit' ? 'Edit event' : 'New event'}
         </div>

@@ -6,20 +6,16 @@
 // (decided 2026-10-22). `intro` is the one-time screen, with Skip. No copy
 // button, nothing uploaded.
 
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useWindowKeys, windowProps } from '../../ui-shared/index.js'
 
 export function RecoveryPhraseModal ({ tokens, intro = false, onClose }) {
   const [words, setWords] = useState(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
 
-  // Capture phase, and stop it there: Esc closes this window only, not the
-  // Settings window it may sit on.
-  useEffect(() => {
-    function onKey (e) { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose() } }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   const show = async () => {
     setBusy(true); setMsg('')
@@ -43,7 +39,8 @@ export function RecoveryPhraseModal ({ tokens, intro = false, onClose }) {
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 110,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps('Your recovery phrase')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`, borderRadius: 10,
         padding: 20, width: 460, maxWidth: '92vw', boxShadow: '0 12px 40px rgba(0,0,0,0.5)', fontFamily: tokens.font,
       }}>

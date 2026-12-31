@@ -13,7 +13,7 @@
 // on sibling-device sync, never on local writes.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { HOLIDAY_COUNTRIES, filterHolidayCountries, holidayEventId, holidayEvent, holidayCalendarIds, strayHolidayEvents, generateIcs, parseIcs, icsCalendarName, isEncryptedBackup } from '../../ui-shared/index.js'
+import { HOLIDAY_COUNTRIES, filterHolidayCountries, holidayEventId, holidayEvent, holidayCalendarIds, strayHolidayEvents, generateIcs, parseIcs, icsCalendarName, isEncryptedBackup, useWindowKeys, windowProps, tell } from '../../ui-shared/index.js'
 import { defaultReminders, defaultRemindersUpdate } from '../../lib/reminders.js'
 import { ReminderRows } from './ReminderRows.jsx'
 import { relayUsageLine } from '../../lib/relayUsage.js'
@@ -73,11 +73,8 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
   const [storageReport, setStorageReport] = useState(null)
   const [storageBusy, setStorageBusy] = useState('')
 
-  useEffect(() => {
-    function onKey (e) { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   useEffect(() => {
     let alive = true
@@ -126,7 +123,7 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
       setSaved(true)
       setTimeout(() => setSaved(false), 1500)
     } catch (e) {
-      alert('Could not save: ' + (e?.message ?? 'unknown error'))
+      tell({ title: 'Could not save', text: e?.message })
     }
     setSaving(false)
   }
@@ -254,7 +251,8 @@ export function SettingsModal ({ tokens, profile, updateProfile, db, sync, event
       // Not centered vertically: it would jump each time a section opens.
       display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: '7.5vh', zIndex: 100,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps('Settings')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`,
         borderRadius: 10, padding: 20, width: 460, maxWidth: '90vw',
         maxHeight: '85vh', overflowY: 'auto',

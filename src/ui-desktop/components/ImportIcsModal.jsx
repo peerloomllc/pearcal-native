@@ -5,8 +5,8 @@
 // on where an imported event lands; this file is purely the desktop shape of
 // asking.
 
-import { useEffect, useMemo, useState } from 'react'
-import { icsFileGroups, routeIcsImport, fitEvents, MAX_CALENDAR_EVENTS, inkOn } from '../../ui-shared/index.js'
+import { useMemo, useRef, useState } from 'react'
+import { icsFileGroups, routeIcsImport, fitEvents, MAX_CALENDAR_EVENTS, inkOn, useWindowKeys, windowProps } from '../../ui-shared/index.js'
 
 export function ImportIcsModal ({ tokens, events, filename, calName, groups = [], calendars = [], existingEventIds, onImport, onClose }) {
   const memberIds = useMemo(() => new Set(groups.map(g => g.id)), [groups])
@@ -21,12 +21,8 @@ export function ImportIcsModal ({ tokens, events, filename, calName, groups = []
   const [newCalName, setNewCalName] = useState(() =>
     calName || String(filename ?? '').replace(/\.(ics|ical)$/i, '').trim() || 'Imported')
 
-  // Esc closes, the same way every other desktop modal binds it locally.
-  useEffect(() => {
-    function onKey (e) { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   const { events: fitting, left } = useMemo(() => fitEvents(events), [events])
   const routed = routeIcsImport(fitting, { dest, groupIds: memberIds, existingEventIds })
@@ -62,7 +58,8 @@ export function ImportIcsModal ({ tokens, events, filename, calName, groups = []
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 120,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps('Import events')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`,
         borderRadius: 10, padding: 20, width: 460, maxWidth: '90vw',
         maxHeight: '85vh', display: 'flex', flexDirection: 'column',

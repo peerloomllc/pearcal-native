@@ -13,9 +13,8 @@
 // it's a continuous flow (start → copy → wait → complete) and modals
 // stacking modals feels heavy on desktop.
 
-import { useEffect, useState } from 'react'
-import { emitter } from '../../ui-shared/index.js'
-import { PairErrorModal } from './PairErrorModal.jsx'
+import { useEffect, useRef, useState } from 'react'
+import { emitter, useWindowKeys, windowProps, Popup, ask, tell } from '../../ui-shared/index.js'
 import { pairErrorText } from '../../ui-shared/lib/pairError.js'
 import { deviceWaitsText } from '../../ui-shared/lib/deviceWaits.js'
 import { linkQuestion } from '../../ui-shared/lib/linkQuestion.js'
@@ -106,12 +105,8 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
     return () => clearInterval(t)
   }, [db])
 
-  // Esc routes to onClose
-  useEffect(() => {
-    function onKey (e) { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   // Pairing event subscriptions — fire from bare's _emitPair / IPC bridge.
   useEffect(() => {
@@ -163,7 +158,7 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
       setTimeout(() => setNickSaved(false), 1500)
       refresh()
     } catch (e) {
-      alert('Could not save nickname: ' + (e?.message ?? 'unknown error'))
+      tell({ title: 'Could not save the nickname', text: e?.message })
     }
     setNickSaving(false)
   }
@@ -172,16 +167,15 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
     // Bare's removeDeviceFromList only deletes the deviceMeta row — the
     // device's writer authorization on the personal autobase stays intact,
     // so it keeps syncing in the background. Be explicit about that.
-    const ok = confirm('Hide this device from your linked-devices list on every paired device?\n\n'
-      + 'This does not revoke its pairing — it will still sync in the background. '
-      + 'To fully unpair it, also wipe PearCal\'s data on that device.')
+    const ok = await ask({ title: 'Hide this device from your linked devices?', confirmLabel: 'Hide', danger: true,
+      text: 'It disappears from the list on every paired device. It keeps syncing in the background. To stop that, reset PearCal on that device.' })
     if (!ok) return
     try {
       await ensurePersonal()
       await db.removeDeviceFromList(writerKey)
       refresh()
     } catch (e) {
-      alert('Could not hide device: ' + (e?.message ?? 'unknown error'))
+      tell({ title: 'Could not hide the device', text: e?.message })
     }
   }
 
@@ -281,7 +275,8 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps('Linked devices')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`,
         borderRadius: 10, padding: 20, width: 500, maxWidth: '92vw',
         maxHeight: '88vh', overflowY: 'auto',
@@ -496,9 +491,9 @@ export function LinkedDevicesModal ({ tokens, db, profile, openedLink, onClose }
               {startOver === 'busy' ? 'Starting over…' : START_OVER_LABEL}
             </button>
           )}
-          {startOver === 'ask' && <PairErrorModal tokens={tokens} error={START_OVER_QUESTION} onClose={() => setStartOver(null)} onConfirm={startLinkingOver} />}
-          {askLink && <PairErrorModal tokens={tokens} error={linkQuestion('computer')} onClose={() => setAskLink(false)} onConfirm={() => startGuestPairing(pasteUrl.trim())} />}
-          {pairErr && <PairErrorModal tokens={tokens} error={pairErr} onClose={() => setPairErr(null)} />}
+          {startOver === 'ask' && <Popup tokens={tokens} {...START_OVER_QUESTION} onClose={() => setStartOver(null)} onConfirm={startLinkingOver} />}
+          {askLink && <Popup tokens={tokens} {...linkQuestion('computer')} onClose={() => setAskLink(false)} onConfirm={() => startGuestPairing(pasteUrl.trim())} />}
+          {pairErr && <Popup error tokens={tokens} {...pairErr} onClose={() => setPairErr(null)} />}
           {pairSuccess && (
             <div style={{ fontSize: 12, color: tokens.success, marginTop: 8 }}>{pairSuccess}</div>
           )}

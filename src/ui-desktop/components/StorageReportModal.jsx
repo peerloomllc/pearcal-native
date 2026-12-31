@@ -11,7 +11,8 @@
 // groups: [{ id, name, bytes, reclaim }] } with the local database as
 // `__local__` and unreachable cores as `__orphans__`.
 
-import { formatBytes } from '../../ui-shared/index.js'
+import { useRef } from 'react'
+import { formatBytes, useWindowKeys, windowProps } from '../../ui-shared/index.js'
 
 const TYPE_LABEL = {
   blob: 'Large values',
@@ -30,6 +31,8 @@ const ANALYZE_SECTIONS = [
 ]
 
 export function StorageReportModal ({ tokens, kind, report, error, onClose }) {
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
   const label = {
     fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em', margin: '16px 0 8px',
@@ -65,7 +68,8 @@ export function StorageReportModal ({ tokens, kind, report, error, onClose }) {
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 110,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps(kind === 'breakdown' ? 'Storage Breakdown' : 'Reclaimable Storage')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`,
         borderRadius: 10, padding: 20, width: 460, maxWidth: '90vw',
         maxHeight: '85vh', overflowY: 'auto',

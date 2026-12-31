@@ -8,9 +8,9 @@
 // Lightning wallet installed, so we just show the wallet recommendations
 // inline when BTC is tapped — fewer dead-ends.
 
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { QRCodeCanvas } from './QRCode.jsx'
-import { WhatsNew } from '../../ui-shared/index.js'
+import { WhatsNew, useWindowKeys, windowProps } from '../../ui-shared/index.js'
 
 // Injected by electron/scripts/bundle-ui.sh from electron/package.json#version
 // at build time. Falls back to "0.0.0" only if someone runs the bundle without
@@ -23,11 +23,8 @@ export function AboutModal ({ tokens, sync, onReplayTour, onClose }) {
   const [lightningOpen, setLightningOpen] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
 
-  useEffect(() => {
-    function onKey (e) { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   const open = (url) => sync?.openURL?.(url)
 
@@ -58,7 +55,8 @@ export function AboutModal ({ tokens, sync, onReplayTour, onClose }) {
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps('About PearCal')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`,
         borderRadius: 10, padding: 20, width: 480, maxWidth: '92vw',
         maxHeight: '88vh', overflowY: 'auto',
@@ -183,11 +181,8 @@ export function AboutModal ({ tokens, sync, onReplayTour, onClose }) {
 function LightningSubModal ({ tokens, onClose }) {
   const [copied, setCopied] = useState(false)
 
-  useEffect(() => {
-    function onKey (e) { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   async function copyAddress () {
     try { await navigator.clipboard?.writeText?.(LIGHTNING_ADDRESS) } catch {}
@@ -207,7 +202,8 @@ function LightningSubModal ({ tokens, onClose }) {
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps('Bitcoin Lightning')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`,
         borderRadius: 10, padding: 20, width: 360, maxWidth: '92vw',
         boxShadow: '0 12px 40px rgba(0,0,0,0.5)',

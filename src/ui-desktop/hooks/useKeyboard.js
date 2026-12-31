@@ -39,6 +39,7 @@ export function useKeyboard ({
         onCloseTransient?.()
         return
       }
+      if (document.querySelector('[data-popup]')) return // an open window has the keyboard
 
       const meta = e.metaKey || e.ctrlKey
       if (meta && (e.key === 'k' || e.key === 'K' || e.key === 'f' || e.key === 'F')) {

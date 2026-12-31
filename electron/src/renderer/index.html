@@ -84,6 +84,7 @@
       from { opacity: 0; transform: scale(0.88); }
       to   { opacity: 1; transform: scale(1); }
     }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
     .pearcal-modal-enter {
       animation: pearcal-modal-enter 520ms cubic-bezier(0.2, 0.9, 0.3, 1.15);
       transform-origin: center center;
