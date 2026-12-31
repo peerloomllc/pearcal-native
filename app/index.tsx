@@ -1361,6 +1361,14 @@ export default function Root () {
 
   if (!dbReady || !html) return <PearLoadingScreen />
 
+  const redeliverLastLink = () => {
+    const last = lastInjectedLinkRef.current
+    if (last && Date.now() - last.at < LINK_REDELIVER_MS) {
+      lastInjectedLinkRef.current = null
+      setPendingInvite(last.url)
+    }
+  }
+
   return (
     <WebView
       key={webViewEpoch}
@@ -1389,11 +1397,14 @@ export default function Root () {
         console.warn('[webview] render process gone, didCrash=' + e?.nativeEvent?.didCrash + ' -> reload')
         setWebViewReady(false)
         webViewRef.current?.reload()
-        const last = lastInjectedLinkRef.current
-        if (last && Date.now() - last.at < LINK_REDELIVER_MS) {
-          lastInjectedLinkRef.current = null
-          setPendingInvite(last.url)
-        }
+        redeliverLastLink()
+      }}
+      // The same on iPhone: iOS ends the page's process while the app waits in the
+      // background, and without this the screen stays black.
+      onContentProcessDidTerminate={() => {
+        console.warn('[webview] content process ended -> new WebView')
+        _remountWebView?.()
+        redeliverLastLink()
       }}
       onError={e => setError(e.nativeEvent.description)}
     />
