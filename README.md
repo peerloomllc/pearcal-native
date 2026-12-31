@@ -2,7 +2,7 @@
 
 **A decentralized calendar sharing app for Android, iOS and desktop.**
 
-PearCal syncs your calendar directly between devices - no accounts, no servers, no subscriptions. Your data lives only on the devices in your groups.
+PearCal syncs your calendar directly between devices - no accounts, no central server, no subscriptions. Your data lives on the devices in your groups.
 
 Part of the [PeerLoom](https://peerloomllc.com) suite of account-free, peer-to-peer apps.
 
@@ -29,19 +29,19 @@ Part of the [PeerLoom](https://peerloomllc.com) suite of account-free, peer-to-p
 PearCal uses **peer-to-peer technology** powered by [Hypercore Protocol](https://hypercore-protocol.org) to sync your calendar directly between devices.
 
 ### No servers
-Most calendar apps (Google Calendar, Apple Calendar, etc.) store your data on a central server. The app company can read your events, sell your data, get hacked, go down or shut down. PearCal has no central server. Your calendar data never leaves your devices.
+Most calendar apps (Google Calendar, Apple Calendar, etc.) store your data on a central server. The app company can read your events, sell your data, get hacked, go down or shut down. PearCal has no central server. Your events are stored on your own devices and on those of the people in your groups. The relay and the seeder described below only ever handle encrypted data they cannot read.
 
 ### How sync works
-When two devices in the same group are online at the same time - whether on the same Wi-Fi network or anywhere on the internet - they find each other using a distributed hash table (DHT), a technology similar to how BitTorrent works. Once connected, they sync directly, device to device, with no middleman.
+When two devices in the same group are online at the same time - whether on the same Wi-Fi network or anywhere on the internet - they find each other using a distributed hash table (DHT), a technology similar to how BitTorrent works. Once connected, they sync directly, device to device. On the few networks where no direct connection is possible, a relay run by PeerLoom can pass the encrypted traffic on. It cannot read it, keeps nothing and can be turned off in Settings.
 
 ### Encrypted by default
-All data is encrypted in transit using the same cryptographic primitives that secure modern messaging apps. Nobody on the network can read your calendar data except the devices in your groups.
+All data is encrypted in transit using the same cryptographic primitives that secure modern messaging apps. Only devices that have joined a group can read its events.
 
 ### What about offline changes?
 PearCal is designed to handle this gracefully. If you add an event while offline, it will sync to your group members the next time your devices connect. Conflicts are resolved automatically using a last-write-wins strategy.
 
 ### Invites
-Joining a group works via an invite link or QR code. The link encodes the cryptographic address of the group - there's no server involved. Share it however you like: copy it to a message, share it via the system share sheet or let someone scan your QR code directly. Removing a member takes them off the list. It is not a lock: they keep the events they already have, and a phone they still have could get back in. To keep new events from someone for good, make a new group without them.
+Joining a group works via an invite link or QR code. The link holds what a device needs to join, so send it only to people you want in the group: copy it to a message, share it via the system share sheet or let someone scan your QR code directly. Removing a member takes them off the list. It is not a lock: they keep the events they already have, and a phone they still have could get back in. To keep new events from someone for good, make a new group without them.
 
 ### Optional blind seeder
 Because there is no server, a group syncs only while two of its devices are
@@ -103,6 +103,7 @@ Being honest about what that means:
 - No third-party SDKs
 - Location search is not used - locations are plain text to avoid sending queries to external services
 - All sync traffic is encrypted end-to-end
+- PearCal contacts a website in two cases only: to download a web calendar you added, and on desktop to check GitHub for a new version and download it
 
 ---
 
@@ -122,14 +123,13 @@ The full architecture pivot from the original Pear runtime to Electron is docume
 
 Known coverage gaps:
 - **Linux distro coverage**: on Ubuntu, Debian and Linux Mint, use the `.deb`. On other distros, use the AppImage.
-- **UI density**: the calendar UI still renders as a stretched mobile layout on a wide window. A desktop-tailored multi-pane redesign is tracked separately and not part of this beta.
 
 ---
 
 ## Known Limitations
 
 - **Two devices must be online at the same time** to sync - there is no push delivery when every device in a group is offline at once. Running the optional blind seeder removes this limitation, because the seeder is always online
-- **No CalDAV** - PearCal will not subscribe to or two-way-sync an existing Google, iCloud or work calendar. It is a shared calendar for a group, not a replacement client for a hosted one. Use `.ics` import and export to move events between them
+- **No two-way sync with other calendars** - you can follow a Google, iCloud or work calendar through its web link, but only to read it. PearCal changes nothing there and does not support CalDAV. Use `.ics` import and export to move events between them
 - **It does not hide anything from your group members** - the design keeps your calendar away from any server operator, including us. Everyone you invite to a group sees that group's events
 
 ---

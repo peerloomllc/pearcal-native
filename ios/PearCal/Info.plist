@@ -68,7 +68,7 @@
       <true/>
     </dict>
     <key>NSCameraUsageDescription</key>
-    <string>Used to set your profile photo</string>
+    <string>Used to set your profile photo and to scan QR codes</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>PearCal connects directly to nearby devices on your Wi-Fi to sync calendars peer-to-peer.</string>
     <key>NSFaceIDUsageDescription</key>
