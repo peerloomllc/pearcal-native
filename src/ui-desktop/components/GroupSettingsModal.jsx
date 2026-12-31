@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react'
 import { compressImage } from '../lib/imagePicker.js'
 import { MemberAvatar } from './MemberAvatar.jsx'
 import { QRCodeCanvas } from './QRCode.jsx'
-import { GroupNotices, COLOR_NAMES } from '../../ui-shared/index.js'
+import { GroupNotices, COLOR_NAMES, useWindowKeys, windowProps, ask, tell } from '../../ui-shared/index.js'
 import { claimOwnershipOffer, claimErrorMessage } from '../../lib/claimOffer.js'
 
 const GROUP_COLORS = ['#6C9BF5','#5DBF8A','#E5864A','#D45F7A','#A97FD4','#4BBDCC','#F5C842','#E07B54']
@@ -58,7 +58,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
   const [resetting, setResetting] = useState(false)
   const [resetErr, setResetErr] = useState('')
   async function resetCalendar () {
-    if (!window.confirm(`Reset "${group.name}"? Events and members move to a fresh calendar copy automatically.`)) return
+    if (!await ask({ title: `Reset "${group.name}"?`, text: 'Events and members move to a fresh calendar copy automatically.', confirmLabel: 'Reset calendar' })) return
     setResetting(true); setResetErr('')
     try { await db.resetBrokenGroup(group.id); onClose() } catch (e) { setResetErr(e?.message || 'Could not reset calendar'); setResetting(false) }
   }
@@ -103,11 +103,8 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
   function clearIcon () { setIcon(null); setIconErr('') }
 
   useEffect(() => { nameRef.current?.focus() }, [])
-  useEffect(() => {
-    function onKey (e) { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   async function handleSave () {
     const trimmed = name.trim()
@@ -118,7 +115,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
       setSaved(true)
       setTimeout(() => setSaved(false), 1500)
     } catch (e) {
-      alert('Could not save: ' + (e?.message ?? 'unknown error'))
+      tell({ title: 'Could not save', text: e?.message })
     }
     setSaving(false)
   }
@@ -126,7 +123,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
   async function handleLeave () {
     const devices = await db.listLinkedDevices().catch(() => [])
     const linked = devices.some(d => !d.isThisDevice)
-    if (!confirm('Leave "' + (group?.name ?? 'this group') + '"? Your local copy of its events will be removed from this device' + (linked ? ' and your other linked devices.' : '.'))) return
+    if (!await ask({ title: 'Leave "' + (group?.name ?? 'this group') + '"?', text: 'Your local copy of its events will be removed from this device' + (linked ? ' and your other linked devices.' : '.'), confirmLabel: 'Leave', danger: true })) return
     await onLeave(group.id)
     onClose()
   }
@@ -135,21 +132,21 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
   // so there is nothing to update here on success.
   async function handleTransfer (m) {
     const who = m.nickname?.trim() || m.name || 'this member'
-    if (!confirm('Transfer ownership to ' + who + '? They will gain the ability to remove members and approve rejoins in "' + (group?.name ?? 'this group') + '". You will lose these privileges.')) return
+    if (!await ask({ title: 'Transfer ownership to ' + who + '?', text: 'They will gain the ability to remove members and approve rejoins in "' + (group?.name ?? 'this group') + '". You will lose these privileges.', confirmLabel: 'Transfer', danger: true })) return
     setTransferPicker(false); setOwnershipBusy(true); setOwnershipErr('')
     try { await db.transferOwnership(group.id, m.id) } catch (e) { setOwnershipErr('Transfer failed: ' + (e?.message ?? e)) }
     setOwnershipBusy(false)
   }
 
   async function handleClaim () {
-    if (!confirm('Claim ownership of "' + (group?.name ?? 'this group') + '"? The current owner has been inactive for ' + ownerInactiveDays + ' day' + (ownerInactiveDays === 1 ? '' : 's') + '. You will be able to remove members and approve rejoins. If the owner returns and writes again before other members accept your claim, it may be rejected.')) return
+    if (!await ask({ title: 'Claim ownership of "' + (group?.name ?? 'this group') + '"?', text: 'The current owner has been inactive for ' + ownerInactiveDays + ' day' + (ownerInactiveDays === 1 ? '' : 's') + '. You will be able to remove members and approve rejoins. If the owner returns and writes again before other members accept your claim, it may be rejected.', confirmLabel: 'Claim' })) return
     setOwnershipBusy(true); setOwnershipErr('')
     try { await db.claimOwnership(group.id) } catch (e) { setOwnershipErr(claimErrorMessage(e)) }
     setOwnershipBusy(false)
   }
 
   async function handleDelete () {
-    if (!confirm('Delete "' + (group?.name ?? 'this group') + '" for everyone? This removes the group from all members\' devices.')) return
+    if (!await ask({ title: 'Delete "' + (group?.name ?? 'this group') + '" for everyone?', text: 'This removes the group from all members\' devices.', confirmLabel: 'Delete', danger: true })) return
     await onDelete(group.id)
     onClose()
   }
@@ -170,7 +167,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
       setNickSaved(true)
       setTimeout(() => setNickSaved(false), 1500)
     } catch (e) {
-      alert('Could not save nickname: ' + (e?.message ?? 'unknown error'))
+      tell({ title: 'Could not save the nickname', text: e?.message })
     }
     setNickSaving(false)
   }
@@ -220,7 +217,8 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps('Group settings')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`,
         borderRadius: 10, padding: 20, width: 460, maxWidth: '90vw',
         maxHeight: '85vh', overflowY: 'auto',

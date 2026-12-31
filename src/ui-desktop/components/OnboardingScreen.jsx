@@ -12,8 +12,7 @@
 import { useEffect, useRef, useState } from 'react'
 import BIP39_WORDS from 'bip39-mnemonic/wordlist/english.json'
 import { phraseWordsFrom, pickWord, unknownWords } from '../../ui-shared/lib/phraseWords.js'
-import { emitter } from '../../ui-shared/index.js'
-import { PairErrorModal } from './PairErrorModal.jsx'
+import { emitter, Popup } from '../../ui-shared/index.js'
 import { pairErrorText } from '../../ui-shared/lib/pairError.js'
 import { linkQuestion } from '../../ui-shared/lib/linkQuestion.js'
 
@@ -352,8 +351,8 @@ export function OnboardingScreen ({ tokens, profile, db, updateProfile, openedLi
                     rows={3}
                     style={{ ...inputBase, fontFamily: 'ui-monospace, monospace', fontSize: 12, resize: 'none' }} />
                 </div>
-                {askLink && <PairErrorModal tokens={tokens} error={linkQuestion('computer')} onClose={() => setAskLink(false)} onConfirm={() => handlePairConsume(pasteUrl.trim())} />}
-                {pairErr && <PairErrorModal tokens={tokens} error={pairErr} onClose={() => setPairErr(null)} />}
+                {askLink && <Popup tokens={tokens} {...linkQuestion('computer')} onClose={() => setAskLink(false)} onConfirm={() => handlePairConsume(pasteUrl.trim())} />}
+                {pairErr && <Popup error tokens={tokens} {...pairErr} onClose={() => setPairErr(null)} />}
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 18 }}>
                   <button onClick={() => { setMode(null); setPasteUrl(''); setErr('') }} disabled={busy}
                           style={{ ...btnBase, minWidth: 140, opacity: busy ? 0.5 : 1 }}>

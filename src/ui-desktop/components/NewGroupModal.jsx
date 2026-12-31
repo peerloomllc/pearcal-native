@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react'
 import { compressImage } from '../lib/imagePicker.js'
 import { QRCodeCanvas } from './QRCode.jsx'
 import { COLOR_NAMES } from '../../ui-shared/lib/colors.js'
+import { useWindowKeys, windowProps } from '../../ui-shared/index.js'
 
 const GROUP_COLORS = ['#6C9BF5','#5DBF8A','#E5864A','#D45F7A','#A97FD4','#4BBDCC','#F5C842','#E07B54']
 const GROUP_EMOJIS = ['👨‍👩‍👧‍👦','⚽','📚','🎮','🏋️','🎵','🌿','🐾','✈️','🍕','💼','🎨']
@@ -55,11 +56,8 @@ export function NewGroupModal ({ tokens, profile, sync, db, addGroup, onClose })
   function clearIcon () { setIcon(null); setIconErr('') }
 
   useEffect(() => { nameRef.current?.focus() }, [])
-  useEffect(() => {
-    function onKey (e) { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   async function handleCreate () {
     const trimmed = name.trim()
@@ -119,7 +117,8 @@ export function NewGroupModal ({ tokens, profile, sync, db, addGroup, onClose })
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps('New group')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`,
         borderRadius: 10, padding: 20, width: 460, maxWidth: '90vw',
         boxShadow: '0 12px 40px rgba(0,0,0,0.5)',

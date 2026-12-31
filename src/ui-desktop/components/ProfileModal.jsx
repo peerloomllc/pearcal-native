@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { compressImage } from '../lib/imagePicker.js'
+import { useWindowKeys, windowProps, tell } from '../../ui-shared/index.js'
 
 const AVATAR_SUGGESTIONS = ['🍐', '🐝', '🌿', '🦊', '🌊', '🔥', '⭐', '🎯', '🍋', '🌸', '🐢', '🦋']
 
@@ -40,11 +41,8 @@ export function ProfileModal ({ tokens, profile, updateProfile, onClose }) {
   function clearPhoto () { setAvatar(''); setPhotoErr('') }
 
   useEffect(() => { nameRef.current?.focus() }, [])
-  useEffect(() => {
-    function onKey (e) { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   async function handleSave () {
     const trimmed = name.trim()
@@ -55,7 +53,7 @@ export function ProfileModal ({ tokens, profile, updateProfile, onClose }) {
       onClose()
     } catch (e) {
       setSaving(false)
-      alert('Could not save profile: ' + (e?.message ?? 'unknown error'))
+      tell({ title: 'Could not save your profile', text: e?.message })
     }
   }
 
@@ -86,7 +84,8 @@ export function ProfileModal ({ tokens, profile, updateProfile, onClose }) {
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps('Profile')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`,
         borderRadius: 10, padding: 20, width: 420, maxWidth: '90vw',
         boxShadow: '0 12px 40px rgba(0,0,0,0.5)',

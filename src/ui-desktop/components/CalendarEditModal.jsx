@@ -2,8 +2,9 @@
 // Deleting asks whether the calendar's events move to the default calendar or
 // go with it.
 
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { COLOR_NAMES } from '../../ui-shared/lib/colors.js'
+import { useWindowKeys, windowProps } from '../../ui-shared/index.js'
 
 const CAL_COLORS = ['#6C9BF5','#5DBF8A','#E5864A','#D45F7A','#A97FD4','#4BBDCC','#F5C842','#E07B54']
 
@@ -15,11 +16,8 @@ export function CalendarEditModal ({ tokens, cal, calendar, events, saveEventQui
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
-  useEffect(() => {
-    function onKey (e) { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const box = useRef(null)
+  useWindowKeys(box, onClose)
 
   const count = isNew ? 0 : (events ?? []).filter(e =>
     !(e.groups && e.groups.length) && (e.calendarId || 'default') === calendar.id).length
@@ -62,7 +60,8 @@ export function CalendarEditModal ({ tokens, cal, calendar, events, saveEventQui
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div ref={box} {...windowProps(isNew ? 'New calendar' : 'Edit calendar')} onClick={e => e.stopPropagation()} style={{
+        outline: 'none',
         background: tokens.surface, border: `1px solid ${tokens.border}`,
         borderRadius: 10, padding: 20, width: 400, maxWidth: '90vw',
         boxShadow: '0 12px 40px rgba(0,0,0,0.5)', fontFamily: tokens.font, color: tokens.text,
