@@ -10,7 +10,6 @@
 
 import { useState } from 'react'
 
-const RED = '#C0504A'
 
 export function ResetAppDataModal ({ tokens, sync, onClose }) {
   const [mode, setMode] = useState(null) // null | 'keep' | 'full'
@@ -72,8 +71,8 @@ export function ResetAppDataModal ({ tokens, sync, onClose }) {
                 computer, and you can rejoin a group with its invite link to get everything back.
               </div>
             </button>
-            <button onClick={() => setMode('full')} style={choice(RED)}>
-              <div style={{ fontSize: 13, color: RED, marginBottom: 3 }}>Start over as a new user</div>
+            <button onClick={() => setMode('full')} style={choice(tokens.error)}>
+              <div style={{ fontSize: 13, color: tokens.error, marginBottom: 3 }}>Start over as a new user</div>
               <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5 }}>
                 Everything above, and this computer stops being you. It gets a brand new
                 identity, with no way back to the account you are using now. You also leave
@@ -121,12 +120,12 @@ export function ResetAppDataModal ({ tokens, sync, onClose }) {
             <input autoFocus value={typed} onChange={e => setTyped(e.target.value)} spellCheck={false}
               onKeyDown={e => { if (e.key === 'Enter' && !blocked) reset() }}
               style={{ width: '100%', boxSizing: 'border-box', padding: '7px 10px', borderRadius: 5,
-                marginBottom: 14, border: `1px solid ${tokens.border}`, background: tokens.bg,
+                marginBottom: 14, border: `1px solid ${tokens.edge}`, background: tokens.bg,
                 color: tokens.text, fontFamily: tokens.font, fontSize: 13, outline: 'none' }} />
           </>
         )}
 
-        {error && <div style={{ fontSize: 12, color: RED, lineHeight: 1.5, marginBottom: 12 }}>{error}</div>}
+        {error && <div style={{ fontSize: 12, color: tokens.error, lineHeight: 1.5, marginBottom: 12 }}>{error}</div>}
 
         {mode !== null && (
           <div style={{ display: 'flex', gap: 10 }}>
@@ -135,7 +134,7 @@ export function ResetAppDataModal ({ tokens, sync, onClose }) {
               Back
             </button>
             <button onClick={reset} disabled={blocked}
-              style={{ ...btn, border: 'none', background: RED, color: '#fff', opacity: blocked ? 0.5 : 1 }}>
+              style={{ ...btn, border: 'none', background: tokens.error, color: tokens.bg, opacity: blocked ? 0.5 : 1 }}>
               {busy ? 'Resetting…' : mode === 'keep' ? 'Clear it' : 'Delete everything'}
             </button>
           </div>

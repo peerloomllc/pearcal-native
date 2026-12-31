@@ -49,7 +49,7 @@ export function WebCalendarModal ({ tokens, web, subscription, onClose }) {
 
   const inputBase = {
     width: '100%', padding: '7px 10px', borderRadius: 5, fontSize: 13, fontWeight: 400,
-    border: `1px solid ${tokens.border}`, background: tokens.bg, color: tokens.text,
+    border: `1px solid ${tokens.edge}`, background: tokens.bg, color: tokens.text,
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
@@ -109,23 +109,23 @@ export function WebCalendarModal ({ tokens, web, subscription, onClose }) {
           </div>
           <ToggleSwitch tokens={tokens} value={reminders} onChange={setReminders} />
         </div>
-        {status && <div style={{ fontSize: 12, color: feed?.error ? '#E5484D' : tokens.muted, marginBottom: 10, lineHeight: 1.5 }}>{status}</div>}
+        {status && <div style={{ fontSize: 12, color: feed?.error ? tokens.error : tokens.muted, marginBottom: 10, lineHeight: 1.5 }}>{status}</div>}
         {!isNew && web.cut?.[subscription.id] && (
-          <div style={{ fontSize: 12, color: '#E5484D', marginBottom: 10, lineHeight: 1.5 }}>
+          <div style={{ fontSize: 12, color: tokens.error, marginBottom: 10, lineHeight: 1.5 }}>
             This calendar is too large. PearCal shows {MAX_CALENDAR_EVENTS.toLocaleString()} of its events.
           </div>
         )}
-        {err && <div style={{ fontSize: 12, color: '#E5484D', marginBottom: 10, lineHeight: 1.5 }}>{err}</div>}
+        {err && <div style={{ fontSize: 12, color: tokens.error, marginBottom: 10, lineHeight: 1.5 }}>{err}</div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           {!isNew && (
-            <button disabled={busy} onClick={remove} style={{ ...btnBase, marginRight: 'auto', color: '#E5484D' }}>Remove</button>
+            <button disabled={busy} onClick={remove} style={{ ...btnBase, marginRight: 'auto', color: tokens.error }}>Remove</button>
           )}
           {!isNew && (
             <button disabled={downloading} onClick={() => web.refresh(web.subscriptions.find(s => s.id === subscription.id))} style={btnBase}>Download now</button>
           )}
           <button onClick={onClose} style={btnBase}>{isNew ? 'Cancel' : 'Close'}</button>
           <button disabled={busy || !url.trim()} onClick={save}
-            style={{ ...btnBase, background: tokens.accent, borderColor: tokens.accent, color: '#fff', opacity: url.trim() ? 1 : 0.5 }}>
+            style={{ ...btnBase, background: tokens.accent, borderColor: tokens.accent, color: tokens.bg, opacity: url.trim() ? 1 : 0.5 }}>
             {isNew ? 'Add' : 'Save'}
           </button>
         </div>

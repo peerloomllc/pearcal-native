@@ -23,8 +23,8 @@ export function CalendarList ({ tokens, cal, web, onNewCalendar, onCalendarConte
           display: 'flex', alignItems: 'center', gap: 9,
           padding: '5px 4px', width: '100%',
           background: 'transparent', border: 'none', borderRadius: 4,
-          color: tokens.text, fontFamily: tokens.font, fontSize: 13, fontWeight: 400,
-          cursor: 'pointer', opacity: visible ? 1 : 0.4, textAlign: 'left',
+          color: visible ? tokens.text : tokens.muted, fontFamily: tokens.font, fontSize: 13, fontWeight: 400,
+          cursor: 'pointer', textAlign: 'left',
         }}>
         <div style={{
           width: 11, height: 11, borderRadius: 2,

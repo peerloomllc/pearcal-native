@@ -23,9 +23,10 @@
 //   - no BottomSheet, no modal, no host layout primitive. Each returns a plain
 //     block the caller drops into its own list.
 
-const RED    = { fg: '#E5484D', bg: '#E5484D1A', border: '#E5484D55' }
-const AMBER  = { fg: '#F5A623', bg: '#F5A62333', border: '#F5A62366' }
-const NEUTRAL = { fg: '#F5C474', bg: '#F5C47422', border: '#F5C47466' }
+// `fg` names a color of the theme.
+const RED    = { fg: 'error', bg: '#E5484D1A', border: '#E5484D55' }
+const AMBER  = { fg: 'warn', bg: '#F5A62333', border: '#F5A62366' }
+const NEUTRAL = { fg: 'warn', bg: '#F5C47422', border: '#F5C47466' }
 
 // Coarse on purpose (#155). The judgement is "has this been quiet for days", so
 // minutes and seconds would imply a precision the 48h threshold does not have.
@@ -45,11 +46,11 @@ function Notice ({ tone, theme, icon, title, children, footer }) {
       padding: '10px 12px', marginBottom: 12,
       display: 'flex', gap: 10, alignItems: 'flex-start',
     }}>
-      {icon ? <span style={{ flexShrink: 0, marginTop: 1, lineHeight: 1, color: tone.fg }}>{icon}</span> : null}
+      {icon ? <span style={{ flexShrink: 0, marginTop: 1, lineHeight: 1, color: theme[tone.fg] }}>{icon}</span> : null}
       <div style={{ flex: 1, fontSize: 12, color: theme.text, lineHeight: 1.4 }}>
-        <div style={{ fontWeight: 400, marginBottom: 2 }}>{title}</div>
-        <div style={{ color: theme.muted }}>{children}</div>
-        {footer ? <div style={{ color: theme.muted, marginTop: 4, fontSize: 11 }}>{footer}</div> : null}
+        <div style={{ fontWeight: 600, marginBottom: 2 }}>{title}</div>
+        <div>{children}</div>
+        {footer ? <div style={{ marginTop: 4, fontSize: 11 }}>{footer}</div> : null}
       </div>
     </div>
   )
@@ -110,7 +111,7 @@ export function SyncHealthNotice ({
         <div style={{ marginTop: 8 }}>
           <button onClick={e => { e.stopPropagation(); onRetrySync() }} disabled={retryBusy}
             style={{
-              background: AMBER.fg, color: '#1a1a1a', border: 'none', borderRadius: 8,
+              background: theme.warn, color: theme.ink, border: 'none', borderRadius: 8,
               padding: '6px 12px', fontSize: 12, cursor: retryBusy ? 'default' : 'pointer',
               opacity: retryBusy ? 0.6 : 1, fontFamily: 'inherit',
             }}>
@@ -144,7 +145,7 @@ export function QuorumStalledNotice ({
         <div style={{ marginTop: 8 }}>
           <button onClick={e => { e.stopPropagation(); onReset() }} disabled={resetBusy}
             style={{
-              background: RED.fg, color: '#fff', border: 'none', borderRadius: 8,
+              background: theme.error, color: theme.ink, border: 'none', borderRadius: 8,
               padding: '6px 12px', fontSize: 12, cursor: resetBusy ? 'default' : 'pointer',
               opacity: resetBusy ? 0.6 : 1, fontFamily: 'inherit',
             }}>
@@ -174,7 +175,7 @@ export function BrokenLocalNotice ({
         <div style={{ marginTop: 8 }}>
           <button onClick={e => { e.stopPropagation(); onRebuild() }} disabled={rebuildBusy}
             style={{
-              background: RED.fg, color: '#fff', border: 'none', borderRadius: 8,
+              background: theme.error, color: theme.ink, border: 'none', borderRadius: 8,
               padding: '6px 12px', fontSize: 12, cursor: rebuildBusy ? 'default' : 'pointer',
               opacity: rebuildBusy ? 0.6 : 1, fontFamily: 'inherit',
             }}>
@@ -221,7 +222,7 @@ export function RecoveryNotice ({ group, theme, icon = null, onCopy = null, busy
         <div style={{ marginTop: 8 }}>
           <button onClick={onCopy} disabled={busy}
             style={{
-              background: AMBER.fg, color: '#1a1a1a', border: 'none', borderRadius: 8,
+              background: theme.warn, color: theme.ink, border: 'none', borderRadius: 8,
               padding: '6px 12px', fontSize: 12, cursor: busy ? 'default' : 'pointer',
               opacity: busy ? 0.6 : 1, fontFamily: 'inherit',
             }}>

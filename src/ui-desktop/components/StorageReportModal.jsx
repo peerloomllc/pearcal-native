@@ -77,7 +77,7 @@ export function StorageReportModal ({ tokens, kind, report, error, onClose }) {
         </div>
 
         {error && (
-          <div style={{ fontSize: 13, color: '#E06C75', textAlign: 'center', padding: '10px 0' }}>
+          <div style={{ fontSize: 13, color: tokens.error, textAlign: 'center', padding: '10px 0' }}>
             {error}
           </div>
         )}

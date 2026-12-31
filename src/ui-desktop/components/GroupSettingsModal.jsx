@@ -199,7 +199,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
   const inputBase = {
     width: '100%', padding: '7px 10px', borderRadius: 5,
     fontSize: 13, fontWeight: 400,
-    border: `1px solid ${tokens.border}`, background: tokens.bg, color: tokens.text,
+    border: `1px solid ${tokens.edge}`, background: tokens.bg, color: tokens.text,
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
@@ -229,7 +229,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
       }}>
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 14 }}>
           <div style={{ fontSize: 14, fontWeight: 600, flex: 1 }}>Group Settings</div>
-          {saved && <div style={{ fontSize: 12, color: '#5DBF8A', marginRight: 10 }}>✓ Saved</div>}
+          {saved && <div style={{ fontSize: 12, color: tokens.success, marginRight: 10 }}>✓ Saved</div>}
           <button onClick={onClose} style={{
             ...btnBase, padding: '4px 10px', fontSize: 14,
             background: 'transparent', border: 'none',
@@ -246,7 +246,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
           group={group}
           isOwner={isOwner}
           pendingApproval={pendingApproval}
-          theme={{ text: tokens.text, muted: tokens.muted }}
+          theme={{ text: tokens.text, error: tokens.error, warn: tokens.warn, ink: tokens.bg }}
           onRecoverCopy={recoverCopy}
           recoverBusy={recovering}
           recoverError={recoverErr}
@@ -273,9 +273,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
         <div style={{ marginBottom: 14 }}>
           <div style={label}>Name</div>
           <input ref={nameRef} value={name} onChange={e => setName(e.target.value)}
-                 disabled={!isOwner} placeholder="Group name" style={{
-                   ...inputBase, opacity: isOwner ? 1 : 0.6,
-                 }} />
+                 disabled={!isOwner} placeholder="Group name" style={inputBase} />
         </div>
 
         <div style={{ marginBottom: 14 }}>
@@ -308,7 +306,7 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
           <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }}
                  onChange={handleFile} />
           {iconErr && (
-            <div style={{ fontSize: 11, color: '#C0504A', marginBottom: 6 }}>{iconErr}</div>
+            <div style={{ fontSize: 11, color: tokens.error, marginBottom: 6 }}>{iconErr}</div>
           )}
           {isOwner && (
             <>
@@ -446,18 +444,18 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
               </div>
             )}
             {canClaimOwnership && (
-              <div style={{ border: '1px solid #F5C47466', background: '#F5C47411', borderRadius: 6, padding: '10px 12px' }}>
+              <div style={{ border: `1px solid ${tokens.warn}`, background: tokens.bg, borderRadius: 6, padding: '10px 12px' }}>
                 <div style={{ fontSize: 12, color: tokens.text, lineHeight: 1.45, marginBottom: 8 }}>
                   The owner has been inactive for {ownerInactiveDays} day{ownerInactiveDays === 1 ? '' : 's'}.
                   If you can't reach them, you can claim ownership of this group.
                 </div>
                 <button onClick={handleClaim} disabled={ownershipBusy}
-                        style={{ ...btnBase, color: '#E5864A', borderColor: '#E5864A66', opacity: ownershipBusy ? 0.5 : 1 }}>
+                        style={{ ...btnBase, color: tokens.warn, borderColor: tokens.warn, opacity: ownershipBusy ? 0.5 : 1 }}>
                   {ownershipBusy ? 'Claiming…' : 'Claim ownership'}
                 </button>
               </div>
             )}
-            {ownershipErr && <div style={{ fontSize: 12, color: '#C0504A', marginTop: 6 }}>{ownershipErr}</div>}
+            {ownershipErr && <div style={{ fontSize: 12, color: tokens.error, marginTop: 6 }}>{ownershipErr}</div>}
           </div>
         )}
 
@@ -487,14 +485,14 @@ export function GroupSettingsModal ({ tokens, group, profile, db, pendingApprova
           borderTop: `1px solid ${tokens.border}`,
           display: 'flex', flexDirection: 'column', alignItems: 'center',
         }}>
-          <div style={{ ...label, color: '#C0504A', textAlign: 'center', marginBottom: 8 }}>Danger zone</div>
+          <div style={{ ...label, color: tokens.error, textAlign: 'center', marginBottom: 8 }}>Danger zone</div>
           {isOwner ? (
             <button onClick={handleDelete} style={{
-              ...btnBase, minWidth: 140, color: '#C0504A', borderColor: '#C0504A',
+              ...btnBase, minWidth: 140, color: tokens.error, borderColor: tokens.error,
             }}>Delete group</button>
           ) : (
             <button onClick={handleLeave} style={{
-              ...btnBase, minWidth: 140, color: '#C0504A', borderColor: '#C0504A',
+              ...btnBase, minWidth: 140, color: tokens.error, borderColor: tokens.error,
             }}>Leave group</button>
           )}
         </div>

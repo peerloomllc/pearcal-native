@@ -68,7 +68,7 @@ export function WhatsNew ({ tokens, version, sections, onClose }) {
         </div>
         <button onClick={onClose} style={{
           flex: 'none', marginTop: 14, padding: 12, fontSize: 15, fontWeight: 500, fontFamily: 'inherit',
-          border: 'none', borderRadius: 10, background: tokens.accent, color: '#fff', cursor: 'pointer',
+          border: 'none', borderRadius: 10, background: tokens.accent, color: tokens.bg, cursor: 'pointer',
         }}>OK</button>
       </div>
     </div>

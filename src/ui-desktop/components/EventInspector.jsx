@@ -129,7 +129,7 @@ export function EventInspector ({ tokens, ev, anchor, groupsById, myId, use24h, 
         <button onClick={onEdit}      style={btn}>{canEdit ? 'Edit' : 'View'}</button>
         <button onClick={onDuplicate} style={btn}>Duplicate</button>
         {canEdit && (
-          <button onClick={onDelete}  style={{ ...btn, color: '#C0504A', borderColor: '#C0504A' }}>Delete</button>
+          <button onClick={onDelete}  style={{ ...btn, color: tokens.error, borderColor: tokens.error }}>Delete</button>
         )}
       </div>
     </div>

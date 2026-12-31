@@ -10,7 +10,7 @@ import { useFormFields } from '../../ui-shared/hooks/useFormFields.js'
 import { remindersFilled } from '../../ui-shared/lib/formFields.js'
 import { defaultReminders } from '../../lib/reminders.js'
 import { ReminderRows } from './ReminderRows.jsx'
-import { DEFAULT_EVENT_COLOR } from '../../ui-shared/lib/colors.js'
+import { DEFAULT_EVENT_COLOR, inkOn } from '../../ui-shared/lib/colors.js'
 import { addDays, timedEndDate, endsBeforeStart, moveStartKeepLength } from '../../ui-shared/lib/timedSpan.js'
 import { formatTime } from '../../ui-shared/lib/time.js'
 import { withRepeatDays, moveRepeatDay, parseDate } from '../../ui-shared/lib/recurring.js'
@@ -343,7 +343,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
   const inputBase = {
     width: '100%', padding: '7px 10px', borderRadius: 5,
     fontSize: 13, fontWeight: 400,
-    border: `1px solid ${tokens.border}`, background: tokens.bg, color: tokens.text,
+    border: `1px solid ${tokens.edge}`, background: tokens.bg, color: tokens.text,
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
 
@@ -406,14 +406,14 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
               display: 'flex', flexDirection: 'column', gap: 6,
             }}>
               <div style={{ display: 'flex', gap: 12 }}>
-                <span><span style={{ color: '#5DBF8A' }}>✓</span> {going.length} going</span>
-                <span><span style={{ color: '#C0504A' }}>✗</span> {declined.length} declined</span>
+                <span><span style={{ color: tokens.success }}>✓</span> {going.length} going</span>
+                <span><span style={{ color: tokens.error }}>✗</span> {declined.length} declined</span>
                 <span style={{ color: tokens.muted }}>? {pending.length} pending</span>
               </div>
               {rsvpExpanded && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, color: tokens.muted }}>
-                  {going.length > 0 && <div><span style={{ color: '#5DBF8A' }}>✓</span> {going.map(r => nameFor(r.memberId)).join(', ')}</div>}
-                  {declined.length > 0 && <div><span style={{ color: '#C0504A' }}>✗</span> {declined.map(r => nameFor(r.memberId)).join(', ')}</div>}
+                  {going.length > 0 && <div><span style={{ color: tokens.success }}>✓</span> {going.map(r => nameFor(r.memberId)).join(', ')}</div>}
+                  {declined.length > 0 && <div><span style={{ color: tokens.error }}>✗</span> {declined.map(r => nameFor(r.memberId)).join(', ')}</div>}
                   {pending.length > 0 && <div>? {pending.map(m => m.name).join(', ')}</div>}
                 </div>
               )}
@@ -427,7 +427,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
             <div style={{ display: 'flex', gap: 8 }}>
               {[['going', 'Going'], ['declined', 'Decline']].map(([val, lbl]) => {
                 const sel = myRsvp === val
-                const col = val === 'going' ? '#5DBF8A' : '#C0504A'
+                const col = val === 'going' ? tokens.success : tokens.error
                 return (
                   <button key={val} onClick={() => respondRsvp(val)} style={{
                     ...btnBase, flex: 1, padding: '8px 0',
@@ -478,7 +478,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
             <input type="date" value={endDate || date} min={date}
                    onChange={e => { setTimeErr(''); setEndDate(e.target.value === date ? '' : e.target.value) }}
                    style={inputBase} />
-            {timeErr && <div style={{ fontSize: 12, color: '#D45F7A', marginTop: 4 }}>{timeErr}</div>}
+            {timeErr && <div style={{ fontSize: 12, color: tokens.error, marginTop: 4 }}>{timeErr}</div>}
           </div>
         )}
 
@@ -579,11 +579,11 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
                   <button key={c.id} onClick={() => setCalendarId(c.id)} style={{
                     padding: '4px 10px', borderRadius: 14,
                     background: selected ? (c.color ?? tokens.muted) : 'transparent',
-                    color: selected ? tokens.bg : tokens.text,
+                    color: !selected ? tokens.text : c.color ? inkOn(c.color) : tokens.bg,
                     border: `1px solid ${c.color ?? tokens.border}`,
                     fontSize: 12, fontWeight: 500, cursor: 'pointer', fontFamily: tokens.font,
                   }}>
-                    {c.name}
+                    {selected ? '✓ ' : ''}{c.name}
                   </button>
                 )
               })}
@@ -607,12 +607,12 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
                   display: 'flex', alignItems: 'center', gap: 6,
                   padding: '4px 10px', borderRadius: 14,
                   background: selected ? (g.color ?? tokens.muted) : 'transparent',
-                  color: selected ? tokens.bg : tokens.text,
+                  color: !selected ? tokens.text : g.color ? inkOn(g.color) : tokens.bg,
                   border: `1px solid ${g.color ?? tokens.border}`,
                   fontSize: 12, fontWeight: 500, cursor: 'pointer',
                   fontFamily: tokens.font,
                 }}>
-                  {g.emoji ? g.emoji + ' ' : ''}{g.name}
+                  {selected ? '✓ ' : ''}{g.emoji ? g.emoji + ' ' : ''}{g.name}
                 </button>
               )
             })}
@@ -638,7 +638,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
                     color: sel ? tokens.bg : tokens.text,
                     border: `1px solid ${sel ? tokens.accent : tokens.border}`,
                   }}>
-                    {m.name || m.id.slice(0, 6)}
+                    {sel ? '✓ ' : ''}{m.name || m.id.slice(0, 6)}
                   </button>
                 )
               })}
@@ -739,7 +739,7 @@ export function EventModal ({ tokens, mode, initial, anchor, groups, calendars =
           {mode === 'edit' && !isReadOnly && (
             <button onClick={handleDelete} style={{
               ...btnBase,
-              color: '#C0504A', borderColor: '#C0504A', marginRight: 'auto',
+              color: tokens.error, borderColor: tokens.error, marginRight: 'auto',
             }}>Delete</button>
           )}
           <button onClick={onClose} style={btnBase}>{isReadOnly ? 'Close' : 'Cancel'}</button>
@@ -782,7 +782,7 @@ function RepeatDayButtons ({ tokens, date, days, weekStart, onChange }) {
                            cursor: d === own ? 'default' : 'pointer',
                            border: `1px solid ${on ? tokens.accent : tokens.border}`,
                            background: on ? tokens.accent : 'transparent',
-                           color: on ? '#fff' : tokens.text }}>
+                           color: on ? tokens.bg : tokens.text }}>
             {name[0]}
           </button>
         )
@@ -803,7 +803,7 @@ function TimeSelect ({ tokens, value, use24h, onChange }) {
   }
   const sel = {
     padding: '7px 8px', fontSize: 13, fontWeight: 400,
-    border: `1px solid ${tokens.border}`, background: tokens.bg, color: tokens.text,
+    border: `1px solid ${tokens.edge}`, background: tokens.bg, color: tokens.text,
     fontFamily: tokens.font, outline: 'none', borderRadius: 5,
     appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none',
     cursor: 'pointer',

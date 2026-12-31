@@ -49,7 +49,7 @@ import {
   parseIcs, icsCalendarName, generateIcs, icsFileGroups, routeIcsImport, fitEvents, MAX_CALENDAR_EVENTS, isEncryptedBackup,
   MAX_COLOR_SEGMENTS,
   eventColors, memberColorFor, memberColorIndexed, derivedEventColors,
-  stripeBackground, leftStripeStyle, dotBackground,
+  stripeBackground, leftStripeStyle, dotBackground, inkOn, nameBarStyle,
   expandRecurring, stepRecurrenceDate, fmtDate, parseDate,
   planDeleteFuture, repeatDays, withRepeatDays, moveRepeatDay, sameRepeatDays, firstRepeatDate,
   withBirthdayTitle, parseBirthday, birthdayEvent, listBirthdays, planForeverExtensions,
@@ -457,7 +457,7 @@ const pillBtn = {
 // The one form-field recipe, previously copy-pasted verbatim into EventModal,
 // GroupSettingsModal and NewGroupModal.
 const inputStyle = {
-  background: colors.surface.input, border: `1px solid ${colors.border}`,
+  background: colors.surface.input, border: `1px solid ${colors.edge}`,
   borderRadius: 'var(--radius-md)', padding: '10px 14px',
   color: colors.text.primary,
   fontSize: 16,  // 16px is the floor below which iOS zooms the page on focus
@@ -478,7 +478,7 @@ function Button ({ variant = 'primary', style, children, ...rest }) {
   }
   const variants = {
     primary:   { background: colors.primary, color: colors.text.onPrimary },
-    danger:    { background: colors.error, color: '#fff' },
+    danger:    { background: colors.error, color: colors.text.onPrimary },
     secondary: { background: 'transparent', color: colors.text.primary, border: `1px solid ${colors.border}` },
   }
   return <button style={{ ...base, ...variants[variant], ...style }} {...rest}>{children}</button>
@@ -1889,10 +1889,10 @@ export default function App ({ db, notifs, sync }) {
   // ─── Loading / error states ─────────────────────────────────────────────────
   if (error) return (
     <div style={{ fontFamily:FONT, display:'flex', alignItems:'center', justifyContent:'center',
-      minHeight:'100dvh', background:'#111', color:'#D45F7A', flexDirection:'column', gap:12, padding:24 }}>
+      minHeight:'100dvh', background:colors.surface.base, color:colors.error, flexDirection:'column', gap:12, padding:24 }}>
       <span style={{ fontSize:32 }}>⚠️</span>
       <span style={{ fontSize:16 }}>Failed to load PearCal</span>
-      <span style={{ fontSize:12, color:'#888', fontFamily:'monospace' }}>{error}</span>
+      <span style={{ fontSize:12, color:colors.text.muted, fontFamily:'monospace' }}>{error}</span>
     </div>
   )
 
@@ -1998,7 +1998,7 @@ export default function App ({ db, notifs, sync }) {
             <div style={{ position:'fixed', bottom:'calc(53px + var(--safe-area-bottom) + 16px)',
               left:'50%', transform:'translateX(-50%)',
               width:'calc(100% - 32px)', maxWidth:398,
-              background:'var(--color-destructive)', color:'#fff', borderRadius:'var(--radius-lg)',
+              background:'var(--color-destructive)', color:colors.text.onPrimary, borderRadius:'var(--radius-lg)',
               padding:'12px 16px', fontSize:13, zIndex:400,
               textAlign:'center', lineHeight:1.5 }}>
               You were removed from this group and cannot rejoin with this link.
@@ -2009,7 +2009,7 @@ export default function App ({ db, notifs, sync }) {
               left:'50%', transform:'translateX(-50%)',
               width:'calc(100% - 32px)', maxWidth:398,
               background: joinToast.tone === 'error' ? 'var(--color-destructive)' : 'var(--color-surface-card)',
-              color: joinToast.tone === 'error' ? '#fff' : 'var(--color-text)',
+              color: joinToast.tone === 'error' ? colors.text.onPrimary : 'var(--color-text)',
               border: joinToast.tone === 'error' ? 'none' : `1px solid ${colors.border}`,
               borderRadius:'var(--radius-lg)',
               padding:'12px 16px', fontSize:13, zIndex:400,
@@ -2151,7 +2151,7 @@ export default function App ({ db, notifs, sync }) {
                 onChange={e => { setUnlockPw(e.target.value); if (unlockErr) setUnlockErr('') }}
                 placeholder="Backup password"
                 style={{ width:'100%', boxSizing:'border-box', padding:'10px 12px', borderRadius:10, fontSize:14,
-                  border:`1px solid ${colors.border}`, background:colors.surface.input, color:colors.text.primary, fontFamily:FONT, outline:'none' }}
+                  border:`1px solid ${colors.edge}`, background:colors.surface.input, color:colors.text.primary, fontFamily:FONT, outline:'none' }}
               />
               {unlockErr && (
                 <div style={{ fontSize:12, color:'var(--color-destructive)' }}>{unlockErr}</div>
@@ -2177,7 +2177,7 @@ export default function App ({ db, notifs, sync }) {
                   }
                 }}
                   style={{ flex:1, padding:'10px 12px', borderRadius:10, fontSize:13, cursor:'pointer',
-                    border:'none', background:colors.primary, color:'#fff', fontFamily:FONT,
+                    border:'none', background:colors.primary, color:colors.text.onPrimary, fontFamily:FONT,
                     opacity: unlockBusy || !unlockPw ? 0.6 : 1 }}>
                   {unlockBusy ? 'Unlocking…' : 'Unlock'}
                 </button>
@@ -2475,7 +2475,7 @@ export default function App ({ db, notifs, sync }) {
                 raise({
                   title: 'Rebuild Local Copy?',
                   message: `This device will re-download "${req.g.name}" from the other members. Your events stay visible while it reconnects.`,
-                  icon: <Warning size={36} weight="regular" color="#F5A623" />,
+                  icon: <Warning size={36} weight="regular" color={colors.warn} />,
                   confirmLabel: 'Rebuild',
                   dangerous: false,
                   onConfirm: () => rebuildLocalGroup(req.g.id),
@@ -2504,7 +2504,7 @@ export default function App ({ db, notifs, sync }) {
                 raise({
                   title: `Permanently delete ${member?.name ?? 'member'}?`,
                   message: `This will remove all traces of this member ID from all devices. They can still rejoin with an invite link.`,
-                  icon: <Trash size={36} weight="regular" color="#D45F7A" />,
+                  icon: <Trash size={36} weight="regular" color={colors.error} />,
                   confirmLabel: 'Delete',
                   dangerous: true,
                   onConfirm: () => purgeMember(req.g, req.memberId),
@@ -2586,7 +2586,7 @@ export default function App ({ db, notifs, sync }) {
                 raise({
                   title: 'Claim ownership?',
                   message: `The current owner of "${req.g.name}" has been inactive for ${days} day${days === 1 ? '' : 's'}. Claiming ownership will give you the ability to remove members and approve rejoins. If the owner returns and writes again before your claim is accepted by other peers, the claim may be rejected.`,
-                  icon: <Crown size={36} weight="regular" color="#E5864A" />,
+                  icon: <Crown size={36} weight="regular" color={colors.warn} />,
                   confirmLabel: 'Claim',
                   dangerous: true,
                   onConfirm: async () => {
@@ -2619,10 +2619,10 @@ function Label ({ children }) {
 function Toggle ({ val, onChange, accent }) {
   return (
     <div onClick={() => { window.__pearSync?.haptic('light'); onChange(!val) }}
-      style={{ width:44, height:24, borderRadius:'var(--radius-full)', background: val ? accent : colors.track,
+      style={{ width:44, height:24, borderRadius:'var(--radius-full)', background: val ? accent : colors.edge,
         cursor:'pointer', position:'relative', transition:'background 0.2s' }}>
       <div style={{ position:'absolute', top:2, left:val?22:2, width:20, height:20,
-        borderRadius:'50%', background:'#fff', transition:'left 0.2s' }} />
+        borderRadius:'50%', background: !val ? '#fff' : accent.startsWith('#') ? inkOn(accent) : colors.text.onPrimary, transition:'left 0.2s' }} />
     </div>
   )
 }
@@ -2632,6 +2632,53 @@ function InfoRow ({ label, val }) {
     <div style={{ display:'flex', justifyContent:'space-between', padding:'5px 0', borderBottom:`1px solid ${colors.border}` }}>
       <span style={{ fontSize:13, color:colors.text.muted }}>{label}</span>
       <span style={{ fontSize:13, color: colors.text.primary }}>{val}</span>
+    </div>
+  )
+}
+
+// A chip of a group, calendar or member, in the color people gave it. The letters
+// follow that color, and a check mark shows the choice as well.
+function Chip ({ color, on, onClick, style, children }) {
+  return (
+    <button onClick={onClick} aria-pressed={on}
+      style={{ padding:'6px 14px', borderRadius:20, border:`2px solid ${color || colors.text.muted}`, fontFamily:FONT,
+        background: on ? color || colors.text.muted : 'transparent',
+        color: !on ? colors.text.primary : color ? inkOn(color) : colors.text.onPrimary,
+        fontSize:13, cursor:'pointer', display:'flex', alignItems:'center', gap:6, ...style }}>
+      {on && <Check size={14} weight="bold" style={{ flexShrink:0 }} />}
+      {children}
+    </button>
+  )
+}
+
+function GroupFilter ({ groups, selected, setSelected }) {
+  if (!groups?.length) return null
+  const pill = (on, color, ink) => ({
+    flexShrink:0, fontSize:12, padding:'4px 12px', display:'flex', alignItems:'center', gap:4,
+    borderRadius:20, border:'1.5px solid ' + (on ? color : colors.border),
+    background: on ? color : 'transparent',
+    color: on ? ink : colors.text.muted, cursor:'pointer' })
+  return (
+    <div style={{ display:'flex', gap:6, overflowX:'auto', padding:'0 16px 10px',
+      scrollbarWidth:'none', flexShrink:0, alignItems:'center' }}>
+      <span style={{ flexShrink:0, display:'flex', alignItems:'center', gap:3,
+        fontSize:11, color:colors.text.muted, letterSpacing:'0.03em' }}>
+        <FunnelSimple size={12} weight="bold" /> Group Filter
+      </span>
+      <button onClick={() => setSelected(new Set())} aria-pressed={selected.size === 0}
+        style={pill(selected.size === 0, colors.primary, colors.text.onPrimary)}>
+        All
+      </button>
+      {groups.map(g => (
+        <button key={g.id} aria-pressed={selected.has(g.id)} onClick={() => setSelected(prev => {
+          const next = new Set(prev)
+          next.has(g.id) ? next.delete(g.id) : next.add(g.id)
+          return next
+        })} style={pill(selected.has(g.id), g.color, inkOn(g.color))}>
+          {selected.has(g.id) && <Check size={12} weight="bold" />}
+          {g.name}
+        </button>
+      ))}
     </div>
   )
 }
@@ -2665,7 +2712,7 @@ function MemberAvatar ({ avatar, avatarHash, name = '?', color = '#6C9BF5', size
         overflow:'hidden', flexShrink:0 }}>
         {isPhoto
           ? <img src={avatar} alt={name} style={{ width:'100%', height:'100%', objectFit:'cover' }} />
-          : <span style={{ color:'#fff', fontSize, lineHeight:1 }}>{avatar || '?'}</span>
+          : <span style={{ color:inkOn(color), fontSize, lineHeight:1 }}>{avatar || '?'}</span>
         }
       </div>
     )
@@ -2688,7 +2735,7 @@ function MemberAvatarByHash ({ avatarHash, fallback, name, color, size, fontSize
       overflow:'hidden', flexShrink:0 }}>
       {isPhoto
         ? <img src={resolved} alt={name} style={{ width:'100%', height:'100%', objectFit:'cover' }} />
-        : <span style={{ color:'#fff', fontSize, lineHeight:1 }}>{fallback || '?'}</span>
+        : <span style={{ color:inkOn(color), fontSize, lineHeight:1 }}>{fallback || '?'}</span>
       }
     </div>
   )
@@ -2918,44 +2965,15 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
                 padding:'6px 0', borderRadius:10, border:'none', cursor:'pointer', fontFamily:FONT,
                 background: isSel ? colors.primary : isToday ? colors.accentFaint : 'transparent' }}>
               <span style={{ fontSize:11, 
-                color: isSel ? '#fff' : colors.text.muted }}>{DAYS[d.getDay()].slice(0,1)}</span>
+                color: isSel ? colors.text.onPrimary : colors.text.muted }}>{DAYS[d.getDay()].slice(0,1)}</span>
               <span style={{ fontSize:14, fontWeight: isSel || isToday ? 500 : 400,
-                color: isSel ? '#fff' : isToday ? colors.primary : colors.text.primary }}>{d.getDate()}</span>
+                color: isSel ? colors.text.onPrimary : isToday ? colors.primary : colors.text.primary }}>{d.getDate()}</span>
             </button>
           )
         })}
       </div>
 
-      {/* Group filter pills */}
-      {groups && groups.length > 0 && (
-        <div style={{ display:'flex', gap:6, overflowX:'auto', padding:'0 16px 10px',
-          scrollbarWidth:'none', flexShrink:0, alignItems:'center' }}>
-          <span style={{ flexShrink:0, display:'flex', alignItems:'center', gap:3,
-            fontSize:11, color:colors.text.muted, letterSpacing:'0.03em' }}>
-            <FunnelSimple size={12} weight="bold" /> Group Filter
-          </span>
-          <button onClick={() => setFilterGroupIds(new Set())} style={{
-            flexShrink:0, fontSize:12, padding:'4px 12px',
-            borderRadius:20, border:'1.5px solid ' + (filterGroupIds.size === 0 ? colors.primary : colors.border),
-            background: filterGroupIds.size === 0 ? colors.primary : 'transparent',
-            color: filterGroupIds.size === 0 ? '#fff' : colors.text.muted, cursor:'pointer' }}>
-            All
-          </button>
-          {groups.map(g => (
-            <button key={g.id} onClick={() => setFilterGroupIds(prev => {
-              const next = new Set(prev)
-              next.has(g.id) ? next.delete(g.id) : next.add(g.id)
-              return next
-            })} style={{
-              flexShrink:0, fontSize:12, padding:'4px 12px',
-              borderRadius:20, border:'1.5px solid ' + (filterGroupIds.has(g.id) ? g.color : colors.border),
-              background: filterGroupIds.has(g.id) ? g.color : 'transparent',
-              color: filterGroupIds.has(g.id) ? '#fff' : colors.text.muted, cursor:'pointer' }}>
-              {g.name}
-            </button>
-          ))}
-        </div>
-      )}
+      <GroupFilter groups={groups} selected={filterGroupIds} setSelected={setFilterGroupIds} />
 
       {/* Week time grid (TODO #202): seven day columns with hours down the
           side, like other calendar apps. All-day and multi-day all-day events
@@ -2997,7 +3015,7 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
                       style={{ position:'absolute', top: lane * 22 + 2, height:20,
                         left: `calc(${c0} * (100% / 7) + 1px)`, width: `calc(${c1 - c0 + 1} * (100% / 7) - 2px)`,
                         borderRadius: `${cutL ? 0 : 6}px ${cutR ? 0 : 6}px ${cutR ? 0 : 6}px ${cutL ? 0 : 6}px`,
-                        background: (dotBackground(cs) ?? e.color), color:'#fff', fontSize:11, fontWeight:500,
+                        ...nameBarStyle(cs, colors.surface.elevated, colors.text.primary), fontSize:11, fontWeight:500,
                         padding:'2px 6px', overflow:'hidden', whiteSpace:'nowrap', textOverflow:'ellipsis', cursor:'pointer' }}>
                       {e.title}
                     </div>
@@ -3063,7 +3081,7 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
                         <div style={{ position:'absolute', top: gTop, height: gH, left:1, right:1, zIndex:30,
                           borderRadius:4, overflow:'hidden', pointerEvents:'none',
                           background: cs[0] ?? dragEv.color, boxShadow:'0 4px 12px rgba(0,0,0,0.35)',
-                          padding:'1px 2px 1px 4px', fontSize:10, fontWeight:600, lineHeight:1.2, color:'#fff' }}>
+                          padding:'1px 2px 1px 4px', fontSize:10, fontWeight:600, lineHeight:1.2, color:inkOn(cs[0]) }}>
                           {formatTime(ghost.start, use24h)}
                           <div style={{ fontWeight:500, wordBreak:'break-word' }}>{dragEv.title}</div>
                         </div>
@@ -3186,44 +3204,15 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
                 padding:'6px 0', borderRadius:10, border:'none', cursor:'pointer', fontFamily:FONT,
                 background: isSel ? colors.primary : isToday ? colors.accentFaint : 'transparent' }}>
               <span style={{ fontSize:11, 
-                color: isSel ? '#fff' : colors.text.muted }}>{DAYS[d.getDay()].slice(0,1)}</span>
+                color: isSel ? colors.text.onPrimary : colors.text.muted }}>{DAYS[d.getDay()].slice(0,1)}</span>
               <span style={{ fontSize:14, fontWeight: isSel || isToday ? 500 : 400,
-                color: isSel ? '#fff' : isToday ? colors.primary : colors.text.primary }}>{d.getDate()}</span>
+                color: isSel ? colors.text.onPrimary : isToday ? colors.primary : colors.text.primary }}>{d.getDate()}</span>
             </button>
           )
         })}
       </div>
 
-      {/* Group filter pills */}
-      {groups && groups.length > 0 && (
-        <div style={{ display:'flex', gap:6, overflowX:'auto', padding:'0 16px 10px',
-          scrollbarWidth:'none', flexShrink:0, alignItems:'center' }}>
-          <span style={{ flexShrink:0, display:'flex', alignItems:'center', gap:3,
-            fontSize:11, color:colors.text.muted, letterSpacing:'0.03em' }}>
-            <FunnelSimple size={12} weight="bold" /> Group Filter
-          </span>
-          <button onClick={() => setFilterGroupIds(new Set())} style={{
-            flexShrink:0, fontSize:12, padding:'4px 12px',
-            borderRadius:20, border:'1.5px solid ' + (filterGroupIds.size === 0 ? colors.primary : colors.border),
-            background: filterGroupIds.size === 0 ? colors.primary : 'transparent',
-            color: filterGroupIds.size === 0 ? '#fff' : colors.text.muted, cursor:'pointer' }}>
-            All
-          </button>
-          {groups.map(g => (
-            <button key={g.id} onClick={() => setFilterGroupIds(prev => {
-              const next = new Set(prev)
-              next.has(g.id) ? next.delete(g.id) : next.add(g.id)
-              return next
-            })} style={{
-              flexShrink:0, fontSize:12, padding:'4px 12px',
-              borderRadius:20, border:'1.5px solid ' + (filterGroupIds.has(g.id) ? g.color : colors.border),
-              background: filterGroupIds.has(g.id) ? g.color : 'transparent',
-              color: filterGroupIds.has(g.id) ? '#fff' : colors.text.muted, cursor:'pointer' }}>
-              {g.name}
-            </button>
-          ))}
-        </div>
-      )}
+      <GroupFilter groups={groups} selected={filterGroupIds} setSelected={setFilterGroupIds} />
 
       {/* All-day events */}
       {allDayEvents.length > 0 && (
@@ -3237,11 +3226,11 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
             <div key={ev.id} data-event-id={ev.id} onClick={() => { if (isShadow && !shadowEditable) return; window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...ev } }) }}
               style={{ padding:'4px 10px 4px 14px', borderRadius:8, marginBottom:4,
                 cursor: (isShadow && !shadowEditable) ? 'default' : 'pointer',
-                opacity: isShadow ? 0.6 : 1, fontStyle: isShadow ? 'italic' : 'normal',
-                backgroundColor: (cs[0] ?? ev.color) + '55',
+                fontStyle: isShadow ? 'italic' : 'normal',
+                backgroundColor: (cs[0] ?? ev.color) + (isShadow ? '22' : '55'),
                 ...leftStripeStyle(cs, 3) }}>
               <span style={{ fontSize:13, fontWeight:500, color: colors.text.primary }}>{ev.title}
-                {isShadow && creatorName ? <span style={{ color:colors.text.muted }}> — {creatorName}</span> : null}
+                {isShadow && creatorName ? <span style={{ fontWeight:400 }}> — {creatorName}</span> : null}
               </span>
             </div>
           )})}
@@ -3282,22 +3271,22 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
                   WebkitTouchCallout:'none',
                   left: colLeft, width: `calc(${colWidth} - 4px)`,
                   borderRadius:8, cursor: (isShadow && !shadowEditable) ? 'default' : 'pointer', overflow:'hidden',
-                  opacity: dnd.drag?.id === ev.id ? 0.35 : isShadow ? 0.6 : 1, fontStyle: isShadow ? 'italic' : 'normal',
-                  backgroundColor: (cs[0] ?? ev.color) + '55',
+                  opacity: dnd.drag?.id === ev.id ? 0.35 : 1, fontStyle: isShadow ? 'italic' : 'normal',
+                  backgroundColor: (cs[0] ?? ev.color) + (isShadow ? '22' : '55'),
                   ...leftStripeStyle(cs, 3),
                   zIndex:10, display:'flex', gap:0 }}>
                 <div style={{ flex:1, minWidth:0, padding:'4px 8px 4px 12px' }}>
                   <div style={{ fontSize:12, fontWeight:600, color: colors.text.primary, lineHeight:'1.3' }}>{ev.title}
-                    {isShadow && creatorName ? <span style={{ color:colors.text.muted, fontWeight:400 }}> — {creatorName}</span> : null}
+                    {isShadow && creatorName ? <span style={{ fontWeight:400 }}> — {creatorName}</span> : null}
                   </div>
-                  <div style={{ fontSize:11, color:colors.text.muted }}>
+                  <div style={{ fontSize:11, color:colors.text.primary }}>
                     {isTimedMultiDay(ev) ? timedRangeLabel(ev, use24h) : <>{formatTime(ev.start, use24h)}{ev.end ? ` – ${formatTime(ev.end, use24h)}` : ''}</>}
                   </div>
                   {ev.meetingLink && (
                     <div onClick={e2 => { e2.stopPropagation(); openWebLink(ev.meetingLink) }}
                       style={{ display:'flex', alignItems:'center', gap:3, marginTop:2, cursor:'pointer', minWidth:0 }}>
-                      <ArrowSquareOut size={10} weight="regular" color="var(--color-accent)" style={{ flexShrink:0 }} />
-                      <span style={{ fontSize:10, color:colors.primary, textDecoration:'underline',
+                      <ArrowSquareOut size={10} weight="regular" color={colors.text.primary} style={{ flexShrink:0 }} />
+                      <span style={{ fontSize:10, color:colors.text.primary, textDecoration:'underline',
                         overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
                         {ev.meetingLink.trim().replace(/^https?:\/\//, '')}
                       </span>
@@ -3310,7 +3299,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
                     <div onClick={e2 => { e2.stopPropagation(); window.__pearSync?.openURL('geo:0,0?q=' + encodeURIComponent(ev.location)) }}
                       style={{ width:56, display:'flex', alignItems:'center', justifyContent:'center',
                         cursor:'pointer', flexShrink:0, padding:'0 4px' }}>
-                      <MapPin size={11} weight="regular" color="var(--color-muted)" style={{ flexShrink:0 }} />
+                      <MapPin size={11} weight="regular" color={colors.text.primary} style={{ flexShrink:0 }} />
                     </div>
                   </>
                 )}
@@ -3329,7 +3318,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
             return (
               <div style={{ position:'absolute', top, height, left:56, right:4, zIndex:30, pointerEvents:'none',
                 borderRadius:8, overflow:'hidden', background: cs[0] ?? dragEv.color,
-                boxShadow:'0 4px 12px rgba(0,0,0,0.35)', padding:'4px 8px 4px 12px', color:'#fff' }}>
+                boxShadow:'0 4px 12px rgba(0,0,0,0.35)', padding:'4px 8px 4px 12px', color:inkOn(cs[0]) }}>
                 <div style={{ fontSize:12, fontWeight:600, lineHeight:'1.3' }}>{dragEv.title}</div>
                 <div style={{ fontSize:11 }}>{formatTime(ghost.start, use24h)}{ghost.end ? ` – ${formatTime(ghost.end, use24h)}` : ''}</div>
               </div>
@@ -3341,9 +3330,9 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
             const y = (now.getHours() + now.getMinutes() / 60) * HOUR_H
             return (
               <div style={{ position:'absolute', top:y, left:48, right:0, height:2,
-                background:'#ef4444', borderRadius:1, zIndex:20, pointerEvents:'none' }}>
+                background:colors.error, borderRadius:1, zIndex:20, pointerEvents:'none' }}>
                 <div style={{ position:'absolute', left:-4, top:-3, width:8, height:8,
-                  borderRadius:'50%', background:'#ef4444' }} />
+                  borderRadius:'50%', background:colors.error }} />
               </div>
             )
           })()}
@@ -3505,9 +3494,9 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
                       style={{ border:'none', borderLeft: col === 0 ? 'none' : `1px solid ${colors.border}`,
                         background:'transparent', padding:'4px 2px 2px', cursor:'pointer',
                         display:'flex', flexDirection:'column', alignItems:'stretch',
-                        opacity: isPast ? 0.55 : 1, minWidth:0 }}>
+                        minWidth:0 }}>
                       <span style={{ fontSize:11, fontWeight: isToday ? 600 : 400,
-                        color: isToday ? '#fff' : colors.text.primary,
+                        color: isToday ? colors.text.onPrimary : isPast ? colors.text.muted : colors.text.primary,
                         background: isToday ? colors.primary : 'transparent',
                         borderRadius: 10, padding: isToday ? '1px 6px' : '1px 0',
                         alignSelf:'flex-start', marginLeft:4 }}>
@@ -3521,8 +3510,6 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
                   pointerEvents:'none' }}>
                   {placed.map((p, i) => {
                     const cs = derivedEventColors(p.event, groups)
-                    const color = cs[0] ?? colors.primary
-                    const bg = dotBackground(cs) ?? color
                     return (
                       <div key={p.event.id + '_' + i}
                         onClick={e => { e.stopPropagation(); window.__pearSync?.haptic('light'); onEventTap(p.event) }}
@@ -3531,7 +3518,7 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
                           width: `calc(${((p.endCol - p.startCol + 1) / 7) * 100}% - 4px)`,
                           top: p.lane * 18,
                           height: 16, borderRadius: 4,
-                          background: bg, color:'#fff',
+                          ...nameBarStyle(cs, colors.surface.elevated, colors.text.primary),
                           fontSize: 10, fontWeight: 500, lineHeight:'16px',
                           padding:'0 5px', overflow:'hidden', whiteSpace:'nowrap', textOverflow:'ellipsis',
                           pointerEvents:'auto', cursor:'pointer',
@@ -3577,8 +3564,8 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
           background: colors.primary, border:'none',
           boxShadow:'0 4px 16px rgba(0,0,0,0.28)',
           display:'flex', alignItems:'center', gap:8, cursor:'pointer' }}>
-          <CalendarDot size={18} weight="bold" color="#fff" />
-          <span style={{ fontSize:14, fontWeight:600, color:'#fff', fontFamily:FONT }}>Today</span>
+          <CalendarDot size={18} weight="bold" color={colors.text.onPrimary} />
+          <span style={{ fontSize:14, fontWeight:600, color:colors.text.onPrimary, fontFamily:FONT }}>Today</span>
         </button>
       </div>
     </div>
@@ -3718,7 +3705,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
     padding:'7px 4px', borderRadius:8, border:'none', fontSize:12,
     cursor:'pointer', fontFamily:FONT, fontWeight:active ? 500 : 400,
     background:active ? colors.primary : 'transparent',
-    color:active ? '#fff' : colors.text.primary,
+    color:active ? colors.text.onPrimary : colors.text.primary,
   })
 
   if (fullGrid && calView === 'month') {
@@ -3800,7 +3787,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
             flex:1, padding:'6px 0', fontSize:13, fontWeight:calView === v ? 500 : 400,
             fontFamily:FONT, border:'none', cursor:'pointer',
             background: calView === v ? colors.primary : 'transparent',
-            color: calView === v ? '#fff' : colors.text.muted,
+            color: calView === v ? colors.text.onPrimary : colors.text.muted,
             transition: 'background 0.15s, color 0.15s',
           }}>{v.charAt(0).toUpperCase() + v.slice(1)}</button>
         ))}
@@ -3853,15 +3840,15 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
           const isSel   = ds === selectedDate
           const isPast  = ds < todayStr
           const isCur   = cell.type === 'cur'
+          const dim     = isSel ? 1 : !isCur ? 0.25 : isPast ? 0.45 : 1
           return (
             <button key={ds + i} onClick={() => { setSelectedDate(ds); scrollToDate(ds) }}
               style={{ background:isSel ? colors.primary : isToday ? colors.accentFaint : 'none',
                 border:'none', borderRadius:10, padding:'6px 2px', cursor:'pointer',
-                display:'flex', flexDirection:'column', alignItems:'center', gap:2, fontFamily:FONT,
-                opacity: isSel ? 1 : !isCur ? 0.25 : isPast ? 0.45 : 1 }}>
+                display:'flex', flexDirection:'column', alignItems:'center', gap:2, fontFamily:FONT }}>
               <span style={{ fontSize:14, fontWeight:isToday||isSel ? 500 : isCur ? 400 : 300,
-                color:isSel ? '#fff' : isToday ? colors.primary : colors.text.primary }}>{cell.d}</span>
-              <div style={{ display:'flex', gap:2, minHeight:6 }}>
+                color:isSel ? colors.text.onPrimary : isToday ? colors.primary : isCur && !isPast ? colors.text.primary : colors.text.muted }}>{cell.d}</span>
+              <div style={{ display:'flex', gap:2, minHeight:6, opacity: dim }}>
                 {evs.filter(e => !laneOf.has(e.id)).slice(0,3).map(e => (
                   <div key={e.id} style={{ width:6, height:6, borderRadius:'50%', background: dotBackground(derivedEventColors(e, groups)) ?? e.color }} />
                 ))}
@@ -3873,7 +3860,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
                 const first = ds === e.date
                 const last  = ds === e.endDate
                 return (
-                  <div key={l} style={{ alignSelf:'stretch', height:4,
+                  <div key={l} style={{ alignSelf:'stretch', height:4, opacity: dim,
                     marginLeft: first ? 4 : -3, marginRight: last ? 4 : -3,
                     borderRadius: `${first ? 2 : 0}px ${last ? 2 : 0}px ${last ? 2 : 0}px ${first ? 2 : 0}px`,
                     background: dotBackground(derivedEventColors(e, groups)) ?? e.color }} />
@@ -3929,36 +3916,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
           </button>
         </div>
       </div>
-      {/* Group filter pills */}
-      {groups && groups.length > 0 && (
-        <div style={{ display:'flex', gap:6, overflowX:'auto', padding:'0 16px 10px',
-          scrollbarWidth:'none', flexShrink:0, alignItems:'center' }}>
-          <span style={{ flexShrink:0, display:'flex', alignItems:'center', gap:3,
-            fontSize:11, color:colors.text.muted, letterSpacing:'0.03em' }}>
-            <FunnelSimple size={12} weight="bold" /> Group Filter
-          </span>
-          <button onClick={() => setFilterGroupIds(new Set())} style={{
-            flexShrink:0, fontSize:12, padding:'4px 12px',
-            borderRadius:20, border:'1.5px solid ' + (filterGroupIds.size === 0 ? colors.primary : colors.border),
-            background: filterGroupIds.size === 0 ? colors.primary : 'transparent',
-            color: filterGroupIds.size === 0 ? '#fff' : colors.text.muted, cursor:'pointer' }}>
-            All
-          </button>
-          {groups.map(g => (
-            <button key={g.id} onClick={() => setFilterGroupIds(prev => {
-              const next = new Set(prev)
-              next.has(g.id) ? next.delete(g.id) : next.add(g.id)
-              return next
-            })} style={{
-              flexShrink:0, fontSize:12, padding:'4px 12px',
-              borderRadius:20, border:'1.5px solid ' + (filterGroupIds.has(g.id) ? g.color : colors.border),
-              background: filterGroupIds.has(g.id) ? g.color : 'transparent',
-              color: filterGroupIds.has(g.id) ? '#fff' : colors.text.muted, cursor:'pointer' }}>
-              {g.name}
-            </button>
-          ))}
-        </div>
-      )}
+      <GroupFilter groups={groups} selected={filterGroupIds} setSelected={setFilterGroupIds} />
       {/* Scrollable event list — flat, stable, never restructures */}
       <div ref={scrollRef} onScroll={handleScroll} style={{ flex:1, overflowY:'auto', padding:'0 16px calc(72px + var(--safe-area-bottom))', minHeight:0, WebkitOverflowScrolling: 'touch' }}>
       {!eventsReady.current ? (
@@ -4054,8 +4012,8 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
               background: colors.primary, border:'none',
               boxShadow:'0 4px 16px rgba(0,0,0,0.28)',
               display:'flex', alignItems:'center', gap:8, cursor:'pointer' }}>
-              <CalendarDot size={18} weight="bold" color="#fff" />
-              <span style={{ fontSize:14, fontWeight:600, color:'#fff', fontFamily:FONT }}>Today</span>
+              <CalendarDot size={18} weight="bold" color={colors.text.onPrimary} />
+              <span style={{ fontSize:14, fontWeight:600, color:colors.text.onPrimary, fontFamily:FONT }}>Today</span>
             </button>
           </div>
         )
@@ -4180,7 +4138,7 @@ const DRAG_TIP_CSS = `
 }`
 
 const WHATS_NEW_TOKENS = {
-  text: 'var(--color-text)', surface: 'var(--color-bg)', border: 'var(--color-border)',
+  text: 'var(--color-text)', bg: 'var(--color-bg)', surface: 'var(--color-bg)', border: 'var(--color-border)',
   accent: 'var(--color-accent)', muted: 'var(--color-muted)', font: FONT,
 }
 
@@ -4212,10 +4170,10 @@ function DragTipModal ({ onDismiss }) {
             </div>
           ))}
           <div style={{ position:'absolute', left:46, right:10, borderRadius:6, background:'var(--color-accent)',
-            color:'#fff', fontSize:12, fontWeight:500, textAlign:'left', padding:'4px 8px', boxSizing:'border-box',
+            color:colors.text.onPrimary, fontSize:12, fontWeight:500, textAlign:'left', padding:'4px 8px', boxSizing:'border-box',
             animation:'pcDragBlock 5s ease-in-out infinite' }}>
             Coffee
-            <div style={{ position:'absolute', left:'50%', bottom:3, width:16, height:2, marginLeft:-8, borderRadius:1, background:'rgba(255,255,255,0.7)' }} />
+            <div style={{ position:'absolute', left:'50%', bottom:3, width:16, height:2, marginLeft:-8, borderRadius:1, background:colors.text.onPrimary, opacity:0.7 }} />
           </div>
           <div style={{ position:'absolute', left:110, width:16, height:16, borderRadius:8,
             background:'rgba(255,255,255,0.85)', boxShadow:'0 0 0 4px rgba(255,255,255,0.25)',
@@ -4250,7 +4208,7 @@ function BirthdaysSection ({ events, saveEvent, deleteEventSeries }) {
   const [year, setYear] = useState('')
   const [err, setErr] = useState('')
   const [confirmId, setConfirmId] = useState(null)
-  const field = { background:colors.surface.input, border:`1px solid ${colors.border}`, borderRadius:8,
+  const field = { background:colors.surface.input, border:`1px solid ${colors.edge}`, borderRadius:8,
     padding:'8px 10px', color:colors.text.primary, fontSize:14, fontFamily:FONT, outline:'none', boxSizing:'border-box' }
 
   function add () {
@@ -4282,7 +4240,7 @@ function BirthdaysSection ({ events, saveEvent, deleteEventSeries }) {
             {confirmId === b.id ? (
               <>
                 <button onClick={() => setConfirmId(null)} style={{ ...LINKBTN, fontSize:12, color:colors.text.muted }}>Keep</button>
-                <button onClick={() => { setConfirmId(null); deleteEventSeries(b.id) }} style={{ ...LINKBTN, fontSize:12, color:'#e67b7b' }}>Remove</button>
+                <button onClick={() => { setConfirmId(null); deleteEventSeries(b.id) }} style={{ ...LINKBTN, fontSize:12, color:colors.error }}>Remove</button>
               </>
             ) : (
               <button onClick={() => setConfirmId(b.id)} style={{ ...LINKBTN, fontSize:12, color:colors.text.muted }}>Remove</button>
@@ -4305,7 +4263,7 @@ function BirthdaysSection ({ events, saveEvent, deleteEventSeries }) {
                 placeholder="Year" inputMode="numeric" style={{ ...field, flex:'0 0 64px', minWidth:0 }} />
             </div>
             <div style={{ fontSize:11, color:colors.text.muted }}>The year is optional. With it, the calendar shows the age.</div>
-            {err && <div style={{ fontSize:12, color:'#e67b7b' }}>{err}</div>}
+            {err && <div style={{ fontSize:12, color:colors.error }}>{err}</div>}
             <div style={{ display:'flex', gap:12, justifyContent:'flex-end' }}>
               <button onClick={() => { setAdding(false); setErr('') }} style={{ ...LINKBTN, color:colors.text.muted }}>Cancel</button>
               <button onClick={add} style={LINKBTN}>Add</button>
@@ -4413,7 +4371,7 @@ function PhraseEntry ({ onSubmit, onBack }) {
           }}
           autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false}
           placeholder={'Word ' + (words.length + 1)}
-          style={{ background:colors.surface.input, border:`1px solid ${colors.border}`, borderRadius:10,
+          style={{ background:colors.surface.input, border:`1px solid ${colors.edge}`, borderRadius:10,
             padding:'12px 16px', color:colors.text.primary, fontSize:16, fontFamily:'monospace',
             width:'100%', maxWidth:300, boxSizing:'border-box', outline:'none', textAlign:'center' }} />
       )}
@@ -4428,7 +4386,7 @@ function PhraseEntry ({ onSubmit, onBack }) {
           ))}
         </div>
       )}
-      {err && <div style={{ fontSize:13, color:'#e67b7b', textAlign:'center', maxWidth:300 }}>{err}</div>}
+      {err && <div style={{ fontSize:13, color:colors.error, textAlign:'center', maxWidth:300 }}>{err}</div>}
       {full && (
         <button onClick={submit} disabled={busy}
           style={{ ...pillBtn, padding:'12px 24px', fontSize:15, width:'100%', maxWidth:260, boxSizing:'border-box', opacity: busy ? 0.5 : 1 }}>
@@ -4625,7 +4583,7 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
               autoCapitalize="none" autoCorrect="off" spellCheck={false}
               placeholder="pearcal://pair?topic=…"
               rows={2}
-              style={{ background:colors.surface.input, border:`1px solid ${colors.border}`, borderRadius:10,
+              style={{ background:colors.surface.input, border:`1px solid ${colors.edge}`, borderRadius:10,
                 padding:'10px 12px', color:colors.text.primary, fontSize:13, 
                 fontFamily:'monospace', width:'100%', maxWidth:260, boxSizing:'border-box',
                 outline:'none', resize:'none', lineHeight:'1.4' }} />
@@ -4699,7 +4657,7 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
       </div>
       <input value={name} onChange={e => setName(e.target.value)}
         placeholder="Your name"
-        style={{ background:colors.surface.input, border:`1px solid ${colors.border}`, borderRadius:10,
+        style={{ background:colors.surface.input, border:`1px solid ${colors.edge}`, borderRadius:10,
           padding:'12px 16px', color:colors.text.primary, fontSize:16, 
           fontFamily:FONT, width:'100%', boxSizing:'border-box', outline:'none', textAlign:'center' }} />
 
@@ -4714,7 +4672,7 @@ function OnboardingModal ({ step, setStep, profile, onUpdateProfile, db, sync, q
     <div key={3} style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:20, flex:1, justifyContent:'center' }}>
       <div style={{ width:96, height:96, borderRadius:'50%', background:profile?.color ?? '#6C9BF5',
         display:'flex', alignItems:'center', justifyContent:'center',
-        fontSize:40, color:'#fff', overflow:'hidden',
+        fontSize:40, color:inkOn(profile?.color), overflow:'hidden',
         opacity: photoSaving ? 0.5 : 1, transition:'opacity 0.2s' }}>
         {hasPhoto
           ? <img src={profile.avatar} alt="avatar" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
@@ -4960,15 +4918,15 @@ function EventCard ({ ev, onClick, compact, isPast, use24h, myRsvpStatus, myProf
     <div data-event-id={ev.id} onClick={() => { if (isShadow && !shadowEditable) return; window.__pearSync?.haptic('light'); onClick?.() }}
       style={{ display:'flex', gap:12, alignItems:'flex-start',
         padding:compact ? '10px 12px 10px 18px' : '12px 14px 12px 20px',
-        borderRadius:12, cursor: (isShadow && !shadowEditable) ? 'default' : 'pointer', background: colors.surface.card,
+        borderRadius:12, cursor: (isShadow && !shadowEditable) ? 'default' : 'pointer', background: isPast ? 'transparent' : colors.surface.card,
+        boxShadow: isPast ? `inset 0 0 0 1px ${colors.border}` : 'none',
         ...leftStripeStyle(derivedEventColors(ev, groups), 4), marginBottom:compact ? 0 : 8,
-        opacity: (isPast || isDeclined) ? 0.5 : (isShadow ? 0.6 : 1),
         fontStyle: isShadow ? 'italic' : 'normal' }}>
       <div style={{ flex:1, minWidth:0 }}>
-        <div style={{ fontSize:compact ? 13 : 15, color: colors.text.primary,
+        <div style={{ fontSize:compact ? 13 : 15, color: isPast || isDeclined || isShadow ? colors.text.muted : colors.text.primary,
           textDecoration: isDeclined ? 'line-through' : 'none' }}>
-          {showRsvpPill && myRsvpStatus === 'going' && <span style={{ color:'#5DBF8A', marginRight:6 }}>✓</span>}
-          {showRsvpPill && myRsvpStatus === 'declined' && <span style={{ color:'#D45F7A', marginRight:6 }}>✗</span>}
+          {showRsvpPill && myRsvpStatus === 'going' && <span style={{ color:colors.success, marginRight:6 }}>✓</span>}
+          {showRsvpPill && myRsvpStatus === 'declined' && <span style={{ color:colors.error, marginRight:6 }}>✗</span>}
           {showRsvpPill && (!myRsvpStatus || myRsvpStatus === 'pending') && <span style={{ color:colors.text.muted, marginRight:6 }}>?</span>}
           {ev.title}
           {isShadow && creatorName ? (
@@ -5482,9 +5440,9 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   <button key={val} onClick={() => respondRsvp(val)}
                     style={{ flex:1, padding:'10px 0', borderRadius:10, fontSize:14, 
                       cursor:'pointer',
-                      border:'1.5px solid ' + (myRsvp === val ? (val === 'going' ? '#5DBF8A' : '#D45F7A') : colors.border),
-                      background: myRsvp === val ? (val === 'going' ? '#5DBF8A' : '#D45F7A') : 'transparent',
-                      color: myRsvp === val ? '#fff' : colors.text.muted }}>
+                      border:'1.5px solid ' + (myRsvp === val ? (val === 'going' ? colors.success : colors.error) : colors.border),
+                      background: myRsvp === val ? (val === 'going' ? colors.success : colors.error) : 'transparent',
+                      color: myRsvp === val ? colors.text.onPrimary : colors.text.muted }}>
                     {label}
                   </button>
                 ))}
@@ -5634,8 +5592,8 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                 display:'flex', flexDirection:'column', gap:6 }}>
                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                   <div style={{ display:'flex', gap:10 }}>
-                    <span><span style={{ color:'#5DBF8A' }}>✓</span> {going.length} going</span>
-                    <span><span style={{ color:'#D45F7A' }}>✗</span> {declined.length} declined</span>
+                    <span><span style={{ color:colors.success }}>✓</span> {going.length} going</span>
+                    <span><span style={{ color:colors.error }}>✗</span> {declined.length} declined</span>
                     <span style={{ color:colors.text.muted }}>? {pending.length} pending</span>
                   </div>
                   <CaretRight size={13} weight="regular" color="var(--color-muted)"
@@ -5644,8 +5602,8 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                 </div>
                 {rsvpExpanded && (
                   <div style={{ display:'flex', flexDirection:'column', gap:4, fontSize:12, marginTop:2 }}>
-                    {going.length > 0 && <div><span style={{ color:'#5DBF8A' }}>✓</span> {going.map(r => nameFor(r.memberId)).join(', ')}</div>}
-                    {declined.length > 0 && <div><span style={{ color:'#D45F7A' }}>✗</span> {declined.map(r => nameFor(r.memberId)).join(', ')}</div>}
+                    {going.length > 0 && <div><span style={{ color:colors.success }}>✓</span> {going.map(r => nameFor(r.memberId)).join(', ')}</div>}
+                    {declined.length > 0 && <div><span style={{ color:colors.error }}>✗</span> {declined.map(r => nameFor(r.memberId)).join(', ')}</div>}
                     {pending.length > 0 && <div><span style={{ color:colors.text.muted }}>?</span> {pending.map(m => m.name).join(', ')}</div>}
                   </div>
                 )}
@@ -5655,7 +5613,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
 
           {/* ── Title (top, no section) ── */}
           <div style={{ position:'relative' }}>
-            <input style={{ ...inputStyle, borderColor: titleErr ? '#D45F7A' : inputStyle.border }}
+            <input style={{ ...inputStyle, borderColor: titleErr ? colors.error : colors.edge }}
               placeholder="Event title" value={ev.title}
               onChange={e => {
                 const val = e.target.value
@@ -5714,7 +5672,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                 })}
               </div>
             )}
-            {titleErr && <div style={{ color:'#D45F7A', fontSize:12, marginTop:4 }}>{titleErr}</div>}
+            {titleErr && <div style={{ color:colors.error, fontSize:12, marginTop:4 }}>{titleErr}</div>}
           </div>
 
           {/* ── Section: When ── */}
@@ -5762,7 +5720,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                       <input type="time" style={dateInputStyle} value={ev.end} onChange={e => set('end', e.target.value)} />
                     )}
                   </div>
-                  {timeErr && <div style={{ fontSize:12, color:'#D45F7A', marginTop:4 }}>{timeErr}</div>}
+                  {timeErr && <div style={{ fontSize:12, color:colors.error, marginTop:4 }}>{timeErr}</div>}
                 </div>
               )}
               {!ev.allDay && ev.start && (ev.groups ?? []).length > 0 && (
@@ -5898,15 +5856,10 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               textTransform:'uppercase', marginBottom:12 }}>Calendar</div>
             <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
               {calendars.map(c => {
-                const sel = (ev.calendarId || 'default') === c.id
-                const tint = c.color || colors.text.muted
                 return (
-                  <button key={c.id} onClick={() => set('calendarId', c.id)}
-                    style={{ padding:'6px 14px', borderRadius:20, border:`2px solid ${tint}`, fontFamily:FONT,
-                      background: sel ? tint : 'transparent', color: sel ? '#fff' : tint,
-                      fontSize:13, cursor:'pointer' }}>
+                  <Chip key={c.id} color={c.color} on={(ev.calendarId || 'default') === c.id} onClick={() => set('calendarId', c.id)}>
                     {c.name}
-                  </button>
+                  </Chip>
                 )
               })}
             </div>
@@ -5934,11 +5887,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   {groups.map(g => {
                     const sel = ev.groups.includes(g.id)
                     return (
-                      <button key={g.id} onClick={() => toggleGroup(g.id)}
-                        style={{ padding:'6px 14px', borderRadius:20, border:`2px solid ${g.color}`, fontFamily:FONT,
-                          background:sel ? g.color : 'transparent', color:sel ? '#fff' : g.color,
-                          fontSize:13, cursor:'pointer',
-                          display:'flex', alignItems:'center', gap:6 }}>
+                      <Chip key={g.id} color={g.color} on={sel} onClick={() => toggleGroup(g.id)}>
                         <span style={{ width:18, height:18, borderRadius:4, overflow:'hidden',
                           display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:14, flexShrink:0 }}>
                           {isPicture(g.icon)
@@ -5946,7 +5895,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                             : g.emoji}
                         </span>
                         {g.name}
-                      </button>
+                      </Chip>
                     )
                   })}
                 </div>
@@ -5972,11 +5921,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   {others.map(g => {
                     const sel = myForwards.includes(g.id)
                     return (
-                      <button key={g.id} onClick={() => toggleForward(g.id)}
-                        style={{ padding:'6px 14px', borderRadius:20, border:`2px solid ${g.color}`, fontFamily:FONT,
-                          background:sel ? g.color : 'transparent', color:sel ? '#fff' : g.color,
-                          fontSize:13, cursor:'pointer',
-                          display:'flex', alignItems:'center', gap:6 }}>
+                      <Chip key={g.id} color={g.color} on={sel} onClick={() => toggleForward(g.id)}>
                         <span style={{ width:18, height:18, borderRadius:4, overflow:'hidden',
                           display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:14, flexShrink:0 }}>
                           {isPicture(g.icon)
@@ -5984,7 +5929,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                             : g.emoji}
                         </span>
                         {g.name}
-                      </button>
+                      </Chip>
                     )
                   })}
                 </div>
@@ -6136,14 +6081,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                 {ev.groups && ev.groups.length > 0 && isEventCreator && (
                   <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:12 }}>
                     <Label>Request RSVP</Label>
-                    <button onClick={() => set('rsvpEnabled', !ev.rsvpEnabled)}
-                      style={{ width:44, height:26, borderRadius:13, border:'none', cursor:'pointer',
-                        background: ev.rsvpEnabled ? colors.primary : colors.border, position:'relative',
-                        transition:'background 150ms var(--easing)' }}>
-                      <div style={{ position:'absolute', top:3, left: ev.rsvpEnabled ? 21 : 3,
-                        width:20, height:20, borderRadius:10, background:'#fff',
-                        transition:'left 150ms var(--easing)' }} />
-                    </button>
+                    <Toggle val={!!ev.rsvpEnabled} onChange={v => set('rsvpEnabled', v)} accent={colors.primary} />
                   </div>
                 )}
 
@@ -6157,14 +6095,10 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                         const g   = groups.find(x => x.members.some(mb => mb.id === m.id))
                         const col = groups.length === 1 && g ? memberColorIndexed(g, m.id) : (g ? g.color : '#888')
                         return (
-                          <button key={m.id} onClick={() => toggleInvitee(m.id)}
-                            style={{ display:'flex', alignItems:'center', gap:6,
-                              padding:'5px 12px 5px 6px', borderRadius:20,
-                              border:`2px solid ${col}`, background:sel ? col : 'transparent',
-                              cursor:'pointer', fontFamily:FONT }}>
+                          <Chip key={m.id} color={col} on={sel} onClick={() => toggleInvitee(m.id)} style={{ padding:'5px 12px 5px 6px' }}>
                             <MemberAvatar avatar={m.avatar} avatarHash={m.avatarHash} name={m.nickname || m.name} color={col} size={24} fontSize={11} />
-                            <span style={{ fontSize:13, color:sel ? '#fff' : col }}>{m.nickname || m.name}</span>
-                          </button>
+                            {m.nickname || m.name}
+                          </Chip>
                         )
                       })}
                     </div>
@@ -6181,7 +6115,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                             cursor:'pointer',
                             border:'1.5px solid ' + (ev.editPermission === val ? colors.primary : colors.border),
                             background: ev.editPermission === val ? colors.primary : 'transparent',
-                            color: ev.editPermission === val ? '#fff' : colors.text.muted }}>
+                            color: ev.editPermission === val ? colors.text.onPrimary : colors.text.muted }}>
                           {label}
                         </button>
                       ))}
@@ -6283,8 +6217,8 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
             return (
               <div style={{ padding:'0 20px 16px', display:'flex', flexDirection:'column', gap:8 }}>
                 <button onClick={onClick}
-                  style={{ background:'transparent', border:`1px solid #D45F7A`, borderRadius:12,
-                    padding:'11px', color:'#D45F7A', fontSize:14, 
+                  style={{ background:'transparent', border:`1px solid ${colors.error}`, borderRadius:12,
+                    padding:'11px', color:colors.error, fontSize:14, 
                     fontFamily:FONT, cursor:'pointer', width:'100%' }}>
                   {label}
                 </button>
@@ -6337,7 +6271,7 @@ function JoinGroupModal ({ onClose, closeRef, db, sync, onJoined, onPendingJoin 
             <button onClick={() => setPasteMode(true)}
               style={{ ...pillBtn, width:'100%', padding:'14px', fontSize:15, 
                 display:'flex', alignItems:'center', justifyContent:'center', gap:10 }}>
-              <ArrowSquareOut size={20} weight="regular" color="#fff" /> Paste Invite Link
+              <ArrowSquareOut size={20} weight="regular" /> Paste Invite Link
             </button>
           </>
         ) : (
@@ -6347,9 +6281,9 @@ function JoinGroupModal ({ onClose, closeRef, db, sync, onJoined, onPendingJoin 
               placeholder='Paste invite link here…'
               style={{ width:'100%', minHeight:80, borderRadius:10, padding:'10px 12px',
                 fontSize:13, fontFamily:'inherit', resize:'none', boxSizing:'border-box',
-                background: colors.surface.input, border:'1px solid ' + (pasteErr ? '#D45F7A' : colors.border),
+                background: colors.surface.input, border:'1px solid ' + (pasteErr ? colors.error : colors.edge),
                 color: colors.text.primary, outline:'none' }} />
-            {pasteErr && <div style={{ fontSize:12, color:'#D45F7A' }}>{pasteErr}</div>}
+            {pasteErr && <div style={{ fontSize:12, color:colors.error }}>{pasteErr}</div>}
             <div style={{ display:'flex', gap:8 }}>
               <button onClick={() => { setPasteMode(false); setPasteUrl(''); setPasteErr('') }}
                 style={{ flex:1, padding:'10px', borderRadius:10, fontSize:13, 
@@ -6414,11 +6348,11 @@ function NicknameBeforeJoinSheet ({ groupName, defaultName, onConfirm, onClose, 
           value={nickname}
           onChange={e => setNickname(e.target.value)}
           placeholder='Your nickname'
-          style={{ background:colors.surface.input, border:`1px solid ${colors.border}`, borderRadius:8,
+          style={{ background:colors.surface.input, border:`1px solid ${colors.edge}`, borderRadius:8,
             padding:'9px 12px', color:colors.text.primary, fontSize:14, 
             fontFamily:FONT, width:'100%', boxSizing:'border-box', outline:'none' }}
         />
-        {err ? <div style={{ fontSize:12, color:'#e55' }}>{err}</div> : null}
+        {err ? <div style={{ fontSize:12, color:colors.error }}>{err}</div> : null}
         <button
           onClick={handleJoin}
           disabled={joining || !nickname.trim()}
@@ -6523,20 +6457,20 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
                 unconditionally, and SyncHealthNotice suppresses itself when the
                 keyless one is already saying it. */}
             {(() => {
-              const theme = { text: colors.text.primary, muted: colors.text.muted }
+              const theme = { text: colors.text.primary, error: colors.error, warn: colors.warn, ink: colors.text.onPrimary }
               return (<>
                 <RecoveryNotice group={g} theme={theme} onCopy={() => recoverCopy(g)}
                   busy={recovering === g.id} error={recoverErr[g.id]}
-                  icon={<Hourglass size={18} weight="regular" color="#F5C474" />} />
+                  icon={<Hourglass size={18} weight="regular" color={colors.warn} />} />
                 <PendingApprovalNotice pending={pendingApprovalGroups?.has(g.id)} theme={theme}
-                  icon={<Hourglass size={18} weight="regular" color="#F5C474" />} />
+                  icon={<Hourglass size={18} weight="regular" color={colors.warn} />} />
                 <KeylessNotice group={g} theme={theme}
-                  icon={<Lock size={18} weight="regular" color="#E5484D" />} />
+                  icon={<Lock size={18} weight="regular" color={colors.error} />} />
                 <QuorumStalledNotice group={g} isOwner={g.ownerId === profile?.id} theme={theme}
-                  icon={<Warning size={18} weight="regular" color="#E5484D" />}
+                  icon={<Warning size={18} weight="regular" color={colors.error} />}
                   onReset={() => onResetBroken(g)} />
                 <SyncHealthNotice group={g} theme={theme}
-                  icon={<Warning size={18} weight="regular" color="#F5A623" />}
+                  icon={<Warning size={18} weight="regular" color={colors.warn} />}
                   onRetrySync={() => retryGroupSync(g)}
                   retryBusy={retryingId === g.id}
                   retryMessage={retryMsg[g.id] || ''} />
@@ -6583,7 +6517,7 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
                 Silence here would be the original bug in a new costume: the
                 user would think they had shared something. */}
             {copyFailed === g.id && (
-              <div style={{ background:'#E5484D1A', border:'1px solid #E5484D55', borderRadius:10,
+              <div style={{ background:colors.destructiveFaint, border:`1px solid ${colors.error}`, borderRadius:10,
                 padding:'10px 12px', marginBottom:8, fontSize:12, color: colors.text.primary, lineHeight:1.4 }}>
                 <div style={{ marginBottom:2 }}>Can't create an invite on this device</div>
                 <div style={{ color:colors.text.muted }}>
@@ -6606,8 +6540,8 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
               }}
               disabled={!readyGroupKeys.has(g.id)}
               style={{ width:'100%', padding:'10px', fontSize:13, fontFamily:FONT,
-                background:'transparent', border:`1px solid ${g.color}44`, borderRadius:10,
-                color:readyGroupKeys.has(g.id) ? g.color : colors.text.muted,
+                background:'transparent', border:`1px solid ${g.color}`, borderRadius:10,
+                color:colors.text.primary,
                 cursor:readyGroupKeys.has(g.id) ? 'pointer' : 'not-allowed',
                 opacity:readyGroupKeys.has(g.id) ? 1 : 0.5 }}>
               <ShareNetwork size={16} weight="regular" style={{ display:'inline', verticalAlign:'middle' }} /> Share Group Invite
@@ -6637,7 +6571,7 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
           background:'var(--color-accent)', border:'none',
           boxShadow:'0 2px 12px rgba(0,0,0,0.18)',
           display:'flex', alignItems:'center', justifyContent:'center', gap:8,
-          cursor:'pointer', fontFamily:FONT, fontSize:14, color:'#fff',
+          cursor:'pointer', fontFamily:FONT, fontSize:14, color:colors.text.onPrimary,
           pointerEvents:'auto'
         }}>
           <Plus size={18} weight="regular" /> New Group
@@ -6728,7 +6662,7 @@ function SeederModal ({ title, text, busy = false, confirmLabel, danger = false,
             {onConfirm && (
               <button data-haptic="medium" onClick={onConfirm}
                 style={danger
-                  ? { width:'100%', padding:'11px', fontSize:14, borderRadius:10, cursor:'pointer', fontFamily:FONT, border:'none', background:'#e67b7b', color:'#fff' }
+                  ? { width:'100%', padding:'11px', fontSize:14, borderRadius:10, cursor:'pointer', fontFamily:FONT, border:'none', background:colors.error, color:colors.text.onPrimary }
                   : { ...pillBtn, width:'100%', padding:'11px', fontSize:14 }}>
                 {confirmLabel}
               </button>
@@ -6888,7 +6822,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
       <div style={{ padding:'12px 20px 0', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
           <span style={{ fontSize:17, color: colors.text.primary }}>Group Settings</span>
           <div style={{ display:'flex', gap:8, alignItems:'center' }}>
-            {saved && <span style={{ fontSize:12, color:'#5DBF8A' }}>✓ Saved</span>}
+            {saved && <span style={{ fontSize:12, color:colors.success }}>✓ Saved</span>}
             {isOwner && (
               <button onClick={save} disabled={saving}
                 style={{ ...pillBtn, fontSize:13, padding:'6px 16px', opacity:saving ? 0.6 : 1,
@@ -6902,9 +6836,9 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
 
         <div style={{ padding:'20px 20px 0', display:'flex', flexDirection:'column', gap:20 }}>
           {pendingApproval && (
-            <div style={{ background:'#F5C47422', border:'1px solid #F5C47466', borderRadius:12,
+            <div style={{ background:colors.surface.card, border:`1px solid ${colors.warn}`, borderRadius:12,
               padding:'12px 14px', display:'flex', gap:10, alignItems:'flex-start' }}>
-              <Hourglass size={20} weight="regular" color="#F5C474" style={{ flexShrink:0, marginTop:1 }} />
+              <Hourglass size={20} weight="regular" color={colors.warn} style={{ flexShrink:0, marginTop:1 }} />
               <div style={{ flex:1, fontSize:13, color: colors.text.primary, lineHeight:1.45 }}>
                 <div style={{ fontWeight:500, marginBottom:3 }}>Waiting for owner approval</div>
                 <div style={{ color:colors.text.muted }}>
@@ -6915,28 +6849,28 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
             </div>
           )}
           {g.brokenAt && (
-            <div style={{ border:'1px solid #D45F7A66', background:'#D45F7A11', borderRadius:12, padding:'14px 16px' }}>
-              <div style={{ fontSize:13, color:'#D45F7A', marginBottom:6 }}>
+            <div style={{ border:`1px solid ${colors.error}`, background:colors.destructiveFaint, borderRadius:12, padding:'14px 16px' }}>
+              <div style={{ fontSize:13, color:colors.error, marginBottom:6 }}>
                 ⚠ This group's data couldn't be loaded
               </div>
-              <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.5, marginBottom:10 }}>
+              <div style={{ fontSize:12, color:colors.text.primary, lineHeight:1.5, marginBottom:10 }}>
                 This device's local copy couldn't load. You can rebuild it from the other members without recreating the group.
               </div>
               {g.brokenError && (
-                <div style={{ fontSize:10, color:colors.text.muted, fontFamily:'monospace',
-                  marginBottom:10, opacity:0.7, overflowWrap:'anywhere' }}>
+                <div style={{ fontSize:10, color:colors.text.primary, fontFamily:'monospace',
+                  marginBottom:10, overflowWrap:'anywhere' }}>
                   {g.brokenError}
                 </div>
               )}
               <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
                 <button onClick={() => { onRequestConfirm({ type: 'rebuildLocalGroup', g }) }}
-                  style={{ background:colors.accent, border:'none', borderRadius:8, color:'#fff',
+                  style={{ background:colors.accent, border:'none', borderRadius:8, color:colors.text.onPrimary,
                     fontSize:13, padding:'8px 14px', cursor:'pointer', fontFamily:FONT,
                     display:'flex', alignItems:'center', gap:6 }}>
                   Rebuild from peers
                 </button>
                 <button onClick={() => { onRequestConfirm({ type: 'removeBrokenGroup', g }) }}
-                  style={{ background:'transparent', border:'1px solid #D45F7A88', borderRadius:8, color:'#D45F7A',
+                  style={{ background:'transparent', border:`1px solid ${colors.error}`, borderRadius:8, color:colors.error,
                     fontSize:13, padding:'8px 14px', cursor:'pointer', fontFamily:FONT,
                     display:'flex', alignItems:'center', gap:6 }}>
                   <Trash size={14} weight="regular" /> Remove this group
@@ -6965,8 +6899,8 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                         if (sync) sync.nativeShare(`Join ${g.name} on PearCal`, link)
                         else navigator.clipboard?.writeText(link)
                       }}
-                      style={{ background:'transparent', border:`1px solid ${g.color}44`, borderRadius:8,
-                        color:g.color, fontSize:12, padding:'5px 10px', cursor:'pointer',
+                      style={{ background:'transparent', border:`1px solid ${g.color}`, borderRadius:8,
+                        color:colors.text.primary, fontSize:12, padding:'5px 10px', cursor:'pointer',
                         fontFamily:FONT }}>
                       <ShareNetwork size={14} weight="regular" style={{ display:'inline', verticalAlign:'middle' }} /> Share Again
                     </button>
@@ -6998,8 +6932,8 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                         await db.approveRejoin(g.id, r.identityPublicKey)
                         setRejoinRequests(prev => prev.filter(x => x.identityPublicKey !== r.identityPublicKey))
                       }}
-                      style={{ background:'transparent', border:'1px solid #5DBF8A66', borderRadius:8,
-                        color:'#5DBF8A', fontSize:12, padding:'5px 10px', cursor:'pointer',
+                      style={{ background:'transparent', border:`1px solid ${colors.success}`, borderRadius:8,
+                        color:colors.success, fontSize:12, padding:'5px 10px', cursor:'pointer',
                         fontFamily:FONT }}>
                       Approve
                     </button>
@@ -7007,8 +6941,8 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                         await db.denyRejoin(g.id, r.identityPublicKey)
                         setRejoinRequests(prev => prev.filter(x => x.identityPublicKey !== r.identityPublicKey))
                       }}
-                      style={{ background:'transparent', border:'1px solid #D45F7A44', borderRadius:8,
-                        color:'#D45F7A', fontSize:12, padding:'5px 10px', cursor:'pointer',
+                      style={{ background:'transparent', border:`1px solid ${colors.error}`, borderRadius:8,
+                        color:colors.error, fontSize:12, padding:'5px 10px', cursor:'pointer',
                         fontFamily:FONT }}>
                       Deny
                     </button>
@@ -7043,14 +6977,14 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                         if (sync) sync.nativeShare(`Join ${g.name} on PearCal`, link)
                         else navigator.clipboard?.writeText(link)
                       }}
-                      style={{ background:'transparent', border:`1px solid ${g.color}44`, borderRadius:8,
-                        color:g.color, fontSize:12, padding:'5px 10px', cursor:'pointer',
+                      style={{ background:'transparent', border:`1px solid ${g.color}`, borderRadius:8,
+                        color:colors.text.primary, fontSize:12, padding:'5px 10px', cursor:'pointer',
                         fontFamily:FONT }}>
                       <ShareNetwork size={14} weight="regular" style={{ display:'inline', verticalAlign:'middle' }} /> Reinvite
                     </button>
                     <button onClick={() => { onRequestConfirm({ type: 'purgeMember', g, memberId: m.id }) }}
-                      style={{ background:'transparent', border:'1px solid #D45F7A44', borderRadius:8,
-                        color:'#D45F7A', fontSize:12, padding:'5px 10px', cursor:'pointer',
+                      style={{ background:'transparent', border:`1px solid ${colors.error}`, borderRadius:8,
+                        color:colors.error, fontSize:12, padding:'5px 10px', cursor:'pointer',
                         fontFamily:FONT }}>
                       <Trash size={14} weight="regular" style={{ display:'inline', verticalAlign:'middle' }} /> Delete
                     </button>
@@ -7078,8 +7012,8 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                   </button>
                   {g.icon && (
                     <button onClick={() => set('icon', null)}
-                      style={{ fontSize:11, padding:'4px 8px', borderRadius:6, border:`1px solid #D45F7A`,
-                        background:'transparent', color:'#D45F7A', cursor:'pointer', fontFamily:FONT }}>
+                      style={{ fontSize:11, padding:'4px 8px', borderRadius:6, border:`1px solid ${colors.error}`,
+                        background:'transparent', color:colors.error, cursor:'pointer', fontFamily:FONT }}>
                       Remove
                     </button>
                   )}
@@ -7090,7 +7024,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
               <div style={{ flex:1, display:'flex', flexDirection:'column', gap:8 }}>
                 <input style={inputStyle} placeholder="Group name" value={g.name}
                   onChange={e => { set('name', e.target.value); setNameErr('') }} />
-                {nameErr && <div style={{ color:'#D45F7A', fontSize:12 }}>{nameErr}</div>}
+                {nameErr && <div style={{ color:colors.error, fontSize:12 }}>{nameErr}</div>}
                 {!g.icon && (
                   <div style={{ display:'flex', flexWrap:'wrap', gap:6 }}>
                     {GROUP_EMOJIS.map(em => (
@@ -7114,8 +7048,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
               {GROUP_COLORS.map(c => (
                 <button key={c} onClick={() => set('color', c)}
                   style={{ width:34, height:34, borderRadius:'50%', background:c, cursor:'pointer',
-                    border:g.color === c ? '3px solid #fff' : '3px solid transparent',
-                    boxShadow:g.color === c ? `0 0 0 2px ${c}` : 'none' }} />
+                    border:g.color === c ? `3px solid ${colors.text.primary}` : '3px solid transparent' }} />
               ))}
             </div>
           </div>}
@@ -7163,35 +7096,35 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                         {isMe && <span style={{ fontSize:11, color:colors.text.muted, marginLeft:6 }}>(you)</span>}
                       </div>
                       {m.nickname && <div style={{ fontSize:11, color:colors.text.muted }}>{m.name}</div>}
-                      {isMemberOwner && <div style={{ fontSize:11, color:g.color, display:'flex', alignItems:'center', gap:3 }}><Crown size={11} weight="regular" /> Owner</div>}
-                      {!isMemberOwner && isMemberAdmin && <div style={{ fontSize:11, color:'#4CAF50', display:'flex', alignItems:'center', gap:3 }}><ShieldCheck size={11} weight="regular" /> Admin</div>}
+                      {isMemberOwner && <div style={{ fontSize:11, color:colors.text.muted, display:'flex', alignItems:'center', gap:3 }}><Crown size={11} weight="regular" /> Owner</div>}
+                      {!isMemberOwner && isMemberAdmin && <div style={{ fontSize:11, color:colors.success, display:'flex', alignItems:'center', gap:3 }}><ShieldCheck size={11} weight="regular" /> Admin</div>}
                     </div>
                     <div style={{ display:'flex', flexDirection:'row', gap:6, alignItems:'center' }}>
                       {isOwner && !isMe && !isMemberOwner && (
                         <button onClick={() => { onRequestConfirm({ type: isMemberAdmin ? 'removeAdmin' : 'makeAdmin', g, memberId: m.id, memberName: m.nickname || m.name }) }}
-                          style={{ background:'transparent', border:`1px solid ${isMemberAdmin ? '#D45F7A44' : '#4CAF5044'}`, borderRadius:8,
-                            color:isMemberAdmin ? '#D45F7A' : '#4CAF50', fontSize:11, padding:'4px 8px', cursor:'pointer',
+                          style={{ background:'transparent', border:`1px solid ${isMemberAdmin ? colors.error : colors.success}`, borderRadius:8,
+                            color:isMemberAdmin ? colors.error : colors.success, fontSize:11, padding:'4px 8px', cursor:'pointer',
                             fontFamily:FONT, display:'flex', alignItems:'center', gap:4 }}>
                           <ShieldCheck size={12} weight="regular" /> {isMemberAdmin ? 'Revoke Admin' : 'Make Admin'}
                         </button>
                       )}
                       {canRemove && (
                         <button onClick={() => { onRequestConfirm({ type: 'removeMember', g, memberId: m.id }) }}
-                          style={{ background:'transparent', border:`1px solid #D45F7A44`, borderRadius:8,
-                            color:'#D45F7A', fontSize:11, padding:'4px 8px', cursor:'pointer',
+                          style={{ background:'transparent', border:`1px solid ${colors.error}`, borderRadius:8,
+                            color:colors.error, fontSize:11, padding:'4px 8px', cursor:'pointer',
                             fontFamily:FONT }}>
                           Remove
                         </button>
                       )}
                       {isMe && !isOwner && !isAdmin && <span style={{ fontSize:11, color:colors.text.muted }}>Member</span>}
                       {isMe && isOwner && (
-                        <span style={{ fontSize:11, color:g.color, background:g.color+'22',
+                        <span style={{ fontSize:11, color:colors.text.primary, background:g.color+'22',
                           padding:'3px 8px', borderRadius:10, display:'flex', alignItems:'center', gap:3 }}>
                           <Crown size={11} weight="regular" /> Owner
                         </span>
                       )}
                       {isMe && isAdmin && (
-                        <span style={{ fontSize:11, color:'#4CAF50', background:'#4CAF5022',
+                        <span style={{ fontSize:11, color:colors.success, background:colors.surface.elevated,
                           padding:'3px 8px', borderRadius:10, display:'flex', alignItems:'center', gap:3 }}>
                           <ShieldCheck size={11} weight="regular" /> Admin
                         </span>
@@ -7288,14 +7221,14 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                   )}
 
                   {canClaimOwnership && (
-                    <div style={{ border:'1px solid #F5C47466', background:'#F5C47411', borderRadius:12, padding:'12px 14px' }}>
+                    <div style={{ border:`1px solid ${colors.warn}`, background:colors.surface.card, borderRadius:12, padding:'12px 14px' }}>
                       <div style={{ fontSize:13, color:colors.text.primary, marginBottom:6, lineHeight:1.45 }}>
                         The owner has been inactive for {ownerInactiveDays} day{ownerInactiveDays === 1 ? '' : 's'}.
                         If you can't reach them, you can claim ownership of this group.
                       </div>
                       <button onClick={() => { onRequestConfirm({ type: 'claimOwnership', g }) }}
-                        style={{ background:'transparent', border:'1px solid #E5864A66', borderRadius:8,
-                          color:'#E5864A', fontSize:13, padding:'6px 12px', cursor:'pointer',
+                        style={{ background:'transparent', border:`1px solid ${colors.warn}`, borderRadius:8,
+                          color:colors.warn, fontSize:13, padding:'6px 12px', cursor:'pointer',
                           fontFamily:FONT, display:'flex', alignItems:'center', gap:6 }}>
                         <Crown size={14} weight="regular" /> Claim ownership
                       </button>
@@ -7326,7 +7259,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                                 {selfPromoted
                                   ? `${toName} claimed ownership`
                                   : `${byName} transferred to ${toName}`}
-                                <span style={{ marginLeft:8, opacity:0.7 }}>{whenStr}</span>
+                                <span style={{ marginLeft:8 }}>{whenStr}</span>
                               </div>
                             )
                           })}
@@ -7372,11 +7305,11 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
               </>
             )}
             {section('DANGER ZONE')}
-            <div style={{ border:`1px solid #D45F7A44`, borderRadius:12, overflow:'hidden' }}>
+            <div style={{ border:`1px solid ${colors.error}`, borderRadius:12, overflow:'hidden' }}>
               {!isOwner && (
                 <button onClick={() => { onRequestConfirm({ type: 'leaveGroup', g }) }}
                   style={{ width:'100%', padding:'14px 16px', background:'transparent', border:'none',
-                    fontFamily:FONT, color:'#D45F7A', fontSize:14, cursor:'pointer',
+                    fontFamily:FONT, color:colors.error, fontSize:14, cursor:'pointer',
                     textAlign:'left', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
                   <span style={{ display:'flex', alignItems:'center', gap:6 }}><SignOut size={16} weight="regular" /> Leave Group</span>
                   <span style={{ fontSize:12, color:colors.text.muted }}>Its events disappear from your devices</span>
@@ -7384,11 +7317,11 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
               )}
               {isOwner && (
                 <button onClick={() => { onRequestConfirm({ type: 'deleteGroup', g }) }}
-                  style={{ width:'100%', padding:'14px 16px', background:'#D45F7A11', border:'none',
-                    fontFamily:FONT, color:'#D45F7A', fontSize:14, cursor:'pointer',
+                  style={{ width:'100%', padding:'14px 16px', background:colors.destructiveFaint, border:'none',
+                    fontFamily:FONT, color:colors.error, fontSize:14, cursor:'pointer',
                     textAlign:'left', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
                   <span style={{ display:'flex', alignItems:'center', gap:6 }}><Trash size={16} weight="regular" /> Delete Group</span>
-                  <span style={{ fontSize:12, color:'#D45F7A99' }}>Permanent — cannot be undone</span>
+                  <span style={{ fontSize:12 }}>Permanent — cannot be undone</span>
                 </button>
               )}
             </div>
@@ -8206,26 +8139,13 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
             textTransform:'uppercase', marginBottom:8 }}>Import Into</div>
           <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
             {hasFileGroups && (
-              <button onClick={() => setDest('file')}
-                style={{ padding:'6px 14px', borderRadius:20, border:`2px solid ${colors.text.muted}`,
-                  fontFamily:FONT, background: dest === 'file' ? colors.text.muted : 'transparent',
-                  color: dest === 'file' ? '#fff' : colors.text.muted, fontSize:13, cursor:'pointer' }}>
-                Keep from file
-              </button>
+              <Chip on={dest === 'file'} onClick={() => setDest('file')}>Keep from file</Chip>
             )}
-            <button onClick={() => setDest('personal')}
-              style={{ padding:'6px 14px', borderRadius:20, border:`2px solid ${colors.text.muted}`,
-                fontFamily:FONT, background: dest === 'personal' ? colors.text.muted : 'transparent',
-                color: dest === 'personal' ? '#fff' : colors.text.muted, fontSize:13, cursor:'pointer' }}>
-              Personal
-            </button>
+            <Chip on={dest === 'personal'} onClick={() => setDest('personal')}>Personal</Chip>
             {myGroups.map(g => {
               const sel = dest === g.id
               return (
-                <button key={g.id} onClick={() => setDest(g.id)}
-                  style={{ padding:'6px 14px', borderRadius:20, border:`2px solid ${g.color}`, fontFamily:FONT,
-                    background: sel ? g.color : 'transparent', color: sel ? '#fff' : g.color,
-                    fontSize:13, cursor:'pointer', display:'flex', alignItems:'center', gap:6 }}>
+                <Chip key={g.id} color={g.color} on={sel} onClick={() => setDest(g.id)}>
                   <span style={{ width:18, height:18, borderRadius:4, overflow:'hidden',
                     display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:14, flexShrink:0 }}>
                     {isPicture(g.icon)
@@ -8233,7 +8153,7 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
                       : g.emoji}
                   </span>
                   {g.name}
-                </button>
+                </Chip>
               )
             })}
           </div>
@@ -8252,16 +8172,11 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
             textTransform:'uppercase', marginBottom:8 }}>Personal Calendar</div>
           <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
             {[...myCalendars, { id: '__new__', name: 'New calendar', color: null }].map(c => {
-              const sel = calDest === c.id
-              const tint = c.color || colors.text.muted
               return (
-                <button key={c.id} onClick={() => setCalDest(c.id)}
-                  style={{ padding:'6px 14px', borderRadius:20, border:`2px solid ${tint}`, fontFamily:FONT,
-                    background: sel ? tint : 'transparent', color: sel ? '#fff' : tint,
-                    fontSize:13, cursor:'pointer', display:'flex', alignItems:'center', gap:6 }}>
+                <Chip key={c.id} color={c.color} on={calDest === c.id} onClick={() => setCalDest(c.id)}>
                   {c.id === '__new__' && <Plus size={12} weight="bold" />}
                   {c.name}
-                </button>
+                </Chip>
               )
             })}
           </div>
@@ -9171,7 +9086,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         <div style={{ position:'relative' }}>
           <div style={{ width:88, height:88, borderRadius:'50%', background:profile?.color ?? '#6C9BF5',
             display:'flex', alignItems:'center', justifyContent:'center',
-            fontSize:36, color:'#fff', overflow:'hidden',
+            fontSize:36, color:inkOn(profile?.color), overflow:'hidden',
             opacity: photoSaving ? 0.5 : 1, transition:'opacity 0.2s' }}>
             {hasPhoto
               ? <img src={profile.avatar} alt="avatar"
@@ -9202,8 +9117,8 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
           {hasPhoto && (
             <button onClick={removePhoto} disabled={photoSaving}
               style={{ fontSize:12, padding:'5px 14px', borderRadius:8,
-                border:`1px solid #D45F7A`, background:'transparent',
-                color:'#D45F7A', cursor:'pointer', fontFamily:FONT,
+                border:`1px solid ${colors.error}`, background:'transparent',
+                color:colors.error, cursor:'pointer', fontFamily:FONT,
                 opacity: photoSaving ? 0.5 : 1 }}>
               Remove
             </button>
@@ -9214,7 +9129,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
 
         {editing
           ? <input autoFocus style={{ fontSize:18, textAlign:'center', background:'transparent',
-              fontFamily:FONT, border:`1px solid ${colors.border}`, borderRadius:8, padding:'6px 12px',
+              fontFamily:FONT, border:`1px solid ${colors.edge}`, borderRadius:8, padding:'6px 12px',
               color:colors.text.primary, outline:'none' }}
               value={name} onChange={e => setName(e.target.value)} />
           : <span style={{ fontSize:20, color: colors.text.primary }}>{profile?.name ?? 'My Name'}</span>
@@ -9302,7 +9217,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                   onChange={e => setHolidayQuery(e.target.value)}
                   placeholder="Filter countries…"
                   style={{ width:'100%', boxSizing:'border-box', padding:'8px 12px', marginBottom:10,
-                    borderRadius:10, fontSize:13, border:`1px solid ${colors.border}`,
+                    borderRadius:10, fontSize:13, border:`1px solid ${colors.edge}`,
                     background:colors.surface.input, color:colors.text.primary, fontFamily:FONT, outline:'none' }}
                 />
                 <div>
@@ -9439,7 +9354,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                           }}
                           placeholder={deviceDefaultLabel(d)}
                           style={{ fontSize:14, fontFamily:FONT,
-                            background:'transparent', border:`1px solid ${colors.border}`,
+                            background:'transparent', border:`1px solid ${colors.edge}`,
                             borderRadius:8, padding:'8px 10px', color:colors.text.primary, outline:'none' }} />
                         <div style={{ display:'flex', justifyContent:'flex-end', gap:8 }}>
                           <button onClick={e => { e.stopPropagation(); cancelRenameDevice() }}
@@ -9633,11 +9548,11 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                       <input type="password" value={encPw} onChange={e => { setEncPw(e.target.value); setEncErr('') }}
                         placeholder="Backup password"
                         style={{ width:'100%', boxSizing:'border-box', padding:'8px 10px', borderRadius:8, fontSize:13,
-                          border:`1px solid ${colors.border}`, background: colors.surface.base, color: colors.text.primary, fontFamily:FONT, outline:'none' }} />
+                          border:`1px solid ${colors.edge}`, background: colors.surface.base, color: colors.text.primary, fontFamily:FONT, outline:'none' }} />
                       <input type="password" value={encConfirm} onChange={e => { setEncConfirm(e.target.value); setEncErr('') }}
                         placeholder="Confirm password"
                         style={{ width:'100%', boxSizing:'border-box', padding:'8px 10px', borderRadius:8, fontSize:13,
-                          border:`1px solid ${colors.border}`, background: colors.surface.base, color: colors.text.primary, fontFamily:FONT, outline:'none' }} />
+                          border:`1px solid ${colors.edge}`, background: colors.surface.base, color: colors.text.primary, fontFamily:FONT, outline:'none' }} />
                       <div style={{ fontSize:11, color: colors.text.muted, lineHeight:1.4 }}>
                         A forgotten password cannot be recovered.
                       </div>
@@ -9650,7 +9565,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                         </button>
                         <button disabled={autoExportBusy} onClick={saveAutoExportPassword}
                           style={{ flex:1, padding:'7px 10px', borderRadius:8, fontSize:12, cursor:'pointer',
-                            border:'none', background: colors.primary, color:'#fff', fontFamily:FONT }}>
+                            border:'none', background: colors.primary, color:colors.text.onPrimary, fontFamily:FONT }}>
                           Save password
                         </button>
                       </div>
@@ -9754,7 +9669,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
               <input value={plLink} onChange={e => setPlLink(e.target.value)} placeholder="Paste the seeder link"
                 aria-label="Seeder pairing link" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus={!IS_DESKTOP}
                 style={{ flex:1, minWidth:0, padding:'8px 10px', fontSize:12, borderRadius:8, fontFamily:FONT,
-                  border:`1px solid ${colors.border}`, background:'transparent', color: colors.text.primary }} />
+                  border:`1px solid ${colors.edge}`, background:'transparent', color: colors.text.primary }} />
               <button onClick={() => pairAnySeeder(plLink)} disabled={plBusy || !plLink.trim()}
                 style={{ padding:'8px 12px', fontSize:12, borderRadius:8, cursor:'pointer', fontFamily:FONT,
                   border:`1px solid var(--color-accent)`, background:'transparent', color:'var(--color-accent)',
@@ -9782,7 +9697,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
             <div style={{ fontSize:12, color: colors.text.muted, lineHeight:1.5 }}>{personalLine(keyringSt)}</div>
           )}
           {calendarsLine(keyringSt) && (
-            <div style={{ fontSize:12, color: calendarsLine(keyringSt).warn ? '#F5A623' : colors.text.muted, lineHeight:1.5 }}>
+            <div style={{ fontSize:12, color: calendarsLine(keyringSt).warn ? colors.warn : colors.text.muted, lineHeight:1.5 }}>
               {calendarsLine(keyringSt).text}
             </div>
           )}
@@ -9790,7 +9705,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
             <div key={sd.seederKey} style={{ display:'flex', flexDirection:'column', gap:6, padding:'12px 14px',
               borderRadius:10, border:`1px solid ${colors.border}` }}>
               <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-                <ShieldCheck size={16} weight="regular" color="#5DBF8A" style={{ flexShrink:0 }} />
+                <ShieldCheck size={16} weight="regular" color={colors.success} style={{ flexShrink:0 }} />
                 <div style={{ flex:1, minWidth:0, fontSize:12, color: colors.text.primary, fontFamily:'monospace',
                   overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
                   {sd.seederKey.slice(0, 16)}…
@@ -9798,7 +9713,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 {sd.paired && (
                   <button onClick={() => askForgetPlSeeder(sd.seederKey)}
                     style={{ padding:'4px 8px', fontSize:11, borderRadius:8, cursor:'pointer', fontFamily:FONT,
-                      border:'1px solid #e67b7b', background:'transparent', color:'#e67b7b' }}>
+                      border:`1px solid ${colors.error}`, background:'transparent', color:colors.error }}>
                     Stop using
                   </button>
                 )}
@@ -9807,8 +9722,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 const p = plPending[sd.seederKey + ':' + g.groupId]
                 const busyRow = p !== undefined
                 return (
-                  <div key={g.groupId} style={{ display:'flex', alignItems:'center', gap:10, paddingLeft:24,
-                    opacity: g.canChange && !busyRow ? 1 : 0.6 }}>
+                  <div key={g.groupId} style={{ display:'flex', alignItems:'center', gap:10, paddingLeft:24 }}>
                     <div style={{ flex:1, minWidth:0 }}>
                       <div style={{ fontSize:12, color: colors.text.primary }}>{g.name}</div>
                       {g.on && !g.canChange && (
@@ -9818,7 +9732,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                       )}
                     </div>
                     {busyRow && <span style={{ fontSize:11, color: colors.text.muted }}>{p ? 'Adding...' : 'Removing...'}</span>}
-                    <div style={{ pointerEvents: g.canChange && !busyRow ? 'auto' : 'none' }}>
+                    <div style={g.canChange && !busyRow ? undefined : { pointerEvents:'none', opacity:0.6 }}>
                       <Toggle val={busyRow ? p : g.on} accent={colors.primary}
                         onChange={(v) => setPlGroup(sd.seederKey, g.groupId, v)} />
                     </div>
@@ -9844,7 +9758,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                       }}
                       placeholder={bp.seederName || 'Blind peer'}
                       style={{ fontSize:14, fontFamily:FONT,
-                        background:'transparent', border:`1px solid ${colors.border}`,
+                        background:'transparent', border:`1px solid ${colors.edge}`,
                         borderRadius:8, padding:'8px 10px', color:colors.text.primary, outline:'none' }} />
                     <div style={{ fontSize:11, color:colors.text.muted, lineHeight:1.4 }}>
                       A name just for this device. Leave blank to use the seeder’s own name.
@@ -9866,7 +9780,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                   </div>
                 ) : (<>
                 <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-                  <ShieldCheck size={18} weight="regular" color="#5DBF8A" style={{ flexShrink:0 }} />
+                  <ShieldCheck size={18} weight="regular" color={colors.success} style={{ flexShrink:0 }} />
                   <div style={{ flex:1, minWidth:0 }}>
                     <div style={{ fontSize:13, color: colors.text.primary }}>
                       {bp.nickname || 'Seeder'} <span style={{ fontSize:11, color: colors.text.muted }}>(PearCal Seeder)</span>
@@ -9885,7 +9799,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                         accusing the seeder of serving none of them. */}
                     {bp.coverageLabel && (
                       <div style={{ fontSize:11,
-                        color: bp.coverageLabel.tone === 'warn' ? '#e0a458' : colors.text.muted }}>
+                        color: bp.coverageLabel.tone === 'warn' ? colors.warn : colors.text.muted }}>
                         {bp.coverageLabel.text}
                       </div>
                     )}
@@ -9894,7 +9808,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                     <div style={{ display:'flex', gap:6, flexShrink:0 }}>
                       <button onClick={async () => { window.__pearSync?.haptic('medium'); await db.removeBlindPeer?.(bp.pubkey).catch(() => {}); setRemoveBpConfirm(null); loadBlindPeers() }}
                         style={{ padding:'6px 10px', fontSize:12, borderRadius:8, cursor:'pointer', fontFamily:FONT,
-                          border:'1px solid #e67b7b', background:'transparent', color:'#e67b7b' }}>
+                          border:`1px solid ${colors.error}`, background:'transparent', color:colors.error }}>
                         Remove
                       </button>
                       <button onClick={() => setRemoveBpConfirm(null)}
@@ -10112,7 +10026,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                   They sit in <span style={{ fontFamily:'monospace' }}>pearcal/store</span> and aren't
                   freed by the normal Reclaim flow. Purging them is permanent.
                 </div>
-                <div style={{ fontSize:12, fontWeight:500, color:'#d04', background:'rgba(221,0,68,0.08)',
+                <div style={{ fontSize:12, fontWeight:500, color:colors.error, background:colors.destructiveFaint,
                   border:'1px solid rgba(221,0,68,0.3)', borderRadius:8, padding:'10px 12px', marginBottom:14, lineHeight:1.5 }}>
                   ⚠ Reports of sync breakage after sweeping. Some devices have been unable to join new groups afterward, requiring a reinstall. Cause under investigation. Only proceed if you understand the risk and have backups or can rebuild your data.
                 </div>
@@ -10120,7 +10034,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                   Total cores on disk: {sweepReport.totalCores} · reachable: {sweepReport.reachableCount} · groups tracked: {sweepReport.groupCount}
                 </div>
                 {sweepReport.liveWithoutBase?.length > 0 && (
-                  <div style={{ fontSize:12, color:'#d04', background:'rgba(221,0,68,0.08)',
+                  <div style={{ fontSize:12, color:colors.error, background:colors.destructiveFaint,
                     border:'1px solid rgba(221,0,68,0.3)', borderRadius:8, padding:'10px 12px', marginBottom:14 }}>
                     ⚠ {sweepReport.liveWithoutBase.length} live group{sweepReport.liveWithoutBase.length === 1 ? '' : 's'} {sweepReport.liveWithoutBase.length === 1 ? 'is' : 'are'} not loaded yet
                     ({sweepReport.liveWithoutBase.join(', ')}).
@@ -10128,7 +10042,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                   </div>
                 )}
                 {sweepReport.personalWithoutBase && (
-                  <div style={{ fontSize:12, color:'#d04', background:'rgba(221,0,68,0.08)',
+                  <div style={{ fontSize:12, color:colors.error, background:colors.destructiveFaint,
                     border:'1px solid rgba(221,0,68,0.3)', borderRadius:8, padding:'10px 12px', marginBottom:14 }}>
                     ⚠ Multi-device sync is configured but the personal data store hasn't loaded yet.
                     Sweeping now could mistakenly purge sibling-device data. Reopen the app and retry.
@@ -10167,7 +10081,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
             {sweepResult && (
               <>
                 {sweepResult.error ? (
-                  <div style={{ fontSize:13, color:'#d04', textAlign:'center', marginBottom:16 }}>
+                  <div style={{ fontSize:13, color:colors.error, textAlign:'center', marginBottom:16 }}>
                     Error: {sweepResult.error}
                   </div>
                 ) : (
@@ -10182,7 +10096,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                       Purged {sweepResult.purged} core{sweepResult.purged === 1 ? '' : 's'}
                       {sweepResult.dataRangesCleared > 0 ? ` · cleared ${sweepResult.dataRangesCleared} data range${sweepResult.dataRangesCleared === 1 ? '' : 's'}` : ''}
                       {sweepResult.reclaim?.before !== undefined ? <><br />{formatBytes(sweepResult.reclaim.before)} → {formatBytes(sweepResult.reclaim.after)}</> : null}
-                      {sweepResult.purgeErrors?.length > 0 ? <><br /><span style={{ color:'#d04' }}>{sweepResult.purgeErrors.length} error{sweepResult.purgeErrors.length === 1 ? '' : 's'} (first: {sweepResult.purgeErrors[0]})</span></> : null}
+                      {sweepResult.purgeErrors?.length > 0 ? <><br /><span style={{ color:colors.error }}>{sweepResult.purgeErrors.length} error{sweepResult.purgeErrors.length === 1 ? '' : 's'} (first: {sweepResult.purgeErrors[0]})</span></> : null}
                     </div>
                   </>
                 )}
@@ -10309,7 +10223,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
           </div>
         )}
         {reclaimResult?.error && (
-          <div style={{ fontSize:12, color:'#d04', textAlign:'center', padding:'4px 0' }}>
+          <div style={{ fontSize:12, color:colors.error, textAlign:'center', padding:'4px 0' }}>
             Error: {reclaimResult.error}
           </div>
         )}
@@ -10327,7 +10241,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
       <div onClick={() => openPage('account')} style={{ display:'flex', alignItems:'center', gap:14, cursor:'pointer',
         background:colors.surface.card, borderRadius:12, padding:'12px 16px', marginBottom:10 }}>
         <div style={{ width:52, height:52, borderRadius:'50%', background:profile?.color ?? '#6C9BF5', flexShrink:0,
-          display:'flex', alignItems:'center', justifyContent:'center', fontSize:22, color:'#fff', overflow:'hidden' }}>
+          display:'flex', alignItems:'center', justifyContent:'center', fontSize:22, color:inkOn(profile?.color), overflow:'hidden' }}>
           {hasPhoto
             ? <img src={profile.avatar} alt="avatar" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
             : (profile?.name ?? '?').slice(0,1).toUpperCase()}
@@ -10383,7 +10297,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 const h = Number(hStr), m = Number(mStr)
                 if (!isNaN(h) && !isNaN(m)) { window.__pearSync?.haptic('light'); onUpdateProfile({ digestHour: h, digestMinute: m }) }
               }}
-              style={{ padding:'6px 10px', borderRadius:8, fontSize:14, border:`1px solid ${colors.border}`,
+              style={{ padding:'6px 10px', borderRadius:8, fontSize:14, border:`1px solid ${colors.edge}`,
                 background:colors.surface.input, color:colors.text.primary, fontFamily:FONT, appearance:'none' }} /> }),
           settingsRow({ label:'Widget shows upcoming events', sub:'On empty days, list the next few events instead of just tomorrow.',
             right: <Toggle val={profile?.widgetShowUpcoming === true} onChange={v => { onUpdateProfile({ widgetShowUpcoming: v }) }} accent={colors.primary} /> }),
@@ -10459,8 +10373,8 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 <button onClick={() => { setResetMode('full'); setResetError(null) }}
                   style={{ display:'block', width:'100%', textAlign:'left',
                     padding:'14px 16px', borderRadius:12, cursor:'pointer',
-                    border:'1px solid #d04', background:'transparent', fontFamily:FONT }}>
-                  <div style={{ fontSize:14, color:'#d04', marginBottom:3 }}>Start over as a new user</div>
+                    border:`1px solid ${colors.error}`, background:'transparent', fontFamily:FONT }}>
+                  <div style={{ fontSize:14, color:colors.error, marginBottom:3 }}>Start over as a new user</div>
                   <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.5 }}>
                     Everything above, and this device stops being you. It gets a brand new
                     identity, with no way back to the account you are using now. You also leave
@@ -10507,13 +10421,13 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 <input value={resetTyped} onChange={e => setResetTyped(e.target.value)}
                   autoCapitalize="characters" autoCorrect="off" spellCheck={false}
                   style={{ width:'100%', boxSizing:'border-box', padding:'11px 14px', borderRadius:10,
-                    marginBottom:14, border:`1px solid ${colors.border}`, background:'transparent',
+                    marginBottom:14, border:`1px solid ${colors.edge}`, background:'transparent',
                     color:colors.text.primary, fontFamily:FONT, fontSize:14 }} />
               </>
             )}
 
             {resetError && (
-              <div style={{ fontSize:12, color:'#d04', lineHeight:1.5, marginBottom:12 }}>
+              <div style={{ fontSize:12, color:colors.error, lineHeight:1.5, marginBottom:12 }}>
                 {resetError}
               </div>
             )}
@@ -10542,7 +10456,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                     }
                   }}
                   style={{ flex:1, padding:'12px 16px', borderRadius:10, border:'none',
-                    background:'#d04', color:'#fff', fontFamily:FONT, fontSize:14,
+                    background:colors.error, color:colors.text.onPrimary, fontFamily:FONT, fontSize:14,
                     cursor: resetBusy ? 'wait' : 'pointer',
                     opacity: (resetBusy || (resetMode === 'full' && resetTyped.trim().toUpperCase() !== 'RESET')) ? 0.5 : 1 }}>
                   {resetBusy ? 'Resetting…' : resetMode === 'keep' ? 'Clear it' : 'Delete everything'}

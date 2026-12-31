@@ -3,16 +3,16 @@
 // Gold and Warm are the normal look: the colors in src/ui/theme.js and the
 // desktop's token lists. A missing or unknown name means those.
 
-// Phones put dark text on the light shade, desktop white text, so desktop has
-// its own.
+// Light mode has white letters on `light`, dark mode has dark letters on `dark`.
+// Both are readable as text too, on every background below.
 export const ACCENTS = [
-  { value: 'gold',   label: 'Gold',   dark: '#C8922A', light: '#B07D20', desktopLight: '#C8922A' },
-  { value: 'orange', label: 'Orange', dark: '#E97F44', light: '#D1692B', desktopLight: '#BA550D' },
-  { value: 'pink',   label: 'Pink',   dark: '#EB759E', light: '#D36089', desktopLight: '#BB4B75' },
-  { value: 'purple', label: 'Purple', dark: '#AF89EF', light: '#9A73D7', desktopLight: '#865EC1' },
-  { value: 'blue',   label: 'Blue',   dark: '#5C9DF0', light: '#4789D9', desktopLight: '#3273C3' },
-  { value: 'teal',   label: 'Teal',   dark: '#20ADAD', light: '#0D9696', desktopLight: '#0E7F80' },
-  { value: 'green',  label: 'Green',  dark: '#55AD6B', light: '#3D9757', desktopLight: '#258343' },
+  { value: 'gold',   label: 'Gold',   dark: '#C8922A', light: '#8A6219' },
+  { value: 'orange', label: 'Orange', dark: '#E97F44', light: '#A94D0C' },
+  { value: 'pink',   label: 'Pink',   dark: '#EB759E', light: '#AE426A' },
+  { value: 'purple', label: 'Purple', dark: '#AF89EF', light: '#7C51BC' },
+  { value: 'blue',   label: 'Blue',   dark: '#5C9DF0', light: '#2E69B3' },
+  { value: 'teal',   label: 'Teal',   dark: '#20ADAD', light: '#0D7475' },
+  { value: 'green',  label: 'Green',  dark: '#55AD6B', light: '#21763C' },
 ]
 
 export const BACKGROUNDS = [
@@ -22,7 +22,7 @@ export const BACKGROUNDS = [
     light: { base: '#F2F5F8', card: '#FFFFFF', elevated: '#E6EBF1', border: '#DAE0E7', divider: '#E6EAEF' } },
   { value: 'plain', label: 'Plain',
     dark:  { base: '#000000', card: '#121212', elevated: '#1E1E1E', border: '#2A2A2A', divider: '#1F1F1F' },
-    light: { base: '#FFFFFF', card: '#F5F5F5', elevated: '#EAEAEA', border: '#DDDDDD', divider: '#E8E8E8' } },
+    light: { base: '#FFFFFF', card: '#F5F5F5', elevated: '#EBEBEB', border: '#DDDDDD', divider: '#E8E8E8' } },
 ]
 
 export function accentOf (profile) {
@@ -54,7 +54,7 @@ export function phoneColorVars (profile, isDark) {
 // What to change in the desktop's tokens. Its light mode is the other way
 // round from phones: a white page with tinted panels.
 export function desktopColorTokens (profile, isDark) {
-  const accent = accentOf(profile)[isDark ? 'dark' : 'desktopLight']
+  const accent = accentOf(profile)[isDark ? 'dark' : 'light']
   const bg = backgroundOf(profile)[isDark ? 'dark' : 'light']
   if (!bg) return { accent }
   const [page, panel] = isDark ? [bg.base, bg.card] : ['#FFFFFF', bg.base === '#FFFFFF' ? bg.card : bg.base]

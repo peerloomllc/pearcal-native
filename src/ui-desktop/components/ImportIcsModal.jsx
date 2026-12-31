@@ -6,7 +6,7 @@
 // asking.
 
 import { useEffect, useMemo, useState } from 'react'
-import { icsFileGroups, routeIcsImport, fitEvents, MAX_CALENDAR_EVENTS } from '../../ui-shared/index.js'
+import { icsFileGroups, routeIcsImport, fitEvents, MAX_CALENDAR_EVENTS, inkOn } from '../../ui-shared/index.js'
 
 export function ImportIcsModal ({ tokens, events, filename, calName, groups = [], calendars = [], existingEventIds, onImport, onClose }) {
   const memberIds = useMemo(() => new Set(groups.map(g => g.id)), [groups])
@@ -47,7 +47,7 @@ export function ImportIcsModal ({ tokens, events, filename, calName, groups = []
     ...btnBase, padding: '5px 12px',
     display: 'flex', alignItems: 'center', gap: 6,
     background:  selected ? (color ?? tokens.accent) : tokens.bg,
-    color:       selected ? tokens.bg : (color ?? tokens.text),
+    color:       !selected ? tokens.text : color ? inkOn(color) : tokens.bg,
     borderColor: color ?? (selected ? tokens.accent : tokens.border),
   })
 
@@ -129,14 +129,14 @@ export function ImportIcsModal ({ tokens, events, filename, calName, groups = []
               <input value={newCalName} maxLength={60} onChange={e => setNewCalName(e.target.value)}
                 placeholder="Calendar name"
                 style={{ marginTop: 8, width: '100%', padding: '7px 10px', borderRadius: 5, fontSize: 13,
-                  border: `1px solid ${tokens.border}`, background: tokens.bg, color: tokens.text,
+                  border: `1px solid ${tokens.edge}`, background: tokens.bg, color: tokens.text,
                   fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none' }} />
             )}
           </div>
         )}
 
         {left > 0 && (
-          <div style={{ fontSize: 12, color: '#E5484D', marginBottom: 10 }}>
+          <div style={{ fontSize: 12, color: tokens.error, marginBottom: 10 }}>
             This calendar is too large. PearCal imports {MAX_CALENDAR_EVENTS.toLocaleString()} of its events.
           </div>
         )}

@@ -10,6 +10,7 @@
 // the hash by the time they reach the renderer.
 
 import { useEffect, useState } from 'react'
+import { inkOn } from '../../ui-shared/index.js'
 
 export function MemberAvatar ({ avatar, avatarHash, name = '?', color = '#6C9BF5', size = 24, fontSize = 12 }) {
   const isPhoto = typeof avatar === 'string' && avatar.startsWith('data:')
@@ -25,7 +26,7 @@ export function MemberAvatar ({ avatar, avatarHash, name = '?', color = '#6C9BF5
       }}>
         {isPhoto
           ? <img src={avatar} alt={name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          : <span style={{ color: '#fff', fontWeight: 600, fontSize, lineHeight: 1 }}>{(avatar?.trim()) || (name?.trim()?.[0]?.toUpperCase() ?? '?')}</span>}
+          : <span style={{ color: inkOn(color), fontWeight: 600, fontSize, lineHeight: 1 }}>{(avatar?.trim()) || (name?.trim()?.[0]?.toUpperCase() ?? '?')}</span>}
       </div>
     )
   }
@@ -52,7 +53,7 @@ function MemberAvatarByHash ({ avatarHash, fallback, name, color, size, fontSize
     }}>
       {isPhoto
         ? <img src={resolved} alt={name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-        : <span style={{ color: '#fff', fontWeight: 600, fontSize, lineHeight: 1 }}>{(fallback?.trim()) || (name?.trim()?.[0]?.toUpperCase() ?? '?')}</span>}
+        : <span style={{ color: inkOn(color), fontWeight: 600, fontSize, lineHeight: 1 }}>{(fallback?.trim()) || (name?.trim()?.[0]?.toUpperCase() ?? '?')}</span>}
     </div>
   )
 }

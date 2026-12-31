@@ -49,7 +49,7 @@ export function ContextMenu ({ tokens, x, y, items, onClose }) {
             display: 'block', width: '100%', textAlign: 'left',
             padding: '6px 10px', fontSize: 12, fontWeight: 400,
             background: 'transparent', border: 'none',
-            color: it.danger ? '#C0504A' : tokens.text,
+            color: it.danger ? tokens.error : tokens.text,
             cursor: it.disabled ? 'default' : 'pointer',
             opacity: it.disabled ? 0.5 : 1,
             fontFamily: tokens.font, borderRadius: 4,

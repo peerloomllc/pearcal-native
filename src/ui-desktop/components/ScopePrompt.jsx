@@ -1,7 +1,7 @@
 // Which events of a series an edit or a delete applies to.
 export function ScopePrompt ({ tokens, title, danger = false, onChoose, onCancel }) {
   const btn = { padding: '9px 12px', borderRadius: 5, cursor: 'pointer', fontSize: 13, fontFamily: tokens.font,
-    background: tokens.bg, color: danger ? '#C0504A' : tokens.text, border: `1px solid ${tokens.border}` }
+    background: tokens.bg, color: danger ? tokens.error : tokens.text, border: `1px solid ${tokens.border}` }
   return (
     <div onClick={onCancel}
          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 110,
