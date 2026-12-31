@@ -3,10 +3,11 @@
 // the RSVP UI plumbs through saveRsvp + member-id + group-id checks
 // that are lighter to land alongside D7's full Settings/Profile work.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { formatTime, derivedEventColors, leftStripeStyle, eventAddedByName } from '../../ui-shared/index.js'
 import { linksInText, pearLinkLabel, eventLink, openPearLink } from '../../ui-shared/lib/pearLinks.js'
 import { isTimedMultiDay, timedEndDate } from '../../ui-shared/lib/timedSpan.js'
+import { webLink } from '../../ui-shared/lib/linkQuestion.js'
 
 const POPOVER_WIDTH = 260
 
@@ -21,6 +22,7 @@ export function EventInspector ({ tokens, ev, anchor, groupsById, myId, use24h, 
   // in the suite root).
   const links = linksInText(ev.desc)
   const shareLink = ev.isShadow ? null : eventLink((ev.groups ?? [])[0], ev.id)
+  const meetingUrl = webLink(ev.meetingLink)
   const [copied, setCopied] = useState(false)
   async function copyLink () {
     try { await navigator.clipboard?.writeText?.(shareLink) } catch { return }
@@ -42,13 +44,14 @@ export function EventInspector ({ tokens, ev, anchor, groupsById, myId, use24h, 
   }, [onClose])
 
   // Position: try to place to the right of the anchor; if it would overflow
-  // the viewport, place to the left.
+  // the viewport, place to the left. Low down it moves up until it fits.
   const vw = window.innerWidth
-  const vh = window.innerHeight
   let left = anchor.x + 8
   if (left + POPOVER_WIDTH > vw - 16) left = anchor.x - POPOVER_WIDTH - 8
-  let top  = anchor.y
-  if (top + 200 > vh - 16) top = vh - 216
+  const [top, setTop] = useState(anchor.y)
+  useLayoutEffect(() => {
+    setTop(Math.max(16, Math.min(anchor.y, window.innerHeight - 16 - ref.current.offsetHeight)))
+  }, [anchor.y, ev])
 
   const groupNames = (ev.groups ?? [])
     .map(id => groupsById.get(id))
@@ -64,6 +67,13 @@ export function EventInspector ({ tokens, ev, anchor, groupsById, myId, use24h, 
     fontFamily: tokens.font,
     border: `1px solid ${tokens.border}`,
     background: tokens.bg, color: tokens.text,
+  }
+  const linkBtn = {
+    display: 'block', width: '100%', textAlign: 'left', marginBottom: 4,
+    padding: '6px 8px', fontSize: 12, borderRadius: 4, cursor: 'pointer',
+    fontFamily: tokens.font, border: `1px solid ${tokens.border}`,
+    background: tokens.bg, color: tokens.accent ?? tokens.text,
+    overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
   }
 
   return (
@@ -101,6 +111,11 @@ export function EventInspector ({ tokens, ev, anchor, groupsById, myId, use24h, 
           📍 {ev.location}
         </div>
       )}
+      {meetingUrl && (
+        <button onClick={() => sync?.openURL?.(meetingUrl)} title={meetingUrl} style={linkBtn}>
+          {ev.meetingLink.trim().replace(/^https?:\/\//i, '')}
+        </button>
+      )}
       {ev.desc && (
         <div style={{
           fontSize: 12, color: tokens.text, marginBottom: 6,
@@ -110,13 +125,7 @@ export function EventInspector ({ tokens, ev, anchor, groupsById, myId, use24h, 
         </div>
       )}
       {links.map(l => (
-        <button key={l.url} onClick={() => openPearLink(l.url, sync)} title={l.url} style={{
-          display: 'block', width: '100%', textAlign: 'left', marginBottom: 4,
-          padding: '5px 8px', fontSize: 12, borderRadius: 4, cursor: 'pointer',
-          fontFamily: tokens.font, border: `1px solid ${tokens.border}`,
-          background: tokens.bg, color: tokens.accent ?? tokens.text,
-          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        }}>
+        <button key={l.url} onClick={() => openPearLink(l.url, sync)} title={l.url} style={linkBtn}>
           {pearLinkLabel(l)}
         </button>
       ))}
