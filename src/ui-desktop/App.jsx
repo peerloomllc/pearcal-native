@@ -492,13 +492,16 @@ export default function App ({ db, notifs, sync }) {
              creatorId: profile?.id ?? '', rsvpEnabled: false }
   }
 
-  // A repeating event asks which ones to delete first (#257).
+  // Asks first, a repeating event which ones to delete (#257). False when cancelled.
   const [deletePrompt, setDeletePrompt] = useState(null)
   // A repeating event dragged to a new time, waiting for that answer (#516).
   const [dragPrompt, setDragPrompt] = useState(null)
-  function requestDelete (ev) {
-    if (ev.recurrenceId) setDeletePrompt(ev)
-    else deleteEvent(ev.id)
+  async function requestDelete (ev) {
+    if (ev.recurrenceId) { setDeletePrompt(ev); return true }
+    const text = (ev.groups?.length ? 'It will be deleted for everyone in the calendar. ' : '') + 'This cannot be undone.'
+    if (!await ask({ title: 'Delete "' + (ev.title || 'this event') + '"?', text, confirmLabel: 'Delete', danger: true })) return false
+    deleteEvent(ev.id)
+    return true
   }
 
   function buildEventContextItems (ev, anchorX, anchorY) {
@@ -779,7 +782,7 @@ export default function App ({ db, notifs, sync }) {
           use24h={use24h}
           db={db}
           onSave={(ev, opts) => { saveEvent(ev, opts); setModal(null) }}
-          onDelete={() => { requestDelete(modal.initial); setModal(null) }}
+          onDelete={async () => { if (await requestDelete(modal.initial)) setModal(null) }}
           onClose={() => setModal(null)}
         />
       )}
