@@ -67,7 +67,7 @@ export function MonthView ({ tokens, events, groupsById, myRsvps, selectedDate, 
           return (
             <div key={i} style={{
               padding: '6px 0', textAlign: 'center',
-              fontSize: 10, fontWeight: 500, color: tokens.muted,
+              fontSize: 12, fontWeight: 500, color: tokens.muted,
               textTransform: 'uppercase', letterSpacing: '0.06em',
               borderLeft: i > 0 ? `1px solid ${tokens.border}` : 'none',
             }}>
@@ -124,7 +124,8 @@ function WeekRow ({ tokens, cells, today, selectedDate, events, groupsById, myRs
           const isToday = cell.date === today
           const isSelected = cell.date === selectedDate
           return (
-            <div key={cell.date} data-clickable
+            <div key={cell.date} data-clickable role="button"
+              aria-label={new Date(cell.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
               onClick={() => onDayClick(cell.date)}
               onContextMenu={(e) => onCellContextMenu(cell.date, e)}
               style={{
@@ -160,7 +161,7 @@ function WeekRow ({ tokens, cells, today, selectedDate, events, groupsById, myRs
               const colors = derivedEventColors(ev, eventGroups(ev, groupsById))
               const declined = myRsvps[ev.id] === 'declined'
               return (
-                <div key={ev.id} data-event-id={ev.id}
+                <div key={ev.id} data-event-id={ev.id} role="button" tabIndex={0}
                   onClick={(e) => { e.stopPropagation(); interactions.onEventClick?.(ev, e.clientX, e.clientY) }}
                   onContextMenu={(e) => { e.stopPropagation(); e.preventDefault(); interactions.onEventContextMenu?.(ev, e.clientX, e.clientY) }}
                   style={{
@@ -173,7 +174,7 @@ function WeekRow ({ tokens, cells, today, selectedDate, events, groupsById, myRs
                     // fixed LANE_H in half and squishing every chip to a sliver.
                     gridRow: 1,
                     margin: '0 3px', pointerEvents: 'auto', boxSizing: 'border-box',
-                    fontSize: 11, lineHeight: `${LANE_H - 2}px`, padding: '0 6px 0 8px',
+                    fontSize: 12, lineHeight: `${LANE_H - 2}px`, padding: '0 6px 0 8px',
                     // Color lives in a left-edge stripe over a solid surface so
                     // the title stays legible (multi-color events like US
                     // holidays' red/white/blue show all segments in the stripe).
@@ -198,11 +199,11 @@ function WeekRow ({ tokens, cells, today, selectedDate, events, groupsById, myRs
         ))}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)' }}>
           {overflow.map((n, col) => n > 0 ? (
-            <div key={col} data-clickable
+            <div key={col} data-clickable role="button" tabIndex={0}
               onClick={(e) => { e.stopPropagation(); onDayClick(rowDates[col]) }}
               style={{
                 gridColumn: `${col + 1} / ${col + 2}`, pointerEvents: 'auto',
-                fontSize: 10, color: tokens.muted, padding: '0 6px', cursor: 'pointer',
+                fontSize: 12, color: tokens.muted, padding: '0 6px', cursor: 'pointer',
               }}>
               +{n} more
             </div>

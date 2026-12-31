@@ -163,7 +163,7 @@ export function CommandPalette ({ tokens, commands, onJumpToDate, onClose }) {
                   </div>
                   {c.hint && (
                     <div style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       color: isActive ? tokens.bg : tokens.muted,
                       overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                     }}>
@@ -173,7 +173,7 @@ export function CommandPalette ({ tokens, commands, onJumpToDate, onClose }) {
                 </div>
                 {c.shortcut && (
                   <div style={{
-                    fontSize: 11, color: isActive ? tokens.bg : tokens.muted,
+                    fontSize: 12, color: isActive ? tokens.bg : tokens.muted,
                     fontVariantNumeric: 'tabular-nums',
                   }}>
                     {c.shortcut}
@@ -186,7 +186,7 @@ export function CommandPalette ({ tokens, commands, onJumpToDate, onClose }) {
         <div style={{
           display: 'flex', gap: 14, padding: '7px 12px',
           borderTop: `1px solid ${tokens.border}`,
-          fontSize: 11, color: tokens.muted, fontVariantNumeric: 'tabular-nums',
+          fontSize: 12, color: tokens.muted, fontVariantNumeric: 'tabular-nums',
         }}>
           <span>↑↓ navigate</span>
           <span>↵ select</span>

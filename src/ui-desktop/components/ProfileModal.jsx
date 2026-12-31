@@ -66,7 +66,7 @@ export function ProfileModal ({ tokens, profile, updateProfile, onClose }) {
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
+    fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 5,
   }
   const btnBase = {
@@ -127,7 +127,7 @@ export function ProfileModal ({ tokens, profile, updateProfile, onClose }) {
           <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }}
                  onChange={handleFile} />
           {photoErr && (
-            <div style={{ fontSize: 11, color: tokens.error, marginBottom: 6 }}>{photoErr}</div>
+            <div style={{ fontSize: 12, color: tokens.error, marginBottom: 6 }}>{photoErr}</div>
           )}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {AVATAR_SUGGESTIONS.map(em => (

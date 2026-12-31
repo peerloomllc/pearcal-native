@@ -151,7 +151,7 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
               fontWeight: isSelected ? 600 : 400, fontSize: 12,
               cursor: 'pointer', fontFamily: tokens.font,
             }}>
-              <div style={{ fontSize: 11, color: tokens.muted, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              <div style={{ fontSize: 12, color: tokens.muted, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                 {DOW_FULL[new Date(y, mo - 1, dd).getDay()]}
               </div>
               <div style={{ fontSize: 15, fontVariantNumeric: 'tabular-nums', marginTop: 2 }}>{dd}</div>
@@ -171,7 +171,7 @@ export function WeekView ({ tokens, events, groupsById, myRsvps, selectedDate, s
           <div style={{ position: 'relative' }}>
             {Array.from({ length: 24 }, (_, h) => (
               <div key={h} style={{
-                position: 'absolute', top: h * hourH, right: 8, fontSize: 11, color: tokens.muted,
+                position: 'absolute', top: h * hourH, right: 8, fontSize: 12, color: tokens.muted,
                 fontVariantNumeric: 'tabular-nums', paddingTop: 2,
               }}>
                 {formatHour(h, use24h)}
@@ -253,7 +253,7 @@ function AllDayRow ({ tokens, days, today, events, groupsById, myRsvps, interact
                 const colors = derivedEventColors(ev, eventGroups(ev, groupsById))
                 const declined = myRsvps[ev.id] === 'declined'
                 return (
-                  <div key={ev.id} data-event-id={ev.id}
+                  <div key={ev.id} data-event-id={ev.id} role="button" tabIndex={0}
                     onClick={(e) => { e.stopPropagation(); interactions.onEventClick?.(ev, e.clientX, e.clientY) }}
                     onContextMenu={(e) => { e.stopPropagation(); e.preventDefault(); interactions.onEventContextMenu?.(ev, e.clientX, e.clientY) }}
                     style={{
@@ -268,7 +268,7 @@ function AllDayRow ({ tokens, days, today, events, groupsById, myRsvps, interact
                       borderBottomLeftRadius: seg.continuesLeft ? 0 : 3,
                       borderTopRightRadius: seg.continuesRight ? 0 : 3,
                       borderBottomRightRadius: seg.continuesRight ? 0 : 3,
-                      fontSize: 11, fontWeight: 500,
+                      fontSize: 12, fontWeight: 500,
                       whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                       color: declined ? tokens.muted : tokens.text,
                       textDecoration: declined ? 'line-through' : 'none',
@@ -316,18 +316,18 @@ function PositionedEvent ({ ev, col, cols, day, hourH, tokens, groupsById, myRsv
     onDragStart?.(e, ev, hourH)
   }
   function onClick (e) {
-    if (!spans) return
+    if (!spans && e.detail) return // the mouse goes through onMouseDown, a key press comes here
     e.stopPropagation()
     interactions.onEventClick?.(ev, e.clientX, e.clientY)
   }
   function onContextMenu (e) { e.stopPropagation(); e.preventDefault(); interactions.onEventContextMenu?.(ev, e.clientX, e.clientY) }
   return (
-    <div data-event-id={ev.id} onMouseDown={onMouseDown} onClick={onClick} onContextMenu={onContextMenu} style={{
+    <div data-event-id={ev.id} role="button" tabIndex={0} onMouseDown={onMouseDown} onClick={onClick} onContextMenu={onContextMenu} style={{
       position: 'absolute', top, height,
       left: `calc(4px + ${col} * (100% - 6px) / ${cols})`, width: `calc((100% - 6px) / ${cols} - 2px)`,
       background: tokens.surface, border: `1px solid ${tokens.border}`,
       borderRadius: 4, padding: '2px 6px 2px 8px',
-      fontSize: 11, overflow: 'hidden',
+      fontSize: 12, overflow: 'hidden',
       color: declined ? tokens.muted : tokens.text, opacity: isDragged ? 0.7 : 1,
       cursor: isDragged && dragState.mode !== 'move' ? 'ns-resize' : (isDragged ? 'grabbing' : 'pointer'),
       zIndex: isDragged ? 10 : 1,
@@ -340,7 +340,7 @@ function PositionedEvent ({ ev, col, cols, day, hourH, tokens, groupsById, myRsv
         {ev.title}
       </div>
       {height >= 30 && (
-        <div style={{ color: tokens.muted, fontSize: 10, fontVariantNumeric: 'tabular-nums', pointerEvents: 'none' }}>
+        <div style={{ color: tokens.muted, fontSize: 12, fontVariantNumeric: 'tabular-nums', pointerEvents: 'none' }}>
           {slice && !slice.first ? (slice.last ? 'until ' + formatTime(ev.end, use24h) : '') : formatTime(ev.start, use24h)}
         </div>
       )}

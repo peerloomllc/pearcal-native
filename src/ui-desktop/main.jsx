@@ -10,6 +10,7 @@
 
 import { handleInviteLink, buildReinviteLink } from '../invite.js'
 import { isPearcalLink } from '../ui-shared/lib/pearLinks.js'
+import { addPressKeys } from '../ui-shared/lib/pressKeys.js'
 import { createRoot } from 'react-dom/client'
 import { emitter } from '../ui-shared/index.js'
 import App from './App.jsx'
@@ -267,5 +268,6 @@ window.__pearHandleInvite = function(url) {
   window.dispatchEvent(new CustomEvent('pear:pendingJoin', { detail: url }))
 }
 
+addPressKeys()
 const root = createRoot(document.getElementById('root'))
 root.render(<App db={db} notifs={notifs} sync={sync} />)

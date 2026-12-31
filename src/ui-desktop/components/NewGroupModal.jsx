@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { compressImage } from '../lib/imagePicker.js'
 import { QRCodeCanvas } from './QRCode.jsx'
+import { COLOR_NAMES } from '../../ui-shared/lib/colors.js'
 
 const GROUP_COLORS = ['#6C9BF5','#5DBF8A','#E5864A','#D45F7A','#A97FD4','#4BBDCC','#F5C842','#E07B54']
 const GROUP_EMOJIS = ['👨‍👩‍👧‍👦','⚽','📚','🎮','🏋️','🎵','🌿','🐾','✈️','🍕','💼','🎨']
@@ -102,7 +103,7 @@ export function NewGroupModal ({ tokens, profile, sync, db, addGroup, onClose })
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
+    fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 7,
   }
   const btnBase = {
@@ -164,9 +165,9 @@ export function NewGroupModal ({ tokens, profile, sync, db, addGroup, onClose })
               <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }}
                      onChange={handleFile} />
               {iconErr && (
-                <div style={{ fontSize: 11, color: tokens.error, marginBottom: 6 }}>{iconErr}</div>
+                <div style={{ fontSize: 12, color: tokens.error, marginBottom: 6 }}>{iconErr}</div>
               )}
-              <div style={{ fontSize: 11, color: tokens.muted, marginBottom: 6 }}>
+              <div style={{ fontSize: 12, color: tokens.muted, marginBottom: 6 }}>
                 Or pick an emoji:
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
@@ -185,12 +186,12 @@ export function NewGroupModal ({ tokens, profile, sync, db, addGroup, onClose })
               <div style={label}>Color</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {GROUP_COLORS.map(c => (
-                  <button key={c} onClick={() => setColor(c)} style={{
-                    width: 26, height: 26, borderRadius: '50%',
+                  <button key={c} onClick={() => setColor(c)} aria-label={COLOR_NAMES[c]} aria-pressed={color === c} style={{
+                    width: 28, height: 28, borderRadius: '50%',
                     background: c, border: 'none',
                     outline: color === c ? `2px solid ${tokens.text}` : 'none',
                     outlineOffset: 2, cursor: 'pointer',
-                  }} aria-label={'Color ' + c} />
+                  }} />
                 ))}
               </div>
             </div>
@@ -217,9 +218,9 @@ export function NewGroupModal ({ tokens, profile, sync, db, addGroup, onClose })
               <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
                 <QRCodeCanvas value={inviteLink} size={240} tokens={tokens} />
               </div>
-              <textarea readOnly value={inviteLink} rows={3}
+              <textarea readOnly aria-label="Invite link" value={inviteLink} rows={3}
                         onClick={e => e.target.select()}
-                        style={{ ...inputBase, fontFamily: 'ui-monospace, monospace', fontSize: 11, resize: 'none' }} />
+                        style={{ ...inputBase, fontFamily: 'ui-monospace, monospace', fontSize: 12, resize: 'none' }} />
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 18 }}>
               <button onClick={copyLink} style={{ ...btnBase, minWidth: 140 }}>

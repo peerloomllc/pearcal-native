@@ -15,6 +15,7 @@ export function ProfileFooter ({ tokens, profile, onClick, onOpenSettings, onOpe
     }}>
       <div
         data-clickable={onClick ? '' : undefined}
+        {...(onClick && { role: 'button', tabIndex: 0 })}
         onClick={onClick}
         title={onClick ? 'Edit profile' : undefined}
         style={{

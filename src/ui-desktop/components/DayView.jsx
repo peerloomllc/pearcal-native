@@ -145,7 +145,7 @@ export function DayView ({ tokens, events, groupsById, myRsvps, selectedDate, us
               <div style={{
                 position: 'absolute', top: 0, left: 0,
                 width: HOUR_PAD_LEFT, paddingTop: 4, paddingRight: 8, textAlign: 'right',
-                color: tokens.muted, fontSize: 11, fontVariantNumeric: 'tabular-nums',
+                color: tokens.muted, fontSize: 12, fontVariantNumeric: 'tabular-nums',
                 pointerEvents: 'none',
               }}>
                 {formatHour(h, use24h)}
@@ -216,7 +216,7 @@ function PositionedEvent ({ ev, col, cols, day, hourH, tokens, groupsById, myRsv
     onDragStart?.(e, ev, hourH)
   }
   function onClick (e) {
-    if (!spans) return
+    if (!spans && e.detail) return // the mouse goes through onMouseDown, a key press comes here
     e.stopPropagation()
     interactions.onEventClick?.(ev, e.clientX, e.clientY)
   }
@@ -227,7 +227,7 @@ function PositionedEvent ({ ev, col, cols, day, hourH, tokens, groupsById, myRsv
   }
 
   return (
-    <div data-event-id={ev.id} onMouseDown={onMouseDown} onClick={onClick} onContextMenu={onContextMenu}
+    <div data-event-id={ev.id} role="button" tabIndex={0} onMouseDown={onMouseDown} onClick={onClick} onContextMenu={onContextMenu}
       style={{
         position: 'absolute', top, height,
         left: `calc(8px + ${col} * (100% - 12px) / ${cols})`, width: `calc((100% - 12px) / ${cols} - 4px)`,
@@ -251,7 +251,7 @@ function PositionedEvent ({ ev, col, cols, day, hourH, tokens, groupsById, myRsv
       }}>
         {ev.title}
       </div>
-      <div style={{ color: tokens.muted, fontSize: 11, fontVariantNumeric: 'tabular-nums', pointerEvents: 'none' }}>
+      <div style={{ color: tokens.muted, fontSize: 12, fontVariantNumeric: 'tabular-nums', pointerEvents: 'none' }}>
         {spans ? timedRangeLabel(ev, use24h) : <>{formatTime(ev.start, use24h)}{ev.end ? '–' + formatTime(ev.end, use24h) : ''}</>}
       </div>
       {/* The top and bottom 8px are resize handles, with a small grip so
@@ -282,7 +282,7 @@ function EventChip ({ ev, tokens, groupsById, myRsvps, interactions }) {
     interactions.onEventContextMenu?.(ev, e.clientX, e.clientY)
   }
   return (
-    <div data-event-id={ev.id} onClick={onClick} onContextMenu={onContextMenu} style={{
+    <div data-event-id={ev.id} role="button" tabIndex={0} onClick={onClick} onContextMenu={onContextMenu} style={{
       padding: '3px 10px',
       background: tokens.surface, border: `1px solid ${tokens.border}`,
       borderRadius: 4, fontSize: 12, fontWeight: 500,

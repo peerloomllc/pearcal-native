@@ -49,7 +49,7 @@ import {
   parseIcs, icsCalendarName, generateIcs, icsFileGroups, routeIcsImport, fitEvents, MAX_CALENDAR_EVENTS, isEncryptedBackup,
   MAX_COLOR_SEGMENTS,
   eventColors, memberColorFor, memberColorIndexed, derivedEventColors,
-  stripeBackground, leftStripeStyle, dotBackground, inkOn, nameBarStyle,
+  stripeBackground, leftStripeStyle, dotBackground, inkOn, nameBarStyle, COLOR_NAMES,
   expandRecurring, stepRecurrenceDate, fmtDate, parseDate,
   planDeleteFuture, repeatDays, withRepeatDays, moveRepeatDay, sameRepeatDays, firstRepeatDate,
   withBirthdayTitle, parseBirthday, birthdayEvent, listBirthdays, planForeverExtensions,
@@ -266,9 +266,9 @@ function PearLinkRows ({ text }) {
     const Icon = l.kind === 'file' ? FileText : l.kind === 'folder' ? FolderSimple : CalendarBlank
     return (
       <div key={l.url}
-        onClick={e => { e.stopPropagation(); openPearLink(l.url, window.__pearSync) }}
+        role="link" tabIndex={0} onClick={e => { e.stopPropagation(); openPearLink(l.url, window.__pearSync) }}
         style={{ pointerEvents:'auto', display:'flex', alignItems:'center', gap:8,
-          marginTop:6, padding:'8px 10px', borderRadius:8, cursor:'pointer',
+          marginTop:6, padding:'8px 10px', minHeight:44, boxSizing:'border-box', borderRadius:8, cursor:'pointer',
           border:`1px solid ${colors.border}`, background: colors.surface.card }}>
         <Icon size={15} weight="regular" color="var(--color-accent)" style={{ flexShrink: 0 }} />
         <span style={{ fontSize:12, color:colors.primary,
@@ -473,7 +473,7 @@ const dateInputStyle = { ...inputStyle, appearance: 'none', minHeight: 44 }
 // on the gold primary does not — primary takes dark ink via text.onPrimary.
 function Button ({ variant = 'primary', style, children, ...rest }) {
   const base = {
-    width: '100%', padding: '12px', borderRadius: 'var(--radius-lg)',
+    width: '100%', minHeight: 44, padding: '12px', borderRadius: 'var(--radius-lg)',
     border: 'none', fontFamily: FONT, fontSize: 14, cursor: 'pointer',
   }
   const variants = {
@@ -733,7 +733,7 @@ export default function App ({ db, notifs, sync }) {
         message: (
           <>
             {app.name} isn't installed on this device.{' '}
-            <span onClick={() => window.__pearSync?.openURL(app.page)}
+            <span role="link" tabIndex={0} onClick={() => window.__pearSync?.openURL(app.page)}
               style={{ color: colors.primary, textDecoration:'underline', cursor:'pointer' }}>
               Get {app.name}
             </span>
@@ -2102,7 +2102,7 @@ export default function App ({ db, notifs, sync }) {
                   color={isActive ? 'var(--color-accent)' : 'var(--color-muted)'}
                 />
                 <span style={{
-                  fontSize: 10, fontWeight: 500,
+                  fontSize: 12, fontWeight: 500,
                   color: isActive ? 'var(--color-accent)' : 'var(--color-muted)',
                 }}>
                   {t.label}
@@ -2616,14 +2616,30 @@ function Label ({ children }) {
   return <div style={{ fontSize:12, color:colors.text.muted, marginBottom:4, letterSpacing:'0.04em' }}>{children}</div>
 }
 
-function Toggle ({ val, onChange, accent }) {
+// The colors for groups and calendars.
+function ColorDots ({ value, onPick, style }) {
   return (
-    <div onClick={() => { window.__pearSync?.haptic('light'); onChange(!val) }}
+    <div style={{ display:'flex', gap:10, flexWrap:'wrap', ...style }}>
+      {GROUP_COLORS.map(c => (
+        <button key={c} onClick={() => onPick(c)} aria-label={COLOR_NAMES[c]} aria-pressed={value === c}
+          style={{ width:34, height:34, padding:0, borderRadius:'50%', background:c, cursor:'pointer',
+            border: value === c ? `3px solid ${colors.text.primary}` : '3px solid transparent' }} />
+      ))}
+    </div>
+  )
+}
+
+// A box that works like a button (addPressKeys gives it the keys).
+const pressable = onClick => ({ role:'button', tabIndex:0, onClick })
+
+function Toggle ({ val, onChange, accent, label }) {
+  return (
+    <button role="switch" aria-checked={!!val} aria-label={label} onClick={() => onChange(!val)}
       style={{ width:44, height:24, borderRadius:'var(--radius-full)', background: val ? accent : colors.edge,
-        cursor:'pointer', position:'relative', transition:'background 0.2s' }}>
+        border:'none', padding:0, flexShrink:0, cursor:'pointer', position:'relative', transition:'background 0.2s' }}>
       <div style={{ position:'absolute', top:2, left:val?22:2, width:20, height:20,
         borderRadius:'50%', background: !val ? '#fff' : accent.startsWith('#') ? inkOn(accent) : colors.text.onPrimary, transition:'left 0.2s' }} />
-    </div>
+    </button>
   )
 }
 
@@ -2659,10 +2675,10 @@ function GroupFilter ({ groups, selected, setSelected }) {
     background: on ? color : 'transparent',
     color: on ? ink : colors.text.muted, cursor:'pointer' })
   return (
-    <div style={{ display:'flex', gap:6, overflowX:'auto', padding:'0 16px 10px',
+    <div style={{ display:'flex', gap:6, overflowX:'auto', padding:'9px 16px 10px',
       scrollbarWidth:'none', flexShrink:0, alignItems:'center' }}>
       <span style={{ flexShrink:0, display:'flex', alignItems:'center', gap:3,
-        fontSize:11, color:colors.text.muted, letterSpacing:'0.03em' }}>
+        fontSize:12, color:colors.text.muted, letterSpacing:'0.03em' }}>
         <FunnelSimple size={12} weight="bold" /> Group Filter
       </span>
       <button onClick={() => setSelected(new Set())} aria-pressed={selected.size === 0}
@@ -2964,7 +2980,7 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
               style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', gap:2,
                 padding:'6px 0', borderRadius:10, border:'none', cursor:'pointer', fontFamily:FONT,
                 background: isSel ? colors.primary : isToday ? colors.accentFaint : 'transparent' }}>
-              <span style={{ fontSize:11, 
+              <span style={{ fontSize:12, 
                 color: isSel ? colors.text.onPrimary : colors.text.muted }}>{DAYS[d.getDay()].slice(0,1)}</span>
               <span style={{ fontSize:14, fontWeight: isSel || isToday ? 500 : 400,
                 color: isSel ? colors.text.onPrimary : isToday ? colors.primary : colors.text.primary }}>{d.getDate()}</span>
@@ -3011,11 +3027,11 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
                 {bars.map(({ e, c0, c1, lane, cutL, cutR }) => {
                   const cs = derivedEventColors(e, groups)
                   return (
-                    <div key={e.id} onClick={() => { window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...e } }) }}
+                    <div key={e.id} role="button" tabIndex={0} onClick={() => { window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...e } }) }}
                       style={{ position:'absolute', top: lane * 22 + 2, height:20,
                         left: `calc(${c0} * (100% / 7) + 1px)`, width: `calc(${c1 - c0 + 1} * (100% / 7) - 2px)`,
                         borderRadius: `${cutL ? 0 : 6}px ${cutR ? 0 : 6}px ${cutR ? 0 : 6}px ${cutL ? 0 : 6}px`,
-                        ...nameBarStyle(cs, colors.surface.elevated, colors.text.primary), fontSize:11, fontWeight:500,
+                        ...nameBarStyle(cs, colors.surface.elevated, colors.text.primary), fontSize:12, fontWeight:500,
                         padding:'2px 6px', overflow:'hidden', whiteSpace:'nowrap', textOverflow:'ellipsis', cursor:'pointer' }}>
                       {e.title}
                     </div>
@@ -3029,7 +3045,7 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
                 <div key={h} data-hour={h} style={{ position:'absolute', top: h * HOUR_H, left:0, right:0, height:HOUR_H,
                   borderTop:`1px solid ${colors.border}` }}>
                   <span style={{ position:'absolute', left:0, top:2, width:GUTTER - 4, textAlign:'right',
-                    fontSize:10, color:colors.text.muted }}>{h === 0 ? '' : formatHour(h)}</span>
+                    fontSize:12, color:colors.text.muted }}>{h === 0 ? '' : formatHour(h)}</span>
                 </div>
               ))}
               {weekDays.map((ds, col) => {
@@ -3059,13 +3075,13 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
                     {placed.map(({ e, top, height, c }) => {
                       const cs = derivedEventColors(e, groups)
                       return (
-                        <div key={e.id} data-event-id={e.id} {...dnd.bind(e, [-col, 6 - col])}
+                        <div key={e.id} data-event-id={e.id} role="button" tabIndex={0} {...dnd.bind(e, [-col, 6 - col])}
                           onClick={ev => { ev.stopPropagation(); if (dnd.justDragged()) return; window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...e } }) }}
                           style={{ position:'absolute', top, height, left: `calc(${c} * 100% / ${n} + 1px)`, width: `calc(100% / ${n} - 2px)`,
                             opacity: dnd.drag?.id === e.id ? 0.35 : 1, WebkitTouchCallout:'none',
                             borderRadius:4, overflow:'hidden', cursor:'pointer', animation:'pearFadeIn 200ms ease',
                             background: (cs[0] ?? e.color) + '55', ...leftStripeStyle(cs, 2),
-                            padding:'1px 2px 1px 4px', fontSize:10, fontWeight:500, lineHeight:1.2,
+                            padding:'1px 2px 1px 4px', fontSize:12, fontWeight:500, lineHeight:1.2,
                             color:colors.text.primary, wordBreak:'break-word' }}>
                           {e.title}
                         </div>
@@ -3081,7 +3097,7 @@ function WeekView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, tod
                         <div style={{ position:'absolute', top: gTop, height: gH, left:1, right:1, zIndex:30,
                           borderRadius:4, overflow:'hidden', pointerEvents:'none',
                           background: cs[0] ?? dragEv.color, boxShadow:'0 4px 12px rgba(0,0,0,0.35)',
-                          padding:'1px 2px 1px 4px', fontSize:10, fontWeight:600, lineHeight:1.2, color:inkOn(cs[0]) }}>
+                          padding:'1px 2px 1px 4px', fontSize:12, fontWeight:600, lineHeight:1.2, color:inkOn(cs[0]) }}>
                           {formatTime(ghost.start, use24h)}
                           <div style={{ fontWeight:500, wordBreak:'break-word' }}>{dragEv.title}</div>
                         </div>
@@ -3203,7 +3219,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
               style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', gap:2,
                 padding:'6px 0', borderRadius:10, border:'none', cursor:'pointer', fontFamily:FONT,
                 background: isSel ? colors.primary : isToday ? colors.accentFaint : 'transparent' }}>
-              <span style={{ fontSize:11, 
+              <span style={{ fontSize:12, 
                 color: isSel ? colors.text.onPrimary : colors.text.muted }}>{DAYS[d.getDay()].slice(0,1)}</span>
               <span style={{ fontSize:14, fontWeight: isSel || isToday ? 500 : 400,
                 color: isSel ? colors.text.onPrimary : isToday ? colors.primary : colors.text.primary }}>{d.getDate()}</span>
@@ -3216,7 +3232,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
 
       {/* All-day events */}
       {allDayEvents.length > 0 && (
-        <div style={{ padding:'0 16px 8px', maxHeight:80, overflowY:'auto' }}>
+        <div style={{ padding:'0 16px 8px', maxHeight:114, overflowY:'auto' }}>
           {allDayEvents.slice(0, 3).map(ev => {
             const isShadow = !!ev.isShadow
             const shadowEditable = isShadow && ev.creatorId && ev.creatorId === myProfileId
@@ -3224,7 +3240,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
             const cs = derivedEventColors(ev, groups)
             return (
             <div key={ev.id} data-event-id={ev.id} onClick={() => { if (isShadow && !shadowEditable) return; window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...ev } }) }}
-              style={{ padding:'4px 10px 4px 14px', borderRadius:8, marginBottom:4,
+              role="button" tabIndex={0} style={{ padding:'4px 10px 4px 14px', minHeight:44, boxSizing:'border-box', display:'flex', alignItems:'center', borderRadius:8, marginBottom:4,
                 cursor: (isShadow && !shadowEditable) ? 'default' : 'pointer',
                 fontStyle: isShadow ? 'italic' : 'normal',
                 backgroundColor: (cs[0] ?? ev.color) + (isShadow ? '22' : '55'),
@@ -3248,7 +3264,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
               style={{ position:'absolute', top: h * HOUR_H, left:0, right:0, height: HOUR_H,
                 borderBottom: `1px solid ${colors.border}`, cursor:'pointer',
                 display:'flex', alignItems:'flex-start' }}>
-              <span style={{ fontSize:11, color:colors.text.muted, width:48,
+              <span style={{ fontSize:12, color:colors.text.muted, width:48,
                 textAlign:'right', paddingRight:8, paddingTop:2, flexShrink:0 }}>
                 {formatHour(h)}
               </span>
@@ -3265,7 +3281,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
             const creatorName = isShadow ? shadowCreatorName(ev, groups) : null
             const cs = derivedEventColors(ev, groups)
             return (
-              <div key={ev.id} data-event-id={ev.id} {...dnd.bind(ev)}
+              <div key={ev.id} data-event-id={ev.id} role="button" tabIndex={0} {...dnd.bind(ev)}
                 onClick={(e) => { e.stopPropagation(); if (dnd.justDragged()) return; if (isShadow && !shadowEditable) return; window.__pearSync?.haptic('light'); setModal({ mode:'edit', event:{ ...ev } }) }}
                 style={{ position:'absolute', top, height: Math.max(height, 30), animation:'pearFadeIn 200ms ease',
                   WebkitTouchCallout:'none',
@@ -3275,18 +3291,18 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
                   backgroundColor: (cs[0] ?? ev.color) + (isShadow ? '22' : '55'),
                   ...leftStripeStyle(cs, 3),
                   zIndex:10, display:'flex', gap:0 }}>
-                <div style={{ flex:1, minWidth:0, padding:'4px 8px 4px 12px' }}>
-                  <div style={{ fontSize:12, fontWeight:600, color: colors.text.primary, lineHeight:'1.3' }}>{ev.title}
+                <div style={{ flex:1, minWidth:0, padding: height < 36 ? '1px 8px 0 12px' : '4px 8px 4px 12px', lineHeight:1.2 }}>
+                  <div style={{ fontSize:12, fontWeight:600, color: colors.text.primary }}>{ev.title}
                     {isShadow && creatorName ? <span style={{ fontWeight:400 }}> — {creatorName}</span> : null}
                   </div>
-                  <div style={{ fontSize:11, color:colors.text.primary }}>
+                  <div style={{ fontSize:12, color:colors.text.primary }}>
                     {isTimedMultiDay(ev) ? timedRangeLabel(ev, use24h) : <>{formatTime(ev.start, use24h)}{ev.end ? ` – ${formatTime(ev.end, use24h)}` : ''}</>}
                   </div>
                   {ev.meetingLink && (
-                    <div onClick={e2 => { e2.stopPropagation(); openWebLink(ev.meetingLink) }}
+                    <div role="link" tabIndex={0} onClick={e2 => { e2.stopPropagation(); openWebLink(ev.meetingLink) }}
                       style={{ display:'flex', alignItems:'center', gap:3, marginTop:2, cursor:'pointer', minWidth:0 }}>
                       <ArrowSquareOut size={10} weight="regular" color={colors.text.primary} style={{ flexShrink:0 }} />
-                      <span style={{ fontSize:10, color:colors.text.primary, textDecoration:'underline',
+                      <span style={{ fontSize:12, color:colors.text.primary, textDecoration:'underline',
                         overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
                         {ev.meetingLink.trim().replace(/^https?:\/\//, '')}
                       </span>
@@ -3296,7 +3312,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
                 {ev.location && (
                   <>
                     <div style={{ width:1, background:colors.border, flexShrink:0, marginTop:4, marginBottom:4 }} />
-                    <div onClick={e2 => { e2.stopPropagation(); window.__pearSync?.openURL('geo:0,0?q=' + encodeURIComponent(ev.location)) }}
+                    <div role="link" tabIndex={0} aria-label={'Map: ' + ev.location} onClick={e2 => { e2.stopPropagation(); window.__pearSync?.openURL('geo:0,0?q=' + encodeURIComponent(ev.location)) }}
                       style={{ width:56, display:'flex', alignItems:'center', justifyContent:'center',
                         cursor:'pointer', flexShrink:0, padding:'0 4px' }}>
                       <MapPin size={11} weight="regular" color={colors.text.primary} style={{ flexShrink:0 }} />
@@ -3320,7 +3336,7 @@ function DayView ({ selectedDate, setSelectedDate, weekStart, eventsOnDate, toda
                 borderRadius:8, overflow:'hidden', background: cs[0] ?? dragEv.color,
                 boxShadow:'0 4px 12px rgba(0,0,0,0.35)', padding:'4px 8px 4px 12px', color:inkOn(cs[0]) }}>
                 <div style={{ fontSize:12, fontWeight:600, lineHeight:'1.3' }}>{dragEv.title}</div>
-                <div style={{ fontSize:11 }}>{formatTime(ghost.start, use24h)}{ghost.end ? ` – ${formatTime(ghost.end, use24h)}` : ''}</div>
+                <div style={{ fontSize:12 }}>{formatTime(ghost.start, use24h)}{ghost.end ? ` – ${formatTime(ghost.end, use24h)}` : ''}</div>
               </div>
             )
           })()}
@@ -3454,13 +3470,13 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
     <div style={{ display:'flex', flexDirection:'column', height:'100%', position:'relative', background: colors.surface.base }}>
       <div style={{ padding:'12px 16px 8px', display:'flex', alignItems:'center', gap:8,
         borderBottom:`1px solid ${colors.border}`, flexShrink:0 }}>
-        <button onClick={onExit} style={iconBtn}><ArrowLeft size={18} weight="regular" /></button>
+        <button onClick={onExit} aria-label="Back" style={iconBtn}><ArrowLeft size={18} weight="regular" /></button>
         <span style={{ fontSize:15, color: colors.text.primary }}>Full-Month Grid</span>
       </div>
       <div style={{ display:'grid', gridTemplateColumns:'repeat(7,1fr)', padding:'6px 8px',
         borderBottom:`1px solid ${colors.border}`, flexShrink:0 }}>
         {dayHeaders.map(d => (
-          <div key={d} style={{ textAlign:'center', fontSize:11, color:colors.text.muted }}>{d}</div>
+          <div key={d} style={{ textAlign:'center', fontSize:12, color:colors.text.muted }}>{d}</div>
         ))}
       </div>
       <div ref={scrollRef} onScroll={onScroll}
@@ -3511,7 +3527,7 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
                   {placed.map((p, i) => {
                     const cs = derivedEventColors(p.event, groups)
                     return (
-                      <div key={p.event.id + '_' + i}
+                      <div key={p.event.id + '_' + i} role="button" tabIndex={0}
                         onClick={e => { e.stopPropagation(); window.__pearSync?.haptic('light'); onEventTap(p.event) }}
                         style={{ position:'absolute',
                           left: `calc(${(p.startCol / 7) * 100}% + 2px)`,
@@ -3519,7 +3535,7 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
                           top: p.lane * 18,
                           height: 16, borderRadius: 4,
                           ...nameBarStyle(cs, colors.surface.elevated, colors.text.primary),
-                          fontSize: 10, fontWeight: 500, lineHeight:'16px',
+                          fontSize: 12, fontWeight: 500, lineHeight:'16px',
                           padding:'0 5px', overflow:'hidden', whiteSpace:'nowrap', textOverflow:'ellipsis',
                           pointerEvents:'auto', cursor:'pointer',
                           borderTopLeftRadius: p.continuesLeft ? 0 : 4,
@@ -3535,7 +3551,7 @@ function FullGridView ({ weekStart, events, todayStr, filterGroupIds, closeFullG
                     <div key={'ov_' + col} style={{ position:'absolute',
                       left: `${(col / 7) * 100}%`, width: `${100 / 7}%`,
                       top: MAX_LANES * 18, height: 14,
-                      fontSize: 9, fontWeight: 500, color: colors.text.muted, textAlign:'center',
+                      fontSize: 12, fontWeight: 500, color: colors.text.muted, textAlign:'center',
                       pointerEvents:'none' }}>
                       +{n}
                     </div>
@@ -3702,7 +3718,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
     boxShadow:'0 8px 24px rgba(0,0,0,0.3)', border:`1px solid ${colors.border}` }
 
   const pickBtn = active => ({
-    padding:'7px 4px', borderRadius:8, border:'none', fontSize:12,
+    minHeight:44, padding:'7px 4px', borderRadius:8, border:'none', fontSize:13,
     cursor:'pointer', fontFamily:FONT, fontWeight:active ? 500 : 400,
     background:active ? colors.primary : 'transparent',
     color:active ? colors.text.onPrimary : colors.text.primary,
@@ -3720,8 +3736,8 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
     <div style={{ display:'flex', flexDirection:'column', height:'100%', position:'relative' }}>
     <div style={{ padding:'0 16px 8px', flexShrink:0 }}>
       {/* Nav header */}
-      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'12px 0 8px' }}>
-        <button onClick={prev} style={iconBtn}><CaretLeft size={18} weight="regular" /></button>
+      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'12px 0 13px' }}>
+        <button onClick={prev} aria-label={'Previous ' + calView} style={iconBtn}><CaretLeft size={18} weight="regular" /></button>
         {calView === 'month' ? (
         <div style={{ display:'flex', gap:4, alignItems:'center' }}>
           {/* Month picker */}
@@ -3776,14 +3792,15 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
               })()}
         </span>
         )}
-        <button onClick={next} style={iconBtn}><CaretRight size={18} weight="regular" /></button>
+        <button onClick={next} aria-label={'Next ' + calView} style={iconBtn}><CaretRight size={18} weight="regular" /></button>
       </div>
 
       {/* View toggle */}
       <div style={{ display:'flex', margin:'0 0 10px', borderRadius:10,
-        border:`1px solid ${colors.border}`, overflow:'hidden' }}>
-        {['month','week','day'].map(v => (
-          <button key={v} onClick={() => setCalView(v)} style={{
+        border:`1px solid ${colors.border}` }}>
+        {['month','week','day'].map((v, i) => (
+          <button key={v} onClick={() => setCalView(v)} aria-pressed={calView === v} style={{
+            borderRadius: `${i ? 0 : 9}px ${i < 2 ? 0 : 9}px ${i < 2 ? 0 : 9}px ${i ? 0 : 9}px`,
             flex:1, padding:'6px 0', fontSize:13, fontWeight:calView === v ? 500 : 400,
             fontFamily:FONT, border:'none', cursor:'pointer',
             background: calView === v ? colors.primary : 'transparent',
@@ -3879,7 +3896,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
 
       {calView === 'month' && (<>
       {/* Static date header + add button */}
-      <div style={{ padding:'8px 16px 8px', borderTop:'1px solid ' + colors.border,
+      <div style={{ padding:'8px 16px 6px', borderTop:'1px solid ' + colors.border,
         display:'flex', alignItems:'center', justifyContent:'space-between', flexShrink:0 }}>
         <span style={{ fontWeight:500, fontSize:15, color: colors.text.primary,
           minWidth:0, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
@@ -3887,7 +3904,7 @@ function CalendarTab ({ viewDate, setViewDate, calDays, selectedDate, setSelecte
           {selectedDate && new Date(selectedDate + 'T12:00:00').toLocaleDateString('en-US',
             { weekday:'short', month:'short', day:'numeric' })}
           {selectedDate < todayStr &&
-            <span style={{ fontSize:11, color:colors.text.muted, fontWeight:400, marginLeft:8 }}>past</span>}
+            <span style={{ fontSize:12, color:colors.text.muted, fontWeight:400, marginLeft:8 }}>past</span>}
         </span>
         <div style={{ display:'flex', gap:8, flexShrink:0, marginLeft:8 }}>
           {onOpenCalendars && (
@@ -4166,7 +4183,7 @@ function DragTipModal ({ onDismiss }) {
           {hours.map((h, i) => (
             <div key={h} style={{ position:'absolute', left:0, right:0, top: i * 40, height:40,
               borderTop: i ? `1px solid ${colors.border}` : 'none' }}>
-              <span style={{ position:'absolute', left:6, top:3, fontSize:10, color:colors.text.muted }}>{h}</span>
+              <span style={{ position:'absolute', left:6, top:3, fontSize:12, color:colors.text.muted }}>{h}</span>
             </div>
           ))}
           <div style={{ position:'absolute', left:46, right:10, borderRadius:6, background:'var(--color-accent)',
@@ -4232,7 +4249,7 @@ function BirthdaysSection ({ events, saveEvent, deleteEventSeries }) {
             <Cake size={18} weight="regular" color="var(--color-accent)" style={{ flexShrink:0 }} />
             <div style={{ flex:1, minWidth:0 }}>
               <div style={{ fontSize:13, color:colors.text.primary }}>{b.birthday.name}</div>
-              <div style={{ fontSize:11, color:colors.text.muted }}>
+              <div style={{ fontSize:12, color:colors.text.muted }}>
                 {b.birthday.day} {MONTHS[b.birthday.month - 1]}{b.birthday.year ? ' ' + b.birthday.year : ''}
                 {b.birthday.year ? ' · turns ' + (Number(b.next.slice(0, 4)) - b.birthday.year) + ' on ' + Number(b.next.slice(8, 10)) + ' ' + MONTHS[Number(b.next.slice(5, 7)) - 1] + ' ' + b.next.slice(0, 4) : ''}
               </div>
@@ -4251,18 +4268,18 @@ function BirthdaysSection ({ events, saveEvent, deleteEventSeries }) {
           <div style={{ display:'flex', flexDirection:'column', gap:8, paddingTop:4 }}>
             <input value={name} onChange={e => { setName(e.target.value); setErr('') }} placeholder="Name" style={field} />
             <div style={{ display:'flex', gap:8 }}>
-              <select value={day} onChange={e => { setDay(e.target.value); setErr('') }} style={{ ...field, flex:'0 0 64px', minWidth:0 }}>
+              <select aria-label="Day" value={day} onChange={e => { setDay(e.target.value); setErr('') }} style={{ ...field, flex:'0 0 64px', minWidth:0 }}>
                 <option value="">Day</option>
                 {Array.from({ length: 31 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
               </select>
-              <select value={month} onChange={e => { setMonth(e.target.value); setErr('') }} style={{ ...field, flex:1, minWidth:0 }}>
+              <select aria-label="Month" value={month} onChange={e => { setMonth(e.target.value); setErr('') }} style={{ ...field, flex:1, minWidth:0 }}>
                 <option value="">Month</option>
                 {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
               </select>
               <input value={year} onChange={e => { setYear(e.target.value.replace(/\D/g, '').slice(0, 4)); setErr('') }}
                 placeholder="Year" inputMode="numeric" style={{ ...field, flex:'0 0 64px', minWidth:0 }} />
             </div>
-            <div style={{ fontSize:11, color:colors.text.muted }}>The year is optional. With it, the calendar shows the age.</div>
+            <div style={{ fontSize:12, color:colors.text.muted }}>The year is optional. With it, the calendar shows the age.</div>
             {err && <div style={{ fontSize:12, color:colors.error }}>{err}</div>}
             <div style={{ display:'flex', gap:12, justifyContent:'flex-end' }}>
               <button onClick={() => { setAdding(false); setErr('') }} style={{ ...LINKBTN, color:colors.text.muted }}>Cancel</button>
@@ -4843,9 +4860,9 @@ function PairingHostModal ({ data, onRegenerate, onCancel }) {
               On the other device, open PearCal and tap <b>I already use PearCal → Pair with another device</b>. If it is already set up: <b>Settings → Linked devices → Scan a pairing code</b>.
             </div>
             {qrError
-              ? <div style={{ fontSize:11, color:'red' }}>QR error: {qrError}</div>
+              ? <div style={{ fontSize:12, color:'red' }}>QR error: {qrError}</div>
               : <canvas ref={canvasRef} style={{ borderRadius:8 }} />}
-            <div style={{ fontSize:10, color:colors.text.muted, textAlign:'center',
+            <div style={{ fontSize:12, color:colors.text.muted, textAlign:'center',
               wordBreak:'break-all', fontFamily:'monospace', maxWidth:260, lineHeight:1.4 }}>{link}</div>
             <button data-haptic="success" onClick={copyLink}
               style={{ ...pillBtn, padding:'8px 20px', fontSize:12 }}>
@@ -4896,9 +4913,9 @@ function QRModal ({ link, onClose }) {
       <div style={{ padding:'20px', display:'flex', flexDirection:'column',
         alignItems:'center', gap:16 }}>
         {qrError
-          ? <div style={{ fontSize:11, color:'red' }}>QR error: {qrError}</div>
+          ? <div style={{ fontSize:12, color:'red' }}>QR error: {qrError}</div>
           : <canvas ref={canvasRef} style={{ borderRadius:8 }} />}
-        <div style={{ fontSize:11, color:colors.text.muted, textAlign:'center',
+        <div style={{ fontSize:12, color:colors.text.muted, textAlign:'center',
           wordBreak:'break-all' }}>{link}</div>
       </div>
     </BottomSheet>
@@ -4923,7 +4940,8 @@ function EventCard ({ ev, onClick, compact, isPast, use24h, myRsvpStatus, myProf
         ...leftStripeStyle(derivedEventColors(ev, groups), 4), marginBottom:compact ? 0 : 8,
         fontStyle: isShadow ? 'italic' : 'normal' }}>
       <div style={{ flex:1, minWidth:0 }}>
-        <div style={{ fontSize:compact ? 13 : 15, color: isPast || isDeclined || isShadow ? colors.text.muted : colors.text.primary,
+        <div {...(isShadow && !shadowEditable ? {} : { role:'button', tabIndex:0 })}
+          style={{ fontSize:compact ? 13 : 15, color: isPast || isDeclined || isShadow ? colors.text.muted : colors.text.primary,
           textDecoration: isDeclined ? 'line-through' : 'none' }}>
           {showRsvpPill && myRsvpStatus === 'going' && <span style={{ color:colors.success, marginRight:6 }}>✓</span>}
           {showRsvpPill && myRsvpStatus === 'declined' && <span style={{ color:colors.error, marginRight:6 }}>✗</span>}
@@ -4943,12 +4961,12 @@ function EventCard ({ ev, onClick, compact, isPast, use24h, myRsvpStatus, myProf
           {compact && ` · ${new Date(ev.date + 'T12:00:00').toLocaleDateString('en-US',
             { month:'short', day:'numeric' })}`}
         </div>
-        {addedBy ? <div style={{ fontSize:11, color:colors.text.muted, marginTop:2 }}>Added by {addedBy}</div> : null}
+        {addedBy ? <div style={{ fontSize:12, color:colors.text.muted, marginTop:2 }}>Added by {addedBy}</div> : null}
         {!compact && ev.meetingLink ? (
-          <div onClick={e => { e.stopPropagation(); openWebLink(ev.meetingLink) }}
-            style={{ display:'flex', alignItems:'center', gap:4, marginTop:4, cursor:'pointer', minWidth:0 }}>
+          <div role="link" tabIndex={0} onClick={e => { e.stopPropagation(); openWebLink(ev.meetingLink) }}
+            style={{ display:'flex', alignItems:'center', gap:4, minHeight:44, margin:'-6px 0', cursor:'pointer', minWidth:0 }}>
             <ArrowSquareOut size={12} weight="regular" color="var(--color-accent)" style={{ flexShrink:0 }} />
-            <span style={{ fontSize:11, color:colors.primary, textDecoration:'underline',
+            <span style={{ fontSize:12, color:colors.primary, textDecoration:'underline',
               overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
               {ev.meetingLink.trim().replace(/^https?:\/\//, '')}
             </span>
@@ -4964,11 +4982,11 @@ function EventCard ({ ev, onClick, compact, isPast, use24h, myRsvpStatus, myProf
       {!compact && ev.location ? (
         <>
           <div style={{ width:1, background:colors.border, alignSelf:'stretch', marginTop:2, marginBottom:2, flexShrink:0 }} />
-          <div onClick={e => { e.stopPropagation(); window.__pearSync?.openURL('geo:0,0?q=' + encodeURIComponent(ev.location)) }}
-            style={{ width:96, display:'flex', alignItems:'center', justifyContent:'center',
+          <div role="link" tabIndex={0} aria-label={'Map: ' + ev.location} onClick={e => { e.stopPropagation(); window.__pearSync?.openURL('geo:0,0?q=' + encodeURIComponent(ev.location)) }}
+            style={{ width:96, alignSelf:'stretch', minHeight:44, margin:'-6px 0', display:'flex', alignItems:'center', justifyContent:'center',
               cursor:'pointer', flexShrink:0, padding:'0 6px', gap:4 }}>
             <MapPin size={13} weight="regular" color="var(--color-muted)" style={{ flexShrink: 0 }} />
-            <div style={{ fontSize:11, color:colors.primary, textDecoration:'underline',
+            <div style={{ fontSize:12, color:colors.primary, textDecoration:'underline',
               textAlign:'left', lineHeight:'1.35',
               overflow:'hidden', display:'-webkit-box', WebkitLineClamp:3, WebkitBoxOrient:'vertical' }}>
               {ev.location}
@@ -5126,15 +5144,15 @@ function RemindersEditor ({ reminders, setReminders }) {
         const amount = inCustom ? deriveCustomAmountFromMinutes(val) : 1
         const unit   = inCustom ? deriveCustomUnitFromMinutes(val)   : 'hours'
         return (
-          <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
+          <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
             {inCustom ? (
               <>
-                <input type="number" min={1} max={REMINDER_MAX_MINUTES} inputMode="numeric"
+                <input type="number" aria-label="Reminder, how long before" min={1} max={REMINDER_MAX_MINUTES} inputMode="numeric"
                   style={{ ...inp, flex: '0 0 80px' }}
                   value={amountDraft[idx] !== undefined ? amountDraft[idx] : String(amount)}
                   onChange={e => handleAmountInput(idx, e.target.value, unit)}
                   onBlur={() => handleAmountBlur(idx)} />
-                <select style={{ ...inp, flex: 1 }} value={unit}
+                <select aria-label="Reminder, unit of time" style={{ ...inp, flex: 1 }} value={unit}
                   onChange={e => handleUnitChange(idx, amount, e.target.value)}>
                   <option value="minutes">min before</option>
                   <option value="hours">hr before</option>
@@ -5143,7 +5161,7 @@ function RemindersEditor ({ reminders, setReminders }) {
                 </select>
               </>
             ) : (
-              <select
+              <select aria-label="Reminder"
                 style={{ ...inp, flex: 1 }}
                 value={val}
                 onChange={e => handleSelectChange(idx, e.target.value)}>
@@ -5156,7 +5174,7 @@ function RemindersEditor ({ reminders, setReminders }) {
                 <option value="__custom__">Custom…</option>
               </select>
             )}
-            <button onClick={() => removeReminder(idx)}
+            <button onClick={() => removeReminder(idx)} aria-label="Remove reminder"
               style={{ background: 'none', border: 'none', cursor: 'pointer',
                 color: colors.text.muted, fontSize: 18, padding: '0 4px', lineHeight: 1 }}>
               ×
@@ -5167,7 +5185,7 @@ function RemindersEditor ({ reminders, setReminders }) {
       {reminders.length < 3 && (
         <button onClick={addReminder}
           style={{ background: 'none', border: `1px dashed ${colors.border}`, borderRadius: 10,
-            color: colors.text.muted, fontSize: 13, padding: '8px 12px',
+            color: colors.text.muted, fontSize: 13, padding: '8px 12px', minHeight: 44,
             cursor: 'pointer', width: '100%', fontFamily: FONT }}>
           + Add reminder
         </button>
@@ -5437,8 +5455,8 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               <Label>Your Response</Label>
               <div style={{ display:'flex', gap:8 }}>
                 {[['going','Going'],['declined','Decline']].map(([val, label]) => (
-                  <button key={val} onClick={() => respondRsvp(val)}
-                    style={{ flex:1, padding:'10px 0', borderRadius:10, fontSize:14, 
+                  <button key={val} onClick={() => respondRsvp(val)} aria-pressed={myRsvp === val}
+                    style={{ flex:1, minHeight:44, padding:'10px 0', borderRadius:10, fontSize:14, 
                       cursor:'pointer',
                       border:'1.5px solid ' + (myRsvp === val ? (val === 'going' ? colors.success : colors.error) : colors.border),
                       background: myRsvp === val ? (val === 'going' ? colors.success : colors.error) : 'transparent',
@@ -5481,7 +5499,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               </button>
             )}
           </div>
-          <button onClick={() => bsCloseRef.current?.()} style={{ ...iconBtn, fontSize:20, justifySelf:'end' }}>✕</button>
+          <button onClick={() => bsCloseRef.current?.()} aria-label="Close" style={{ ...iconBtn, fontSize:20, justifySelf:'end' }}>✕</button>
         </div>
         <div style={{ padding:'0 20px 24px', display:'flex', flexDirection:'column', gap:14,
           animation: 'pearFadeUp 150ms var(--easing) both' }}>
@@ -5496,7 +5514,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               <span style={{ minWidth:0, overflowWrap:'anywhere' }}>{ev.location}</span></div>
           ) : null}
           {ev.meetingLink ? (
-            <div style={{ ...row, cursor:'pointer' }} onClick={() => openWebLink(ev.meetingLink)}>
+            <div style={{ ...row, cursor:'pointer', padding:'12px 0', margin:'-8px 0' }} role="link" tabIndex={0} onClick={() => openWebLink(ev.meetingLink)}>
               <ArrowSquareOut size={18} weight="regular" color="var(--color-accent)" style={{ flexShrink:0, marginTop:1 }} />
               <span style={{ color:colors.primary, textDecoration:'underline', minWidth:0, overflowWrap:'anywhere' }}>
                 {ev.meetingLink.trim().replace(/^https?:\/\//, '')}</span></div>
@@ -5560,7 +5578,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               </button>
             )
           })()}
-          <button onClick={() => bsCloseRef.current?.()} style={{ ...iconBtn, fontSize:20 }}>✕</button>
+          <button onClick={() => bsCloseRef.current?.()} aria-label="Close" style={{ ...iconBtn, fontSize:20 }}>✕</button>
         </div>
         <div style={{ padding:'16px 20px', display:'flex', flexDirection:'column', gap:14,
           animation: 'pearFadeUp 150ms var(--easing) both' }}>
@@ -5586,8 +5604,8 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
             const pending = invited.filter(m => !respIds.has(m.id))
             const nameFor = (id) => invited.find(m => m.id === id)?.name || id.slice(0,6)
             return (
-              <div onClick={() => setRsvpExpanded(e => !e)} style={{ cursor:'pointer',
-                padding:'10px 14px', border:`1px solid ${colors.border}`, borderRadius:10,
+              <div {...pressable(() => setRsvpExpanded(e => !e))} aria-expanded={rsvpExpanded} style={{ cursor:'pointer',
+                padding:'12px 14px', border:`1px solid ${colors.border}`, borderRadius:10,
                 fontSize:13, color:colors.text.primary,
                 display:'flex', flexDirection:'column', gap:6 }}>
                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
@@ -5666,7 +5684,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                       cursor:'pointer', borderBottom: i < suggestions.length - 1 ? `1px solid ${colors.border}` : 'none',
                       display:'flex', justifyContent:'space-between', alignItems:'center', gap:8 }}>
                     <span>{s}</span>
-                    {prefillHint ? <span style={{ fontSize:11, color:colors.text.muted, flexShrink:0 }}>{prefillHint}</span> : null}
+                    {prefillHint ? <span style={{ fontSize:12, color:colors.text.muted, flexShrink:0 }}>{prefillHint}</span> : null}
                   </div>
                   )
                 })}
@@ -5677,12 +5695,12 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
 
           {/* ── Section: When ── */}
           <div style={{ borderTop:`1px solid ${colors.border}`, paddingTop:12, marginTop:2 }}>
-            <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
+            <div style={{ fontSize:12, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
               textTransform:'uppercase', marginBottom:12 }}>When</div>
             <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
               <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                 <span style={{ fontSize:14, color: colors.text.primary }}>All Day</span>
-                <Toggle val={ev.allDay} onChange={v => set('allDay', v)} accent={colors.primary} />
+                <Toggle label={'All day'} val={ev.allDay} onChange={v => set('allDay', v)} accent={colors.primary} />
               </div>
               {/* Starts and Ends rows, each a date and a time (TODO #201). A
                   timed event may end on a later day (TODO #198); repeating ones
@@ -5690,14 +5708,14 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   ends the next morning, so they get no end date. */}
               <div><Label>Starts</Label>
                 <div style={{ display:'grid', gridTemplateColumns: ev.allDay ? '1fr' : '3fr 2fr', gap:10 }}>
-                  <input type="date" style={dateInputStyle} value={ev.date} onChange={e => {
+                  <input type="date" aria-label="Start date" style={dateInputStyle} value={ev.date} onChange={e => {
                     const nextDate = e.target.value
                     setEv(prev => (!prev.allDay && prev.start && nextDate && !timedRepeats)
                       ? { ...prev, date: nextDate, ...moveStartKeepLength(prev, nextDate, prev.start) }
                       : { ...prev, date: nextDate, endDate: prev.endDate && nextDate && prev.endDate < nextDate ? '' : prev.endDate })
                   }} />
                   {!ev.allDay && (
-                    <input type="time" style={dateInputStyle} value={ev.start} onChange={e => {
+                    <input type="time" aria-label="Start time" style={dateInputStyle} value={ev.start} onChange={e => {
                         const newStart = e.target.value
                         if (!/^\d{2}:\d{2}$/.test(newStart)) { set('start', newStart); return }
                         // Keep the event's length, so the end (and its date) moves too.
@@ -5713,11 +5731,11 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                 <div><Label>Ends</Label>
                   <div style={{ display:'grid', gridTemplateColumns: ev.allDay || timedRepeats ? '1fr' : '3fr 2fr', gap:10 }}>
                     {!timedRepeats && (
-                      <input type="date" style={dateInputStyle} value={ev.endDate || ev.date} min={ev.date}
+                      <input type="date" aria-label="End date" style={dateInputStyle} value={ev.endDate || ev.date} min={ev.date}
                         onChange={e => set('endDate', e.target.value === ev.date ? '' : e.target.value)} />
                     )}
                     {!ev.allDay && (
-                      <input type="time" style={dateInputStyle} value={ev.end} onChange={e => set('end', e.target.value)} />
+                      <input type="time" aria-label="End time" style={dateInputStyle} value={ev.end} onChange={e => set('end', e.target.value)} />
                     )}
                   </div>
                   {timeErr && <div style={{ fontSize:12, color:colors.error, marginTop:4 }}>{timeErr}</div>}
@@ -5731,7 +5749,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               {(modal.mode === 'create' || !ev.recurrenceId) && fields.shown('repeat') && (
                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                   <span style={{ fontSize:14, color: colors.text.primary }}>Recurring</span>
-                  <Toggle val={!!ev.recurrence && ev.recurrence !== 'none'} accent={colors.primary}
+                  <Toggle label={'Repeat'} val={!!ev.recurrence && ev.recurrence !== 'none'} accent={colors.primary}
                     onChange={v => {
                       setCustomMode(false)
                       setIntervalDraft(null)
@@ -5756,7 +5774,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               {ev.recurrence && ev.recurrence !== 'none' && (
                 <>
                   <div><Label>Frequency</Label>
-                    <select style={{ ...inputStyle, appearance:'none' }} value={customMode ? 'custom' : ev.recurrence}
+                    <select aria-label="Repeats" style={{ ...inputStyle, appearance:'none' }} value={customMode ? 'custom' : ev.recurrence}
                       onChange={e => {
                         const val = e.target.value
                         if (val === 'custom') {
@@ -5812,7 +5830,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                               set('recurrenceInterval', Number.isFinite(parsed) ? Math.max(1, Math.min(999, parsed)) : 1)
                               setIntervalDraft(null)
                             }} />
-                          <select style={{ ...inputStyle, appearance:'none', flex:1 }} value={ev.recurrence}
+                          <select aria-label="Repeats every, unit of time" style={{ ...inputStyle, appearance:'none', flex:1 }} value={ev.recurrence}
                             onChange={e => set('recurrence', e.target.value)}>
                             <option value="daily">{n === 1 ? 'day' : 'days'}</option>
                             <option value="weekly">{n === 1 ? 'week' : 'weeks'}</option>
@@ -5831,7 +5849,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   )}
                   <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
                     <span style={{ fontSize:14, color: colors.text.primary }}>Repeat forever</span>
-                    <Toggle val={!!ev.repeatForever} accent={colors.primary}
+                    <Toggle label={'Repeat forever'} val={!!ev.repeatForever} accent={colors.primary}
                       onChange={v => set('repeatForever', v)} />
                   </div>
                 </>
@@ -5841,7 +5859,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   future/all regenerates occurrences via the endChanged path. */}
               {ev.recurrence && ev.recurrence !== 'none' && !ev.repeatForever && (
                 <div><Label>Repeat until</Label>
-                  <input type="date" style={dateInputStyle} value={ev.recurrenceEnd ?? ''}
+                  <input type="date" aria-label="Repeat until" style={dateInputStyle} value={ev.recurrenceEnd ?? ''}
                     onChange={e => set('recurrenceEnd', e.target.value)} />
                 </div>
               )}
@@ -5852,9 +5870,9 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
               event lives in its groups instead. */}
           {ev.groups.length === 0 && calendars.length > 1 && ev.creatorId !== 'system' && (
           <div style={{ borderTop:`1px solid ${colors.border}`, paddingTop:12, marginTop:2 }}>
-            <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
+            <div style={{ fontSize:12, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
               textTransform:'uppercase', marginBottom:12 }}>Calendar</div>
-            <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
+            <div style={{ display:'flex', flexWrap:'wrap', gap:'10px 8px' }}>
               {calendars.map(c => {
                 return (
                   <Chip key={c.id} color={c.color} on={(ev.calendarId || 'default') === c.id} onClick={() => set('calendarId', c.id)}>
@@ -5869,7 +5887,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
           {/* ── Section: Reminders ── */}
           {fields.shown('reminders') && (
           <div style={{ borderTop:`1px solid ${colors.border}`, paddingTop:12, marginTop:2 }}>
-            <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
+            <div style={{ fontSize:12, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
               textTransform:'uppercase', marginBottom:12 }}>Reminders</div>
             <RemindersEditor reminders={reminders} setReminders={setReminders} />
           </div>
@@ -5878,12 +5896,12 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
           {/* ── Section: Invite ── */}
           {fields.shown('groups') && (
           <div style={{ borderTop:`1px solid ${colors.border}`, paddingTop:12, marginTop:2 }}>
-            <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
+            <div style={{ fontSize:12, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
               textTransform:'uppercase', marginBottom:12 }}>Invite</div>
             <div style={{ display:'flex', flexDirection:'column', gap:14 }}>
               <div>
                 <Label>Peer Group(s)</Label>
-                <div style={{ display:'flex', flexWrap:'wrap', gap:8, marginTop:6 }}>
+                <div style={{ display:'flex', flexWrap:'wrap', gap:'10px 8px', marginTop:6 }}>
                   {groups.map(g => {
                     const sel = ev.groups.includes(g.id)
                     return (
@@ -5912,12 +5930,12 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
             return (
               <div style={{ borderTop:`1px solid ${colors.border}`, paddingTop:12, marginTop:2,
                 display:'flex', flexDirection:'column', gap:6 }}>
-                <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
+                <div style={{ fontSize:12, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
                   textTransform:'uppercase', marginBottom:6 }}>Share Busy Time</div>
-                <div style={{ fontSize:11, color:colors.text.muted, marginTop:2, marginBottom:6 }}>
+                <div style={{ fontSize:12, color:colors.text.muted, marginTop:2, marginBottom:6 }}>
                   Members of these groups will see the title and time — nothing else.
                 </div>
-                <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
+                <div style={{ display:'flex', flexWrap:'wrap', gap:'10px 8px' }}>
                   {others.map(g => {
                     const sel = myForwards.includes(g.id)
                     return (
@@ -5943,7 +5961,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
           {/* ── Section: Details (expanders) ── */}
           {(shareLink || ['meetingLink', 'location', 'notes'].some(fields.shown)) && (
           <div style={{ borderTop:`1px solid ${colors.border}`, paddingTop:12, marginTop:2 }}>
-            <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
+            <div style={{ fontSize:12, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
               textTransform:'uppercase', marginBottom:12 }}>Details</div>
             <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
               {/* Copy link: only for a saved event in a shared calendar. */}
@@ -5965,7 +5983,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
                     <Label>Meeting Link</Label>
                     {!ev.meetingLink && (
-                      <button onClick={() => setMlOpen(false)}
+                      <button onClick={() => setMlOpen(false)} aria-label="Remove meeting link"
                         style={{ background:'none', border:'none', cursor:'pointer',
                           color:colors.text.muted, fontSize:16, padding:'0 4px', lineHeight:1 }}>×</button>
                     )}
@@ -5973,9 +5991,9 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   <input style={inputStyle} placeholder="Zoom, Meet, Webex, or Keet link…"
                     value={ev.meetingLink ?? ''} onChange={e => set('meetingLink', e.target.value)} />
                   {ev.meetingLink && /^https?:\/\//i.test(ev.meetingLink.trim()) && (
-                    <div onClick={e => { e.stopPropagation(); window.__pearSync?.openURL(ev.meetingLink.trim()) }}
+                    <div role="link" tabIndex={0} onClick={e => { e.stopPropagation(); window.__pearSync?.openURL(ev.meetingLink.trim()) }}
                       style={{ pointerEvents:'auto', display:'flex', alignItems:'center', gap:8,
-                        marginTop:6, padding:'8px 10px', borderRadius:8, cursor:'pointer',
+                        marginTop:6, padding:'8px 10px', minHeight:44, boxSizing:'border-box', borderRadius:8, cursor:'pointer',
                         border:`1px solid ${colors.border}`, background: colors.surface.card }}>
                       <ArrowSquareOut size={15} weight="regular" color="var(--color-accent)" style={{ flexShrink: 0 }} />
                       <span style={{ fontSize:12, color:colors.primary,
@@ -6001,7 +6019,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
                     <Label>Location</Label>
                     {!ev.location && (
-                      <button onClick={() => setLocOpen(false)}
+                      <button onClick={() => setLocOpen(false)} aria-label="Remove location"
                         style={{ background:'none', border:'none', cursor:'pointer',
                           color:colors.text.muted, fontSize:16, padding:'0 4px', lineHeight:1 }}>×</button>
                     )}
@@ -6025,7 +6043,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
                     <Label>{ev.groups?.length ? 'Shared Notes' : 'Notes'}</Label>
                     {!ev.desc && (
-                      <button onClick={() => setNotesOpen(false)}
+                      <button onClick={() => setNotesOpen(false)} aria-label="Remove notes"
                         style={{ background:'none', border:'none', cursor:'pointer',
                           color:colors.text.muted, fontSize:16, padding:'0 4px', lineHeight:1 }}>×</button>
                     )}
@@ -6035,9 +6053,9 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                     value={ev.desc} onChange={e => set('desc', e.target.value)} />
                   {extractURLs(ev.desc).map(url => (
                     <div key={url}
-                      onClick={e => { e.stopPropagation(); window.__pearSync?.openURL(url) }}
+                      role="link" tabIndex={0} onClick={e => { e.stopPropagation(); window.__pearSync?.openURL(url) }}
                       style={{ pointerEvents:'auto', display:'flex', alignItems:'center', gap:8,
-                        marginTop:6, padding:'8px 10px', borderRadius:8, cursor:'pointer',
+                        marginTop:6, padding:'8px 10px', minHeight:44, boxSizing:'border-box', borderRadius:8, cursor:'pointer',
                         border:`1px solid ${colors.border}`, background: colors.surface.card }}>
                       <ArrowSquareOut size={15} weight="regular" color="var(--color-accent)" style={{ flexShrink: 0 }} />
                       <span style={{ fontSize:12, color:colors.primary,
@@ -6065,10 +6083,10 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
           {/* ── More Options (collapsed by default) ── */}
           {hasMoreOptions && (
           <div style={{ borderTop:`1px solid ${colors.border}`, paddingTop:10, marginTop:2 }}>
-            <div onClick={() => setMoreOpen(o => !o)}
+            <div {...pressable(() => setMoreOpen(o => !o))} aria-expanded={moreOpen}
               style={{ display:'flex', alignItems:'center', justifyContent:'space-between',
-                cursor:'pointer', padding:'4px 0' }}>
-              <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
+                cursor:'pointer', minHeight:44 }}>
+              <div style={{ fontSize:12, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
                 textTransform:'uppercase' }}>More Options</div>
               <CaretRight size={14} weight="regular" color="var(--color-muted)"
                 style={{ transition:'transform 0.25s',
@@ -6081,7 +6099,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                 {ev.groups && ev.groups.length > 0 && isEventCreator && (
                   <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:12 }}>
                     <Label>Request RSVP</Label>
-                    <Toggle val={!!ev.rsvpEnabled} onChange={v => set('rsvpEnabled', v)} accent={colors.primary} />
+                    <Toggle label={'Request RSVP'} val={!!ev.rsvpEnabled} onChange={v => set('rsvpEnabled', v)} accent={colors.primary} />
                   </div>
                 )}
 
@@ -6089,14 +6107,14 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                 {allMembers.length > 0 && (
                   <div>
                     <Label>Invite Select Members</Label>
-                    <div style={{ display:'flex', flexWrap:'wrap', gap:8, marginTop:6 }}>
+                    <div style={{ display:'flex', flexWrap:'wrap', gap:'10px 8px', marginTop:6 }}>
                       {allMembers.map(m => {
                         const sel = ev.invitees.includes(m.id)
                         const g   = groups.find(x => x.members.some(mb => mb.id === m.id))
                         const col = groups.length === 1 && g ? memberColorIndexed(g, m.id) : (g ? g.color : '#888')
                         return (
                           <Chip key={m.id} color={col} on={sel} onClick={() => toggleInvitee(m.id)} style={{ padding:'5px 12px 5px 6px' }}>
-                            <MemberAvatar avatar={m.avatar} avatarHash={m.avatarHash} name={m.nickname || m.name} color={col} size={24} fontSize={11} />
+                            <MemberAvatar avatar={m.avatar} avatarHash={m.avatarHash} name={m.nickname || m.name} color={col} size={24} fontSize={12} />
                             {m.nickname || m.name}
                           </Chip>
                         )
@@ -6110,8 +6128,8 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                   <div><Label>Who can edit?</Label>
                     <div style={{ display:'flex', gap:8 }}>
                       {[['everyone','Everyone'],['creator','Only me']].map(([val, label]) => (
-                        <button key={val} onClick={() => set('editPermission', val)}
-                          style={{ flex:1, padding:'8px 0', borderRadius:10, fontSize:13, 
+                        <button key={val} onClick={() => set('editPermission', val)} aria-pressed={ev.editPermission === val}
+                          style={{ flex:1, minHeight:44, padding:'8px 0', borderRadius:10, fontSize:13, 
                             cursor:'pointer',
                             border:'1.5px solid ' + (ev.editPermission === val ? colors.primary : colors.border),
                             background: ev.editPermission === val ? colors.primary : 'transparent',
@@ -6169,7 +6187,7 @@ function EventModal ({ modal, setModal, groups, calendars = [], profile, events 
                 <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
                   <Label>Private Notes</Label>
                   {!ev.privateNote && (
-                    <button onClick={() => setPrivNotesOpen(false)}
+                    <button onClick={() => setPrivNotesOpen(false)} aria-label="Remove private notes"
                       style={{ background:'none', border:'none', cursor:'pointer',
                         color:colors.text.muted, fontSize:16, padding:'0 4px', lineHeight:1 }}>×</button>
                   )}
@@ -6257,7 +6275,7 @@ function JoinGroupModal ({ onClose, closeRef, db, sync, onJoined, onPendingJoin 
       <div style={{ padding:'0 20px 8px', display:'flex', flexDirection:'column', gap:14 }}>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
           <span style={{ fontSize:17, color: colors.text.primary }}>Join a Group</span>
-          <button onClick={() => bsCloseRef.current?.()} style={{ ...iconBtn, fontSize:20 }}>✕</button>
+          <button onClick={() => bsCloseRef.current?.()} aria-label="Close" style={{ ...iconBtn, fontSize:20 }}>✕</button>
         </div>
         {!pasteMode ? (
           <>
@@ -6339,7 +6357,7 @@ function NicknameBeforeJoinSheet ({ groupName, defaultName, onConfirm, onClose, 
       <div style={{ padding:'0 20px 16px', display:'flex', flexDirection:'column', gap:14 }}>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:4 }}>
           <span style={{ fontSize:17, color: colors.text.primary }}>Join {groupName}</span>
-          <button onClick={() => bsCloseRef.current?.()} style={{ ...iconBtn, fontSize:20 }}>✕</button>
+          <button onClick={() => bsCloseRef.current?.()} aria-label="Close" style={{ ...iconBtn, fontSize:20 }}>✕</button>
         </div>
         <div style={{ fontSize:13, color:colors.text.muted }}>
           How should group members see your name?
@@ -6444,7 +6462,7 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
                   {(g.members ?? []).length} member{(g.members ?? []).length !== 1 ? 's' : ''}
                 </div>
               </div>
-              <button onClick={() => onSettings(g)}
+              <button onClick={() => onSettings(g)} aria-label={'Settings for ' + g.name}
                 style={{ ...iconBtn, fontSize:18, padding:'6px', borderRadius:10, border:`1px solid ${colors.border}` }}>
                 <GearSix size={18} weight="regular" color="var(--color-muted)" />
               </button>
@@ -6506,7 +6524,7 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
               {(g.members ?? []).map(m => (
                 <div key={m.id} style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:3 }}>
                   <MemberAvatar avatar={m.avatar} avatarHash={m.avatarHash} name={m.nickname || m.name} color={groups.length === 1 ? memberColorIndexed(g, m.id) : g.color} size={34} fontSize={13} />
-                  <span style={{ fontSize:10, color:colors.text.muted }}>{m.nickname || m.name}</span>
+                  <span style={{ fontSize:12, color:colors.text.muted }}>{m.nickname || m.name}</span>
                 </div>
               ))}
             </div>
@@ -6539,7 +6557,7 @@ function GroupsTab ({ groups, profile, sync, db, readyGroupKeys, pendingApproval
                 setInviteModalGroup({ group: g, link })
               }}
               disabled={!readyGroupKeys.has(g.id)}
-              style={{ width:'100%', padding:'10px', fontSize:13, fontFamily:FONT,
+              style={{ width:'100%', minHeight:44, padding:'10px', fontSize:13, fontFamily:FONT,
                 background:'transparent', border:`1px solid ${g.color}`, borderRadius:10,
                 color:colors.text.primary,
                 cursor:readyGroupKeys.has(g.id) ? 'pointer' : 'not-allowed',
@@ -6812,7 +6830,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
 
 
   const section = label => (
-    <div style={{ fontSize:11, letterSpacing:'0.08em', color:colors.text.muted, marginBottom:8, marginTop:4 }}>
+    <div style={{ fontSize:12, letterSpacing:'0.08em', color:colors.text.muted, marginBottom:8, marginTop:4 }}>
       {label}
     </div>
   )
@@ -6830,7 +6848,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                 {saving ? <><Spinner size={12} /> {' Saving…'}</> : 'Save'}
               </button>
             )}
-            <button onClick={() => bsCloseRef.current?.()} style={{ ...iconBtn, fontSize:20 }}>✕</button>
+            <button onClick={() => bsCloseRef.current?.()} aria-label="Close" style={{ ...iconBtn, fontSize:20 }}>✕</button>
           </div>
         </div>
 
@@ -6857,7 +6875,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                 This device's local copy couldn't load. You can rebuild it from the other members without recreating the group.
               </div>
               {g.brokenError && (
-                <div style={{ fontSize:10, color:colors.text.primary, fontFamily:'monospace',
+                <div style={{ fontSize:12, color:colors.text.primary, fontFamily:'monospace',
                   marginBottom:10, overflowWrap:'anywhere' }}>
                   {g.brokenError}
                 </div>
@@ -6889,7 +6907,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                     <MemberAvatar avatar={m.avatar} avatarHash={m.avatarHash} name={m.name} color={totalGroupsCount === 1 ? memberColorIndexed(g, m.id) : g.color} size={38} fontSize={15} />
                     <div style={{ flex:1 }}>
                       <div style={{ fontSize:14, color: colors.text.primary }}>{m.name}</div>
-                      <div style={{ fontSize:11, color:colors.text.muted }}>Invite sent</div>
+                      <div style={{ fontSize:12, color:colors.text.muted }}>Invite sent</div>
                     </div>
                     <button onClick={async () => {
                         const link = db?.buildReinvite
@@ -6923,7 +6941,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                     <MemberAvatar avatar={null} avatarHash={r.avatarHash} name={r.name || '?'} color={g.color} size={38} fontSize={15} />
                     <div style={{ flex:1, minWidth:0 }}>
                       <div style={{ fontSize:14, color: colors.text.primary }}>{r.name || 'Unknown'}</div>
-                      <div style={{ fontSize:11, color:colors.text.muted, 
+                      <div style={{ fontSize:12, color:colors.text.muted, 
                         overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
                         Recovery phrase matches · {r.identityPublicKey.slice(0, 12)}…
                       </div>
@@ -6961,7 +6979,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                     <MemberAvatar avatar={m.avatar} avatarHash={m.avatarHash} name={m.name} color={totalGroupsCount === 1 ? memberColorIndexed(g, m.id) : g.color} size={38} fontSize={15} />
                     <div style={{ flex:1 }}>
                       <div style={{ fontSize:14, color: colors.text.primary }}>{m.name}</div>
-                      <div style={{ fontSize:11, color:colors.text.muted }}>Removed</div>
+                      <div style={{ fontSize:12, color:colors.text.muted }}>Removed</div>
                     </div>
                     <button onClick={async () => {
                         await db.reinviteMember(g.id, m.id)
@@ -7005,14 +7023,14 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                     activeCameraConsumer.current = fn
                     window.__pearSync?.takePhoto?.()
                   }}
-                    style={{ fontSize:11, padding:'4px 8px', borderRadius:6, border:`1px solid ${colors.border}`,
+                    style={{ fontSize:12, padding:'4px 8px', borderRadius:6, border:`1px solid ${colors.border}`,
                       background:'transparent', color:colors.text.primary, cursor:'pointer', fontFamily:FONT,
                       display:'flex', alignItems:'center', gap:4 }}>
                     <Image size={13} weight="regular" /> Photo
                   </button>
                   {g.icon && (
                     <button onClick={() => set('icon', null)}
-                      style={{ fontSize:11, padding:'4px 8px', borderRadius:6, border:`1px solid ${colors.error}`,
+                      style={{ fontSize:12, padding:'4px 8px', borderRadius:6, border:`1px solid ${colors.error}`,
                         background:'transparent', color:colors.error, cursor:'pointer', fontFamily:FONT }}>
                       Remove
                     </button>
@@ -7026,10 +7044,10 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                   onChange={e => { set('name', e.target.value); setNameErr('') }} />
                 {nameErr && <div style={{ color:colors.error, fontSize:12 }}>{nameErr}</div>}
                 {!g.icon && (
-                  <div style={{ display:'flex', flexWrap:'wrap', gap:6 }}>
+                  <div style={{ display:'flex', flexWrap:'wrap', gap:10 }}>
                     {GROUP_EMOJIS.map(em => (
-                      <button key={em} onClick={() => set('emoji', em)}
-                        style={{ width:34, height:34, borderRadius:8, fontSize:18,
+                      <button key={em} onClick={() => set('emoji', em)} aria-pressed={g.emoji === em}
+                        style={{ width:34, height:34, padding:0, borderRadius:8, fontSize:18,
                           border:`2px solid ${g.emoji === em ? g.color : colors.border}`,
                           background:g.emoji === em ? g.color + '22' : 'transparent', cursor:'pointer' }}>
                         {em}
@@ -7044,13 +7062,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
           {/* Color — owner only */}
           {isOwner && <div>
             {section('GROUP COLOR')}
-            <div style={{ display:'flex', gap:10, flexWrap:'wrap' }}>
-              {GROUP_COLORS.map(c => (
-                <button key={c} onClick={() => set('color', c)}
-                  style={{ width:34, height:34, borderRadius:'50%', background:c, cursor:'pointer',
-                    border:g.color === c ? `3px solid ${colors.text.primary}` : '3px solid transparent' }} />
-              ))}
-            </div>
+            <ColorDots value={g.color} onPick={c => set('color', c)} />
           </div>}
 
           {/* My Nickname — visible to all members */}
@@ -7072,7 +7084,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                 {nickSaved ? '✓' : 'Save'}
               </button>
             </div>
-            <div style={{ fontSize:11, color:colors.text.muted, marginTop:4 }}>
+            <div style={{ fontSize:12, color:colors.text.muted, marginTop:4 }}>
               How you appear to others in this group
             </div>
           </div>
@@ -7093,17 +7105,17 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                     <div style={{ flex:1 }}>
                       <div style={{ fontSize:14, color: colors.text.primary }}>
                         {m.nickname || m.name}
-                        {isMe && <span style={{ fontSize:11, color:colors.text.muted, marginLeft:6 }}>(you)</span>}
+                        {isMe && <span style={{ fontSize:12, color:colors.text.muted, marginLeft:6 }}>(you)</span>}
                       </div>
-                      {m.nickname && <div style={{ fontSize:11, color:colors.text.muted }}>{m.name}</div>}
-                      {isMemberOwner && <div style={{ fontSize:11, color:colors.text.muted, display:'flex', alignItems:'center', gap:3 }}><Crown size={11} weight="regular" /> Owner</div>}
-                      {!isMemberOwner && isMemberAdmin && <div style={{ fontSize:11, color:colors.success, display:'flex', alignItems:'center', gap:3 }}><ShieldCheck size={11} weight="regular" /> Admin</div>}
+                      {m.nickname && <div style={{ fontSize:12, color:colors.text.muted }}>{m.name}</div>}
+                      {isMemberOwner && <div style={{ fontSize:12, color:colors.text.muted, display:'flex', alignItems:'center', gap:3 }}><Crown size={11} weight="regular" /> Owner</div>}
+                      {!isMemberOwner && isMemberAdmin && <div style={{ fontSize:12, color:colors.success, display:'flex', alignItems:'center', gap:3 }}><ShieldCheck size={11} weight="regular" /> Admin</div>}
                     </div>
                     <div style={{ display:'flex', flexDirection:'row', gap:6, alignItems:'center' }}>
                       {isOwner && !isMe && !isMemberOwner && (
                         <button onClick={() => { onRequestConfirm({ type: isMemberAdmin ? 'removeAdmin' : 'makeAdmin', g, memberId: m.id, memberName: m.nickname || m.name }) }}
                           style={{ background:'transparent', border:`1px solid ${isMemberAdmin ? colors.error : colors.success}`, borderRadius:8,
-                            color:isMemberAdmin ? colors.error : colors.success, fontSize:11, padding:'4px 8px', cursor:'pointer',
+                            color:isMemberAdmin ? colors.error : colors.success, fontSize:12, padding:'4px 8px', cursor:'pointer',
                             fontFamily:FONT, display:'flex', alignItems:'center', gap:4 }}>
                           <ShieldCheck size={12} weight="regular" /> {isMemberAdmin ? 'Revoke Admin' : 'Make Admin'}
                         </button>
@@ -7111,20 +7123,20 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                       {canRemove && (
                         <button onClick={() => { onRequestConfirm({ type: 'removeMember', g, memberId: m.id }) }}
                           style={{ background:'transparent', border:`1px solid ${colors.error}`, borderRadius:8,
-                            color:colors.error, fontSize:11, padding:'4px 8px', cursor:'pointer',
+                            color:colors.error, fontSize:12, padding:'4px 8px', cursor:'pointer',
                             fontFamily:FONT }}>
                           Remove
                         </button>
                       )}
-                      {isMe && !isOwner && !isAdmin && <span style={{ fontSize:11, color:colors.text.muted }}>Member</span>}
+                      {isMe && !isOwner && !isAdmin && <span style={{ fontSize:12, color:colors.text.muted }}>Member</span>}
                       {isMe && isOwner && (
-                        <span style={{ fontSize:11, color:colors.text.primary, background:g.color+'22',
+                        <span style={{ fontSize:12, color:colors.text.primary, background:g.color+'22',
                           padding:'3px 8px', borderRadius:10, display:'flex', alignItems:'center', gap:3 }}>
                           <Crown size={11} weight="regular" /> Owner
                         </span>
                       )}
                       {isMe && isAdmin && (
-                        <span style={{ fontSize:11, color:colors.success, background:colors.surface.elevated,
+                        <span style={{ fontSize:12, color:colors.success, background:colors.surface.elevated,
                           padding:'3px 8px', borderRadius:10, display:'flex', alignItems:'center', gap:3 }}>
                           <ShieldCheck size={11} weight="regular" /> Admin
                         </span>
@@ -7159,7 +7171,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                       {isOwner ? (
                         <>
                           <div style={{ fontSize:14, color: colors.text.primary }}>You are the owner</div>
-                          <div style={{ fontSize:11, color:colors.text.muted, marginTop:2 }}>
+                          <div style={{ fontSize:12, color:colors.text.muted, marginTop:2 }}>
                             Only you can remove members and approve rejoin requests
                           </div>
                         </>
@@ -7168,7 +7180,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                           <div style={{ fontSize:14, color: colors.text.primary }}>
                             {pendingJoin ? 'Waiting for the owner' : ownerName}
                           </div>
-                          <div style={{ fontSize:11, color:colors.text.muted, marginTop:2 }}>
+                          <div style={{ fontSize:12, color:colors.text.muted, marginTop:2 }}>
                             {pendingJoin
                               ? "This device hasn't reached anyone in the group yet. The group fills in once the owner or another member is online at the same time."
                               : <>Active {(lastOwnerActivityTs && formatRelativeTime(lastOwnerActivityTs)) || 'recently'}</>}
@@ -7181,7 +7193,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                   {isOwner && nonOwnerMembers.length > 0 && !transferPicker && (
                     <button onClick={() => { setTransferPicker(true) }}
                       style={{ background:'transparent', border:`1px solid ${colors.border}`, borderRadius:10,
-                        color:colors.text.primary, fontSize:13, padding:'10px 14px', cursor:'pointer',
+                        color:colors.text.primary, fontSize:13, minHeight:44, padding:'10px 14px', cursor:'pointer',
                         fontFamily:FONT, textAlign:'left',
                         display:'flex', alignItems:'center', gap:8 }}>
                       <Crown size={14} weight="regular" /> Transfer ownership to…
@@ -7207,7 +7219,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                             <MemberAvatar avatar={m.avatar} avatarHash={m.avatarHash} name={m.name} color={totalGroupsCount === 1 ? memberColorIndexed(g, m.id) : g.color} size={32} fontSize={13} />
                             <div style={{ flex:1 }}>
                               <div style={{ fontSize:14, color: colors.text.primary }}>{m.nickname || m.name}</div>
-                              {m.nickname && <div style={{ fontSize:11, color:colors.text.muted }}>{m.name}</div>}
+                              {m.nickname && <div style={{ fontSize:12, color:colors.text.muted }}>{m.name}</div>}
                             </div>
                           </button>
                         ))}
@@ -7242,7 +7254,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                     const visible = showAllHistory ? reversed : reversed.slice(0, HISTORY_PREVIEW)
                     return (
                       <div>
-                        <div style={{ fontSize:11, color:colors.text.muted, marginTop:4, marginBottom:6,
+                        <div style={{ fontSize:12, color:colors.text.muted, marginTop:4, marginBottom:6,
                           letterSpacing:'0.04em' }}>
                           HISTORY
                         </div>
@@ -7266,7 +7278,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                           {hiddenCount > 0 && (
                             <button onClick={() => setShowAllHistory(v => !v)}
                               style={{ background:'transparent', border:'none', color:colors.text.muted,
-                                fontSize:11, fontFamily:FONT, cursor:'pointer',
+                                fontSize:12, fontFamily:FONT, cursor:'pointer',
                                 textAlign:'left', padding:'2px 0', marginTop:2 }}>
                               {showAllHistory
                                 ? 'Show less'
@@ -7297,7 +7309,7 @@ function GroupSettingsModal ({ group, me, db, sync, totalGroupsCount = 1, pendin
                       fontFamily:FONT, color:colors.text.primary, fontSize:14, cursor:'pointer',
                       textAlign:'left', display:'flex', justifyContent:'space-between', alignItems:'center', gap:10 }}>
                     <span>Rekey Group</span>
-                    <span style={{ fontSize:11, color:colors.text.muted, textAlign:'right' }}>
+                    <span style={{ fontSize:12, color:colors.text.muted, textAlign:'right' }}>
                       Reclaim shared history storage
                     </span>
                   </button>
@@ -7387,7 +7399,7 @@ function NewGroupModal ({ onClose, onAdd, onUpdate, me, sync, onCreated, closeRe
     <BottomSheet onClose={onClose} zIndex={200} closeRef={bsCloseRef}>
       <div style={{ padding:'12px 20px 0', display:'flex', justifyContent:'space-between', alignItems:'center' }}>
         <span style={{ fontSize:17, color: colors.text.primary }}>Create a Group</span>
-        <button onClick={() => bsCloseRef.current?.()} style={{ ...iconBtn, fontSize:20 }}>✕</button>
+        <button onClick={() => bsCloseRef.current?.()} aria-label="Close" style={{ ...iconBtn, fontSize:20 }}>✕</button>
       </div>
       <div style={{ padding:'0 20px 8px', display:'flex', flexDirection:'column', gap:14 }}>
         {/* Name input */}
@@ -7408,9 +7420,9 @@ function NewGroupModal ({ onClose, onAdd, onUpdate, me, sync, onCreated, closeRe
             {icon ? (
               <div style={{ position:'relative', width:52, height:52, borderRadius:12, overflow:'hidden', flexShrink:0 }}>
                 <img src={icon} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
-                <button onClick={() => setIcon(null)}
-                  style={{ position:'absolute', top:0, right:0, background:'rgba(0,0,0,0.55)',
-                    border:'none', color:'#fff', width:18, height:18, borderRadius:0, cursor:'pointer',
+                <button onClick={() => setIcon(null)} aria-label="Remove photo"
+                  style={{ position:'absolute', top:0, right:0, background:'rgba(0,0,0,0.75)',
+                    border:'none', color:'#fff', width:22, height:22, borderRadius:0, cursor:'pointer',
                     display:'flex', alignItems:'center', justifyContent:'center', padding:0 }}>
                   <X size={10} weight="bold" />
                 </button>
@@ -7442,13 +7454,7 @@ function NewGroupModal ({ onClose, onAdd, onUpdate, me, sync, onCreated, closeRe
         {/* Color picker */}
         <div>
           <div style={{ fontSize:13, color:'var(--color-muted)', marginBottom:6 }}>Color</div>
-          <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
-            {GROUP_COLORS.map(c => (
-              <button key={c} onClick={() => setColor(c)}
-                style={{ width:28, height:28, borderRadius:'50%', background:c, border:`2px solid ${color === c ? 'var(--color-text)' : 'transparent'}`,
-                  cursor:'pointer', transition:'border-color var(--duration-fast) var(--easing)' }} />
-            ))}
-          </div>
+          <ColorDots value={color} onPick={setColor} />
         </div>
 
         {/* Create button */}
@@ -7729,7 +7735,7 @@ function RecoveryPhraseSheet ({ intro = false, onDismiss, closeRef }) {
             {words.map((w, i) => (
               <div key={i} style={{ display:'flex', gap:8, alignItems:'baseline', padding:'8px 10px', borderRadius:8,
                 border:`1px solid ${colors.border}`, fontSize:15, color: colors.text.primary, textAlign:'left' }}>
-                <span style={{ fontSize:11, color:'var(--color-muted)', minWidth:16 }}>{i + 1}</span>{w}
+                <span style={{ fontSize:12, color:'var(--color-muted)', minWidth:16 }}>{i + 1}</span>{w}
               </div>
             ))}
           </div>
@@ -7862,7 +7868,7 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
   const [webErr, setWebErr] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
-  const label = { fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
+  const label = { fontSize:12, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
     textTransform:'uppercase', margin:'16px 0 8px' }
   const row = { display:'flex', alignItems:'center', gap:12, padding:'10px 0',
     borderBottom:`1px solid ${colors.border}` }
@@ -7932,19 +7938,13 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
             onChange={e => { setWebEditing(x => ({ ...x, url: e.target.value })); setWebErr('') }} style={inputStyle} />
           <input value={webEditing.name} maxLength={60} placeholder={webEditing.id ? 'Name' : 'Name (optional, taken from the calendar)'}
             onChange={e => setWebEditing(x => ({ ...x, name: e.target.value }))} style={{ ...inputStyle, marginTop:10 }} />
-          <div style={{ display:'flex', flexWrap:'wrap', gap:10, margin:'14px 0' }}>
-            {GROUP_COLORS.map(c => (
-              <button key={c} onClick={() => setWebEditing(x => ({ ...x, color: c }))} aria-label={c}
-                style={{ width:32, height:32, borderRadius:16, background:c, cursor:'pointer',
-                  border: webEditing.color === c ? `3px solid ${colors.text.primary}` : '3px solid transparent' }} />
-            ))}
-          </div>
+          <ColorDots value={webEditing.color} onPick={c => setWebEditing(x => ({ ...x, color: c }))} style={{ margin:'14px 0' }} />
           <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:14 }}>
             <div style={{ flex:1 }}>
               <div style={{ fontSize:14, color:colors.text.primary }}>Reminders</div>
               <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.5 }}>Alerts for this calendar's events, using your default reminder.</div>
             </div>
-            <Toggle val={!!webEditing.reminders} onChange={v => setWebEditing(x => ({ ...x, reminders: v }))} accent={colors.primary} />
+            <Toggle label={'Reminders'} val={!!webEditing.reminders} onChange={v => setWebEditing(x => ({ ...x, reminders: v }))} accent={colors.primary} />
           </div>
           {status && <div style={{ fontSize:12, color: feed?.error ? 'var(--color-destructive)' : colors.text.muted, marginBottom:10, lineHeight:1.5 }}>{status}</div>}
           {web.cut?.[webEditing.id] && (
@@ -7984,13 +7984,7 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
           </div>
           <input value={editing.name} maxLength={60} placeholder="Calendar name" autoFocus={!editing.id}
             onChange={e => setEditing(x => ({ ...x, name: e.target.value }))} style={inputStyle} />
-          <div style={{ display:'flex', flexWrap:'wrap', gap:10, margin:'14px 0' }}>
-            {GROUP_COLORS.map(c => (
-              <button key={c} onClick={() => setEditing(x => ({ ...x, color: c }))} aria-label={c}
-                style={{ width:32, height:32, borderRadius:16, background:c, cursor:'pointer',
-                  border: editing.color === c ? `3px solid ${colors.text.primary}` : '3px solid transparent' }} />
-            ))}
-          </div>
+          <ColorDots value={editing.color} onPick={c => setEditing(x => ({ ...x, color: c }))} style={{ margin:'14px 0' }} />
           {confirmDelete ? (
             <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
               <div style={{ fontSize:13, color:colors.text.muted, lineHeight:1.5 }}>
@@ -8032,12 +8026,12 @@ function CalendarsSheet ({ cal, web, groups, events, saveEventQuiet, removeEvent
     <div key={key} style={row}>
       <div style={dot(color)} />
       <button onClick={onEdit} disabled={!onEdit}
-        style={{ flex:1, minWidth:0, textAlign:'left', background:'none', border:'none', padding:0,
+        style={{ flex:1, minWidth:0, minHeight:44, margin:'-10px 0', textAlign:'left', background:'none', border:'none', padding:0,
           fontFamily:FONT, fontSize:15, color:colors.text.primary, cursor: onEdit ? 'pointer' : 'default',
           overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
         {extra}{name}
       </button>
-      <Toggle val={!cal.isHidden(key)} onChange={() => cal.toggle(key)} accent={color || colors.primary} />
+      <Toggle label={name} val={!cal.isHidden(key)} onChange={() => cal.toggle(key)} accent={color || colors.primary} />
     </div>
   )
 
@@ -8135,9 +8129,9 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
             and everything lands as personal. */}
         {myGroups.length > 0 && (
         <div style={{ marginBottom:12 }}>
-          <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
+          <div style={{ fontSize:12, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
             textTransform:'uppercase', marginBottom:8 }}>Import Into</div>
-          <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
+          <div style={{ display:'flex', flexWrap:'wrap', gap:'10px 8px' }}>
             {hasFileGroups && (
               <Chip on={dest === 'file'} onClick={() => setDest('file')}>Keep from file</Chip>
             )}
@@ -8157,7 +8151,7 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
               )
             })}
           </div>
-          <div style={{ fontSize:11, color:colors.text.muted, marginTop:8, lineHeight:'1.5' }}>
+          <div style={{ fontSize:12, color:colors.text.muted, marginTop:8, lineHeight:'1.5' }}>
             {dest === 'personal'
               ? 'Only you will see these events.'
               : destGroup
@@ -8168,9 +8162,9 @@ export function ImportIcsSheet ({ events, filename, calName, groups, calendars, 
         )}
         {dest !== destGroup?.id && (
         <div style={{ marginBottom:12 }}>
-          <div style={{ fontSize:10, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
+          <div style={{ fontSize:12, fontWeight:500, color:colors.text.muted, letterSpacing:'0.1em',
             textTransform:'uppercase', marginBottom:8 }}>Personal Calendar</div>
-          <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
+          <div style={{ display:'flex', flexWrap:'wrap', gap:'10px 8px' }}>
             {[...myCalendars, { id: '__new__', name: 'New calendar', color: null }].map(c => {
               return (
                 <Chip key={c.id} color={c.color} on={calDest === c.id} onClick={() => setCalDest(c.id)}>
@@ -8277,7 +8271,7 @@ function AboutTab ({ sync, closeSheetRef, onReplayTour, onBack }) {
   const toggleSection = (id) => setOpenSection(s => (s === id ? null : id))
 
   const donateBody = { fontSize:13, color:colors.text.muted, lineHeight:'1.7' }
-  const donateSecLabel = { fontSize:11, fontWeight:500, color:colors.text.muted, letterSpacing:'0.04em', margin:'20px 0 8px', textAlign:'center' }
+  const donateSecLabel = { fontSize:12, fontWeight:500, color:colors.text.muted, letterSpacing:'0.04em', margin:'20px 0 8px', textAlign:'center' }
   const donatePrimaryBtn = {
     ...pillBtn, width:'100%', padding:'14px 16px',
     minHeight:DONATE_OPTION_MIN_H, boxSizing:'border-box',
@@ -8455,7 +8449,7 @@ function AboutTab ({ sync, closeSheetRef, onReplayTour, onBack }) {
         </BottomSheet>
       )}
 
-      <div style={{ textAlign:'center', fontSize:11, color:colors.text.muted,
+      <div style={{ textAlign:'center', fontSize:12, color:colors.text.muted,
         paddingTop:16, paddingBottom:4 }}>
         v{window.__PEARCAL_VERSION__ ?? '1.0.0'} · <button onClick={() => { sync?.haptic?.('light'); setNotesOpen(true) }}
           style={{ background:'none', border:'none', padding:'8px 4px', font:'inherit', color:colors.primary, cursor:'pointer' }}>What's new</button>
@@ -8508,7 +8502,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
   const PAGE_TITLES = { account:'Name and photo', appearance:'Appearance', holidays:'Holidays', birthdays:'Birthdays', reminders:'Default reminders', eventForm:'Event form', devices:'Linked devices',
     importexport:'Import & export', connection:'Connection', seeders:'Seeders', storage:'Storage' }
   const settingsRow = ({ label, sub, value, onClick, right, danger, icon: Icon }) => (
-    <div key={label} onClick={onClick ? () => { window.__pearSync?.haptic('light'); onClick() } : undefined}
+    <div key={label} {...(onClick ? pressable(() => { window.__pearSync?.haptic('light'); onClick() }) : {})}
       style={{ display:'flex', alignItems:'center', gap:12, padding:'13px 16px', minHeight:24, cursor: onClick ? 'pointer' : 'default' }}>
       {Icon && <Icon size={18} weight="regular" color={colors.text.secondary} style={{ flexShrink:0, marginRight:-2 }} />}
       <div style={{ flex:1, minWidth:0 }}>
@@ -9231,17 +9225,17 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                       <span style={{ fontSize:20, color: flagColor }}>{flag}</span>
                       <div style={{ flex:1 }}>
                         <div style={{ fontSize:13, color: colors.text.primary }}>{label}</div>
-                        <div style={{ fontSize:11, color:colors.text.muted }}>
+                        <div style={{ fontSize:12, color:colors.text.muted }}>
                           {fn(thisYear).length} holidays · {thisYear}–{thisYear + 1}
                         </div>
                       </div>
-                      <Toggle val={activeCountries.has(code)}
+                      <Toggle label={label} val={activeCountries.has(code)}
                         onChange={v => !holidayWorking && toggleCountry(code, fn, v)} accent={colors.primary} />
                     </div>
                   ))}
                 </div>
                 {anyEnabled && (
-                  <div style={{ fontSize:11, color:colors.text.muted, marginTop:10 }}>
+                  <div style={{ fontSize:12, color:colors.text.muted, marginTop:10 }}>
                     Added to your personal calendar. Toggle off to remove.
                   </div>
                 )}
@@ -9257,7 +9251,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
             Turn off the parts of the event form you don't use, on this device. One with something in it still shows. New events keep your default reminder and group.
           </div>
           {settingsGroup(FORM_FIELDS.map(f => settingsRow({ label: f.label,
-            right: <Toggle val={!hiddenFields(profile).includes(f.key)} accent={colors.primary}
+            right: <Toggle label={f.label} val={!hiddenFields(profile).includes(f.key)} accent={colors.primary}
               onChange={v => onUpdateProfile({ hiddenFields: setFieldShown(profile, f.key, v) })} /> })))}
         </>)}
         {page === 'appearance' && (<>
@@ -9309,7 +9303,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
               <div style={{ fontSize:14, fontWeight:500, color:'var(--color-accent)' }}>
                 {pairHostBusy ? 'Generating…' : 'Add a device'}
               </div>
-              <div style={{ fontSize:11, color:colors.text.muted }}>
+              <div style={{ fontSize:12, color:colors.text.muted }}>
                 Pair your phone, tablet, or desktop under the same identity
               </div>
             </div>
@@ -9321,7 +9315,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
             <QrCode size={18} weight="regular" color="var(--color-accent)" />
             <div style={{ flex:1, textAlign:'left' }}>
               <div style={{ fontSize:14, fontWeight:500, color:colors.text.primary }}>Scan a pairing code</div>
-              <div style={{ fontSize:11, color:colors.text.muted }}>Link this device to one that shows a code</div>
+              <div style={{ fontSize:12, color:colors.text.muted }}>Link this device to one that shows a code</div>
             </div>
           </button>
           {linkedDevices.length > 0 && (
@@ -9342,6 +9336,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 }
                 return (
                   <div key={d.writerKey}
+                    {...(d.isThisDevice && !isRenaming && { role:'button', tabIndex:0 })}
                     onClick={() => { if (!isRenaming && !isConfirmingRemove && d.isThisDevice) { window.__pearSync?.haptic('light'); startRenameDevice(d) } }}
                     style={cardStyle}>
                     {isRenaming ? (
@@ -9408,7 +9403,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                             whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>
                             {label}
                           </div>
-                          <div style={{ fontSize:11, color:colors.text.muted, marginTop:2 }}>
+                          <div style={{ fontSize:12, color:colors.text.muted, marginTop:2 }}>
                             {subtitle}
                           </div>
                           {d.waitsFor && <div style={{ fontSize:12, color:colors.text.primary, marginTop:4, lineHeight:1.4 }}>{deviceWaitsText(d)}</div>}
@@ -9429,7 +9424,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                   </div>
                 )
               })}
-              <div style={{ fontSize:11, color:colors.text.muted, marginTop:2, lineHeight:1.4 }}>
+              <div style={{ fontSize:12, color:colors.text.muted, marginTop:2, lineHeight:1.4 }}>
                 Tap your device to rename it.
               </div>
             </div>
@@ -9465,7 +9460,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
               <UploadSimple size={18} weight="regular" color="var(--color-accent)" />
               <div style={{ flex:1, textAlign:'left' }}>
                 <div style={{ fontSize:14, color: colors.text.primary }}>Import Events</div>
-                <div style={{ fontSize:11, color:colors.text.muted }}>Import from .ics or encrypted .ics.enc file</div>
+                <div style={{ fontSize:12, color:colors.text.muted }}>Import from .ics or encrypted .ics.enc file</div>
               </div>
             </button>
             <button onClick={() => {
@@ -9479,7 +9474,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
               <DownloadSimple size={18} weight="regular" color="var(--color-accent)" />
               <div style={{ flex:1, textAlign:'left' }}>
                 <div style={{ fontSize:14, color: colors.text.primary }}>Export Events</div>
-                <div style={{ fontSize:11, color:colors.text.muted }}>Export all events as .ics</div>
+                <div style={{ fontSize:12, color:colors.text.muted }}>Export all events as .ics</div>
               </div>
             </button>
             {autoExport?.supported && (
@@ -9489,7 +9484,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                   <FolderSimple size={18} weight="regular" color="var(--color-accent)" style={{ flexShrink:0 }} />
                   <div style={{ flex:1, minWidth:0 }}>
                     <div style={{ fontSize:14, color: colors.text.primary }}>Keep a copy in a folder</div>
-                    <div style={{ fontSize:11, color: colors.text.muted, lineHeight:1.4 }}>
+                    <div style={{ fontSize:12, color: colors.text.muted, lineHeight:1.4 }}>
                       {autoExport.enabled && autoExport.hasFolder
                         ? (autoExport.lastError
                             ? 'Could not write: ' + autoExport.lastError
@@ -9497,7 +9492,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                         : 'One .ics file per calendar, updated while PearCal is open'}
                     </div>
                   </div>
-                  <Toggle val={!!(autoExport.enabled && autoExport.hasFolder)} accent={colors.primary}
+                  <Toggle label={'Automatic export'} val={!!(autoExport.enabled && autoExport.hasFolder)} accent={colors.primary}
                     onChange={v => { if (!autoExportBusy) toggleAutoExport(v) }} />
                 </div>
                 {autoExport.enabled && autoExport.hasFolder && (<>
@@ -9518,7 +9513,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                     ...(groups ?? []).map(g => ({ id: g.id, name: g.name || 'Untitled group' }))].map(c => (
                     <div key={c.id} style={{ display:'flex', alignItems:'center', gap:10 }}>
                       <div style={{ flex:1, fontSize:13, color: colors.text.primary }}>{c.name}</div>
-                      <Toggle val={(autoExport.calendars ?? []).includes(c.id)} accent={colors.primary}
+                      <Toggle label={c.name} val={(autoExport.calendars ?? []).includes(c.id)} accent={colors.primary}
                         onChange={v => { if (!autoExportBusy) toggleAutoExportCalendar(c.id, v) }} />
                     </div>
                   ))}
@@ -9526,9 +9521,9 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                     <Lock size={16} weight="regular" color="var(--color-accent)" style={{ flexShrink:0 }} />
                     <div style={{ flex:1, minWidth:0 }}>
                       <div style={{ fontSize:13, color: colors.text.primary }}>Encrypt backups</div>
-                      <div style={{ fontSize:11, color: colors.text.muted }}>Save as password-protected .ics.enc files</div>
+                      <div style={{ fontSize:12, color: colors.text.muted }}>Save as password-protected .ics.enc files</div>
                     </div>
-                    <Toggle val={!!autoExport.encrypted} accent={colors.primary}
+                    <Toggle label={'Encrypt the files'} val={!!autoExport.encrypted} accent={colors.primary}
                       onChange={v => { if (!autoExportBusy) toggleAutoExportEncrypted(v) }} />
                   </div>
                   {autoExport.encrypted && !encFormOpen && (
@@ -9553,10 +9548,10 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                         placeholder="Confirm password"
                         style={{ width:'100%', boxSizing:'border-box', padding:'8px 10px', borderRadius:8, fontSize:13,
                           border:`1px solid ${colors.edge}`, background: colors.surface.base, color: colors.text.primary, fontFamily:FONT, outline:'none' }} />
-                      <div style={{ fontSize:11, color: colors.text.muted, lineHeight:1.4 }}>
+                      <div style={{ fontSize:12, color: colors.text.muted, lineHeight:1.4 }}>
                         A forgotten password cannot be recovered.
                       </div>
-                      {encErr && <div style={{ fontSize:11, color:'var(--color-destructive)' }}>{encErr}</div>}
+                      {encErr && <div style={{ fontSize:12, color:'var(--color-destructive)' }}>{encErr}</div>}
                       <div style={{ display:'flex', gap:8 }}>
                         <button disabled={autoExportBusy} onClick={() => { setEncFormOpen(false); setEncPw(''); setEncConfirm(''); setEncErr('') }}
                           style={{ flex:1, padding:'7px 10px', borderRadius:8, fontSize:12, cursor:'pointer',
@@ -9571,7 +9566,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                       </div>
                     </div>
                   )}
-                  <div style={{ fontSize:11, color: colors.text.muted, lineHeight:1.4 }}>
+                  <div style={{ fontSize:12, color: colors.text.muted, lineHeight:1.4 }}>
                     {autoExport.encrypted
                       ? 'Files are encrypted with your password before saving (.ics.enc). You will need this password to import them.'
                       : 'Other apps that can open this folder, such as Syncthing, Nextcloud or a backup tool, can read these events.'}
@@ -9595,14 +9590,14 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 <Broadcast size={18} weight="regular" color="var(--color-accent)" style={{ flexShrink:0 }} />
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ fontSize:14, color: colors.text.primary }}>Use a relay when direct fails</div>
-                  <div style={{ fontSize:11, color: colors.text.muted, lineHeight:1.4 }}>
+                  <div style={{ fontSize:12, color: colors.text.muted, lineHeight:1.4 }}>
                     Some mobile networks block phones from connecting straight to each
                     other. When that happens, PearCal routes through a relay run by
                     PeerLoom. It only ever carries scrambled data it can’t read, and
                     it’s only used after a direct connection has already failed.
                   </div>
                 </div>
-                <Toggle val={relayStatus.useRelay !== false} accent={colors.primary}
+                <Toggle label={'Use the relay'} val={relayStatus.useRelay !== false} accent={colors.primary}
                   onChange={async (v) => {
                     window.__pearSync?.haptic('light')
                     setRelayStatus(prev => prev ? { ...prev, useRelay: v } : prev)
@@ -9611,12 +9606,12 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                   }} />
               </div>
               {relayStatus.useRelay !== false && relayUsageLine(relayStatus) && (
-                <div style={{ fontSize:11, color: colors.text.muted, paddingLeft:28 }}>
+                <div style={{ fontSize:12, color: colors.text.muted, paddingLeft:28 }}>
                   {relayUsageLine(relayStatus)}
                 </div>
               )}
               {relayStatus.useRelay === false && (
-                <div style={{ fontSize:11, color: colors.text.muted, paddingLeft:28, lineHeight:1.4 }}>
+                <div style={{ fontSize:12, color: colors.text.muted, paddingLeft:28, lineHeight:1.4 }}>
                   Off — connections stay strictly device to device. On a network that
                   blocks them, syncing may not work at all.
                 </div>
@@ -9712,7 +9707,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 </div>
                 {sd.paired && (
                   <button onClick={() => askForgetPlSeeder(sd.seederKey)}
-                    style={{ padding:'4px 8px', fontSize:11, borderRadius:8, cursor:'pointer', fontFamily:FONT,
+                    style={{ padding:'4px 8px', fontSize:12, borderRadius:8, cursor:'pointer', fontFamily:FONT,
                       border:`1px solid ${colors.error}`, background:'transparent', color:colors.error }}>
                     Stop using
                   </button>
@@ -9722,18 +9717,18 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 const p = plPending[sd.seederKey + ':' + g.groupId]
                 const busyRow = p !== undefined
                 return (
-                  <div key={g.groupId} style={{ display:'flex', alignItems:'center', gap:10, paddingLeft:24 }}>
+                  <div key={g.groupId} style={{ display:'flex', alignItems:'center', gap:10, paddingLeft:24, minHeight:44 }}>
                     <div style={{ flex:1, minWidth:0 }}>
                       <div style={{ fontSize:12, color: colors.text.primary }}>{g.name}</div>
                       {g.on && !g.canChange && (
-                        <div style={{ fontSize:11, color: colors.text.muted }}>
+                        <div style={{ fontSize:12, color: colors.text.muted }}>
                           Added by {g.addedByName || 'a member'}. Only they or the group owner can remove it.
                         </div>
                       )}
                     </div>
-                    {busyRow && <span style={{ fontSize:11, color: colors.text.muted }}>{p ? 'Adding...' : 'Removing...'}</span>}
+                    {busyRow && <span style={{ fontSize:12, color: colors.text.muted }}>{p ? 'Adding...' : 'Removing...'}</span>}
                     <div style={g.canChange && !busyRow ? undefined : { pointerEvents:'none', opacity:0.6 }}>
-                      <Toggle val={busyRow ? p : g.on} accent={colors.primary}
+                      <Toggle label={g.name} val={busyRow ? p : g.on} accent={colors.primary}
                         onChange={(v) => setPlGroup(sd.seederKey, g.groupId, v)} />
                     </div>
                   </div>
@@ -9760,7 +9755,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                       style={{ fontSize:14, fontFamily:FONT,
                         background:'transparent', border:`1px solid ${colors.edge}`,
                         borderRadius:8, padding:'8px 10px', color:colors.text.primary, outline:'none' }} />
-                    <div style={{ fontSize:11, color:colors.text.muted, lineHeight:1.4 }}>
+                    <div style={{ fontSize:12, color:colors.text.muted, lineHeight:1.4 }}>
                       A name just for this device. Leave blank to use the seeder’s own name.
                     </div>
                     <div style={{ display:'flex', justifyContent:'flex-end', gap:8 }}>
@@ -9783,9 +9778,9 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                   <ShieldCheck size={18} weight="regular" color={colors.success} style={{ flexShrink:0 }} />
                   <div style={{ flex:1, minWidth:0 }}>
                     <div style={{ fontSize:13, color: colors.text.primary }}>
-                      {bp.nickname || 'Seeder'} <span style={{ fontSize:11, color: colors.text.muted }}>(PearCal Seeder)</span>
+                      {bp.nickname || 'Seeder'} <span style={{ fontSize:12, color: colors.text.muted }}>(PearCal Seeder)</span>
                     </div>
-                    <div style={{ fontSize:11, color: colors.text.muted, fontFamily:'monospace',
+                    <div style={{ fontSize:12, color: colors.text.muted, fontFamily:'monospace',
                       overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
                       {String(bp.pubkey).slice(0, 16)}…
                     </div>
@@ -9798,7 +9793,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                         device has no groups - so nothing is shown rather than
                         accusing the seeder of serving none of them. */}
                     {bp.coverageLabel && (
-                      <div style={{ fontSize:11,
+                      <div style={{ fontSize:12,
                         color: bp.coverageLabel.tone === 'warn' ? colors.warn : colors.text.muted }}>
                         {bp.coverageLabel.text}
                       </div>
@@ -9837,11 +9832,11 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 <div style={{ display:'flex', alignItems:'center', gap:10, paddingLeft:28 }}>
                   <div style={{ flex:1, minWidth:0 }}>
                     <div style={{ fontSize:12, color: colors.text.primary }}>Auto-follow new groups</div>
-                    <div style={{ fontSize:11, color: colors.text.muted }}>
+                    <div style={{ fontSize:12, color: colors.text.muted }}>
                       Seeds groups you create later. Shares topic keys — it still can’t read them.
                     </div>
                   </div>
-                  <Toggle val={!!bp.autoFollow} accent={colors.primary}
+                  <Toggle label={'Back up new groups automatically'} val={!!bp.autoFollow} accent={colors.primary}
                     onChange={async (v) => { window.__pearSync?.haptic('light'); await db.setSeederAutoFollow?.(bp.pubkey, v).catch(() => {}); loadBlindPeers() }} />
                 </div>
                 </>)}
@@ -10125,7 +10120,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
             border:`1px solid ${colors.border}`, background:'transparent', fontFamily:FONT }}>
           <div style={{ flex:1, textAlign:'left' }}>
             <div style={{ fontSize:14, color: colors.text.primary }}>Storage Breakdown</div>
-            <div style={{ fontSize:11, color:colors.text.muted }}>Show where disk space is used</div>
+            <div style={{ fontSize:12, color:colors.text.muted }}>Show where disk space is used</div>
           </div>
         </button>
         <button onClick={async () => {
@@ -10140,7 +10135,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
             border:`1px solid ${colors.border}`, background:'transparent', fontFamily:FONT }}>
           <div style={{ flex:1, textAlign:'left' }}>
             <div style={{ fontSize:14, color: colors.text.primary }}>Analyze Reclaimable</div>
-            <div style={{ fontSize:11, color:colors.text.muted }}>Estimate reclaimable per group (keep last 100 blocks)</div>
+            <div style={{ fontSize:12, color:colors.text.muted }}>Estimate reclaimable per group (keep last 100 blocks)</div>
           </div>
         </button>
         {/* Reclaim Storage hidden 2026-08-05, same treatment as Sweep Orphaned
@@ -10173,7 +10168,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
                 <div style={{ fontSize:14, color: colors.text.primary }}>
                   {reclaimBusy ? 'Reclaiming…' : 'Reclaim Storage'}
                 </div>
-                <div style={{ fontSize:11, color:colors.text.muted }}>
+                <div style={{ fontSize:12, color:colors.text.muted }}>
                   {pct < 0
                     ? 'Run Analyze first to check reclaimable space'
                     : pct < 21
@@ -10211,7 +10206,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
               <div style={{ fontSize:14, color: colors.text.primary }}>
                 {sweepBusy && !sweepReport ? 'Scanning…' : 'Sweep Orphaned Data'}
               </div>
-              <div style={{ fontSize:11, color:colors.text.muted }}>
+              <div style={{ fontSize:12, color:colors.text.muted }}>
                 Purge cores from deleted / left groups (shows report first)
               </div>
             </div>
@@ -10238,7 +10233,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         </>)}
       </>) : (<>
       {/* Account row */}
-      <div onClick={() => openPage('account')} style={{ display:'flex', alignItems:'center', gap:14, cursor:'pointer',
+      <div {...pressable(() => openPage('account'))} style={{ display:'flex', alignItems:'center', gap:14, cursor:'pointer',
         background:colors.surface.card, borderRadius:12, padding:'12px 16px', marginBottom:10 }}>
         <div style={{ width:52, height:52, borderRadius:'50%', background:profile?.color ?? '#6C9BF5', flexShrink:0,
           display:'flex', alignItems:'center', justifyContent:'center', fontSize:22, color:inkOn(profile?.color), overflow:'hidden' }}>
@@ -10260,7 +10255,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         settingsRow({ label:'Opens in', value: STARTUP_VIEWS.find(v => v.value === defaultStartupView(profile, 'month'))?.label,
           onClick: () => setChoice({ title:'Opens in', value: defaultStartupView(profile, 'month'), options: STARTUP_VIEWS, onPick: v => onUpdateProfile({ defaultView: v }) }) }),
         settingsRow({ label:'24-hour time', sub: use24h ? 'e.g. 14:30' : 'e.g. 2:30pm',
-          right: <Toggle val={use24h} onChange={v => onUpdateProfile({ use24h: v })} accent={colors.primary} /> }),
+          right: <Toggle label={'24-hour time'} val={use24h} onChange={v => onUpdateProfile({ use24h: v })} accent={colors.primary} /> }),
       ])}
 
       {(() => {
@@ -10289,9 +10284,9 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
         const hhmm = String(digestHour).padStart(2, '0') + ':' + String(digestMinute).padStart(2, '0')
         return settingsSection('notifications', 'Notifications', Bell, [
           settingsRow({ label:'Morning summary', sub:"A notification each morning with the day's events. It also lets the app sync while you're not using it.",
-            right: <Toggle val={digestEnabled} onChange={v => { onUpdateProfile({ digestEnabled: v }) }} accent={colors.primary} /> }),
+            right: <Toggle label={'Morning summary'} val={digestEnabled} onChange={v => { onUpdateProfile({ digestEnabled: v }) }} accent={colors.primary} /> }),
           digestEnabled && settingsRow({ label:'Summary time',
-            right: <input type="time" value={hhmm}
+            right: <input type="time" aria-label="Summary time" value={hhmm}
               onChange={e => {
                 const [hStr, mStr] = e.target.value.split(':')
                 const h = Number(hStr), m = Number(mStr)
@@ -10300,7 +10295,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
               style={{ padding:'6px 10px', borderRadius:8, fontSize:14, border:`1px solid ${colors.edge}`,
                 background:colors.surface.input, color:colors.text.primary, fontFamily:FONT, appearance:'none' }} /> }),
           settingsRow({ label:'Widget shows upcoming events', sub:'On empty days, list the next few events instead of just tomorrow.',
-            right: <Toggle val={profile?.widgetShowUpcoming === true} onChange={v => { onUpdateProfile({ widgetShowUpcoming: v }) }} accent={colors.primary} /> }),
+            right: <Toggle label={'Widget shows upcoming events'} val={profile?.widgetShowUpcoming === true} onChange={v => { onUpdateProfile({ widgetShowUpcoming: v }) }} accent={colors.primary} /> }),
         ])
       })()}
 
@@ -10335,7 +10330,7 @@ function ProfileTab ({ profile, groups, personalCalendars = [], onUpdateProfile,
             <div style={{ fontSize:17, fontWeight:600, color:colors.text.primary, marginBottom:4 }}>{choice.title}</div>
             {choice.note && <div style={{ fontSize:13, color:colors.text.muted, marginBottom:8 }}>{choice.note}</div>}
             {choice.options.map(o => (
-              <div key={String(o.value)} onClick={() => { window.__pearSync?.haptic('light'); choice.onPick(o.value); setChoice(null) }}
+              <div key={String(o.value)} {...pressable(() => { window.__pearSync?.haptic('light'); choice.onPick(o.value); setChoice(null) })} aria-pressed={o.value === choice.value}
                 style={{ display:'flex', alignItems:'center', padding:'14px 4px', cursor:'pointer',
                   borderBottom:`1px solid ${colors.divider}`, fontSize:15, color:colors.text.primary }}>
                 <span style={{ flex:1 }}>{o.label}</span>

@@ -53,7 +53,7 @@ export function WebCalendarModal ({ tokens, web, subscription, onClose }) {
     fontFamily: tokens.font, boxSizing: 'border-box', outline: 'none',
   }
   const label = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
+    fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 7,
   }
   const btnBase = {
@@ -107,7 +107,7 @@ export function WebCalendarModal ({ tokens, web, subscription, onClose }) {
             <div style={{ fontSize: 13 }}>Reminders</div>
             <div style={{ fontSize: 12, color: tokens.muted, lineHeight: 1.5 }}>Alerts for this calendar's events, using your default reminder.</div>
           </div>
-          <ToggleSwitch tokens={tokens} value={reminders} onChange={setReminders} />
+          <ToggleSwitch tokens={tokens} label="Reminders" value={reminders} onChange={setReminders} />
         </div>
         {status && <div style={{ fontSize: 12, color: feed?.error ? tokens.error : tokens.muted, marginBottom: 10, lineHeight: 1.5 }}>{status}</div>}
         {!isNew && web.cut?.[subscription.id] && (

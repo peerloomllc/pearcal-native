@@ -32,7 +32,7 @@ export function AboutModal ({ tokens, sync, onReplayTour, onClose }) {
   const open = (url) => sync?.openURL?.(url)
 
   const sectionLabel = {
-    fontSize: 11, fontWeight: 600, color: tokens.muted,
+    fontSize: 12, fontWeight: 600, color: tokens.muted,
     textTransform: 'uppercase', letterSpacing: '0.08em',
     textAlign: 'center', marginBottom: 6,
   }
@@ -67,7 +67,7 @@ export function AboutModal ({ tokens, sync, onReplayTour, onClose }) {
       }}>
         <div style={{ position: 'relative', marginBottom: 14 }}>
           <div style={{ fontSize: 14, fontWeight: 600, textAlign: 'center' }}>About</div>
-          <button onClick={onClose} style={{
+          <button aria-label="Close" onClick={onClose} style={{
             ...btn, padding: '4px 10px', fontSize: 14,
             background: 'transparent', border: 'none',
             position: 'absolute', top: 0, right: 0,
@@ -160,7 +160,7 @@ export function AboutModal ({ tokens, sync, onReplayTour, onClose }) {
           </div>
         </div>
 
-        <div style={{ textAlign: 'center', fontSize: 11, color: tokens.muted, marginTop: 14 }}>
+        <div style={{ textAlign: 'center', fontSize: 12, color: tokens.muted, marginTop: 14 }}>
           v{APP_VERSION} · <button onClick={() => setNotesOpen(true)}
             style={{ background: 'none', border: 'none', padding: '6px 4px', font: 'inherit', color: tokens.accent, cursor: 'pointer' }}>What's new</button>
         </div>

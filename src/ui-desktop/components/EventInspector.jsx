@@ -87,12 +87,12 @@ export function EventInspector ({ tokens, ev, anchor, groupsById, myId, use24h, 
             : ev.date + ' · ' + formatTime(ev.start, use24h) + (ev.end ? '–' + formatTime(ev.end, use24h) : '')}
       </div>
       {groupNames.length > 0 && (
-        <div style={{ fontSize: 11, color: tokens.muted, marginBottom: 5 }}>
+        <div style={{ fontSize: 12, color: tokens.muted, marginBottom: 5 }}>
           {groupNames.join(', ')}
         </div>
       )}
       {addedBy && (
-        <div style={{ fontSize: 11, color: tokens.muted, marginBottom: 5 }}>
+        <div style={{ fontSize: 12, color: tokens.muted, marginBottom: 5 }}>
           Added by {addedBy}
         </div>
       )}

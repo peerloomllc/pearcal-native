@@ -26,7 +26,7 @@ export function GroupList ({ tokens, groups, isVisible, toggle, onContextMenu, o
   const headerBtn = {
     background: 'transparent', border: 'none',
     fontSize: 13, cursor: 'pointer', color: tokens.muted,
-    padding: '2px 6px', borderRadius: 4, fontFamily: tokens.font,
+    padding: 0, minWidth: 28, minHeight: 28, margin: '-5px 0', borderRadius: 4, fontFamily: tokens.font,
     lineHeight: 1,
   }
   return (
@@ -37,7 +37,7 @@ export function GroupList ({ tokens, groups, isVisible, toggle, onContextMenu, o
         <button onClick={onToggleCollapsed} disabled={!onToggleCollapsed}
           title={collapsed ? 'Show groups' : 'Fold groups away'}
           style={{
-            flex: 1, fontSize: 11, fontWeight: 600, color: tokens.muted,
+            flex: 1, fontSize: 12, fontWeight: 600, color: tokens.muted,
             textTransform: 'uppercase', letterSpacing: '0.08em',
             background: 'transparent', border: 'none', padding: 0, textAlign: 'left',
             cursor: onToggleCollapsed ? 'pointer' : 'default', fontFamily: tokens.font,
@@ -62,7 +62,7 @@ export function GroupList ({ tokens, groups, isVisible, toggle, onContextMenu, o
         const hasIcon = typeof g.icon === 'string' && g.icon.startsWith('data:')
         return (
           <button key={g.id}
-            onClick={() => toggle(g.id)}
+            onClick={() => toggle(g.id)} aria-pressed={visible}
             onContextMenu={(e) => {
               if (!onContextMenu) return
               e.preventDefault()
@@ -70,7 +70,7 @@ export function GroupList ({ tokens, groups, isVisible, toggle, onContextMenu, o
             }}
             style={{
               display: 'flex', alignItems: 'center', gap: 9,
-              padding: '5px 4px', width: '100%',
+              padding: '5px 4px', minHeight: 28, width: '100%',
               background: 'transparent', border: 'none', borderRadius: 4,
               color: visible ? tokens.text : tokens.muted, fontFamily: tokens.font,
               fontSize: 13, fontWeight: 400,

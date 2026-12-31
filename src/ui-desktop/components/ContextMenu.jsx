@@ -47,7 +47,7 @@ export function ContextMenu ({ tokens, x, y, items, onClose }) {
           disabled={it.disabled}
           style={{
             display: 'block', width: '100%', textAlign: 'left',
-            padding: '6px 10px', fontSize: 12, fontWeight: 400,
+            padding: '7px 10px', fontSize: 12, fontWeight: 400,
             background: 'transparent', border: 'none',
             color: it.danger ? tokens.error : tokens.text,
             cursor: it.disabled ? 'default' : 'pointer',

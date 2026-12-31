@@ -16,6 +16,7 @@ export {
   leftStripeStyle,
   dotBackground,
   inkOn,
+  COLOR_NAMES,
   nameBarStyle,
 } from './lib/colors.js'
 export {
