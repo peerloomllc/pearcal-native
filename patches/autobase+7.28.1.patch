@@ -99,7 +99,31 @@ index e400684..a39b5d0 100644
      if (!checkpoint || i >= checkpoint.user.length || !checkpoint.user[i].checkpoint) return null
  
      const { signature, length } = checkpoint.user[i].checkpoint
-@@ -943,6 +947,7 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -329,17 +333,20 @@ module.exports = class ApplyState extends ReadyResource {
+ 
+   async shouldMigrate() {
+     if (!this.fastForwarding && !this.indexersUpdated) return false
+-    if (this.system.indexers.length === 0) return false // genesis
++    // PearCal patch: the confirmed devices, as the move itself uses. With newer,
++    // unconfirmed ones a finished move was repeated (holepunchto/autobase#395)
++    const { indexers } = await this.system.getIndexedInfo(this.indexedLength)
++    if (indexers.length === 0) return false // genesis
+ 
+     // sanity, prefer migration
+     if (!this.system.core.manifest || !this.system.core.manifest.signers) return true
+ 
+     // easy mode
+-    if (this.system.indexers.length !== this.system.core.manifest.signers.length) {
++    if (indexers.length !== this.system.core.manifest.signers.length) {
+       return true
+     }
+ 
+-    const manifests = await this.store.getIndexerManifests(this.system.indexers)
++    const manifests = await this.store.getIndexerManifests(indexers)
+ 
+     for (let i = 0; i < this.system.core.manifest.signers.length; i++) {
+       const { publicKey } = this.system.core.manifest.signers[i]
+@@ -943,6 +950,7 @@ module.exports = class ApplyState extends ReadyResource {
        const indexedLength = v ? v.length : 0
  
        if (!indexedLength) continue
@@ -107,7 +131,7 @@ index e400684..a39b5d0 100644
  
        const viewIndex = view.mappedIndex
        promises[viewIndex] = this._signViewCore(view.ref.atomicBatch, indexedLength)
-@@ -967,28 +972,30 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -967,28 +975,30 @@ module.exports = class ApplyState extends ReadyResource {
      await this.close()
    }
  
@@ -148,7 +172,7 @@ index e400684..a39b5d0 100644
      if (this.pendingViews) {
        const views = this.pendingViews
        this.pendingViews = null
-@@ -1144,7 +1151,10 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -1144,7 +1154,10 @@ module.exports = class ApplyState extends ReadyResource {
    _startTrace(node) {
      this.systemRef.tracer.start()
      this.encryptionView.ref.tracer.start()
@@ -160,7 +184,7 @@ index e400684..a39b5d0 100644
    }
  
    _endTrace(node) {
-@@ -1155,7 +1165,9 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -1155,7 +1168,9 @@ module.exports = class ApplyState extends ReadyResource {
      }
  
      for (let i = 0; i < this.views.length; i++) {
@@ -171,7 +195,7 @@ index e400684..a39b5d0 100644
        if (blocks.length) trace.user.push({ view: i, blocks })
      }
  
-@@ -1233,6 +1245,7 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -1233,6 +1248,7 @@ module.exports = class ApplyState extends ReadyResource {
        if (!blocks) continue
  
        const view = this.views[k]
@@ -179,7 +203,7 @@ index e400684..a39b5d0 100644
        view.core.download({ blocks })
      }
  
-@@ -1370,7 +1383,7 @@ module.exports = class ApplyState extends ReadyResource {
+@@ -1370,7 +1386,7 @@ module.exports = class ApplyState extends ReadyResource {
        await this.base._handlers.update(this.view, this.changes)
      }
  

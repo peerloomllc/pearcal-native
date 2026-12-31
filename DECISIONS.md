@@ -2,6 +2,13 @@
 
 Per-app decision log for PearCal. Append-only, newest on top. See `/home/tim/peerloomllc/CONSTITUTION.md` §4 for the entry format.
 
+## 2026-12-31 - Autobase patch: the check for a move uses the confirmed devices
+Tier: T2. Reported as holepunchto/autobase#395.
+Context: After a confirmed change of devices Autobase moves its views, and at the next start `shouldMigrate()` asks whether that move is done. It compared with the newest devices, also unconfirmed ones, while the move itself uses the confirmed ones. If they differed, a finished move was repeated and the device no longer updated. With real engines: a linked device that was off while two more were linked, closed right after the move.
+Choice: `shouldMigrate()` reads the confirmed devices, in `patches/autobase+7.28.1.patch`. The same as in `@peerloom/core` (`src/autobase-save-order.js`).
+Alternatives considered: Waiting for an Autobase release - rejected, 7.28.2 has the same fault.
+Consequences: No change to stored or sent data. Drop this part once an Autobase release has a fix; `test/moveCheckRestart.test.js` shows whether it does.
+
 ## 2026-12-30 - A calendar reads what was saved before it was open
 Tier: T2.
 Context: All calendars share one store, so a connection made for one calendar also brings news about writers of a calendar that is still being opened. Autobase only notices what comes in while it watches. Such an event stayed unread, also after a restart, until that writer wrote again (#306).
