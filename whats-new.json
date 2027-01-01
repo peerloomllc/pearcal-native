@@ -1,5 +1,42 @@
 [
   {
+    "version": "1.0.68",
+    "sections": [
+      {
+        "title": "New features",
+        "items": [
+          "Repeat an event on several days of the week, such as every Monday and Thursday.",
+          "Deleting a repeating event, or dragging it to a new time, asks which ones you mean: only this one, this and all later ones, or all of them.",
+          "Linking a device asks on your other device first, and both show the same number, so you know it's the right one."
+        ]
+      },
+      {
+        "title": "Improvements",
+        "items": [
+          "Your linked devices now keep your calendars in an encrypted store. This starts by itself once PearCal is updated on all of them, so please update every device you use.",
+          "Reminders follow when someone else moves, changes or deletes an event.",
+          "Next year's holidays are added by themselves for the countries you turned on.",
+          "Text is easier to read in every color, buttons are larger, and PearCal follows your phone's text size. You can also zoom with two fingers.",
+          "Your calendars are no longer copied into iCloud or Google backups. You get them back from your other devices or your recovery phrase.",
+          "PearCal opens faster with a lot of events.",
+          "The desktop app asks before it deletes an event, remembers its window and opens meeting links in your browser. It also checks that an update really comes from PeerLoom. On a Mac it now needs macOS 13 or newer.",
+          "About lists the open source packages PearCal is built with."
+        ]
+      },
+      {
+        "title": "Bug fixes",
+        "items": [
+          "Devices no longer stop syncing after they were closed at a bad moment. A device that is already stuck works again after this update.",
+          "Devices on the same Wi-Fi connect without a long wait.",
+          "A shared calendar no longer disappears from a device you just linked.",
+          "Events that arrived while PearCal was starting are shown right away.",
+          "No more empty screen after PearCal was in the background for a while.",
+          "Create and Close stay in reach while the keyboard is open."
+        ]
+      }
+    ]
+  },
+  {
     "version": "1.0.67",
     "sections": [
       {
@@ -214,35 +251,6 @@
         "title": "New features",
         "items": [
           "Choose a default group in Settings. New events you create on that device start in that group, so they're shared even if you forget to pick one. You can still change the group on any event."
-        ]
-      }
-    ]
-  },
-  {
-    "version": "1.0.58",
-    "sections": [
-      {
-        "title": "New features",
-        "items": [
-          "Calendars you create or join on one device now show up on your other linked devices through your PeerLoom Seeder, even when your devices are never online at the same time.",
-          "Joining a shared calendar now also uses your seeder for it, so it stays in sync while you're away."
-        ]
-      },
-      {
-        "title": "Improvements",
-        "items": [
-          "Joining a shared calendar is much faster. If the other person's device isn't found straight away, PearCal keeps looking instead of waiting up to 10 minutes.",
-          "Connections are more reliable on tricky networks. If a direct connection fails for any reason, PearCal switches to the relay.",
-          "Opening an invite or link while PearCal is already open now goes straight to the right screen without reloading the app.",
-          "Leaving a calendar now disconnects from it straight away."
-        ]
-      },
-      {
-        "title": "Bug fixes",
-        "items": [
-          "A broken or incomplete invite link now says it doesn't work, instead of opening an empty \"Join a group\" screen.",
-          "Device-linking and invite links opened on Android while PearCal is running now work. Unknown links no longer show a blank screen.",
-          "When you leave an encrypted calendar, the other members are now told even if the app restarts before they come online."
         ]
       }
     ]
