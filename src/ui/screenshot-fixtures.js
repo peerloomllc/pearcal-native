@@ -87,7 +87,7 @@ const EVENTS = [
     groups: ['g-bitcoin'],
     location: 'The Blockchain Pub, 2121 Mission St',
     meetingLink: 'https://meet.jit.si/bitcoin-meetup-sf',
-    desc: 'Monthly SF Bitcoin meetup. Topic this month: Covenants and OP_CTV. Pizza + beer sponsored by BitGo.',
+    desc: 'Monthly SF Bitcoin meetup. Topic this month: Covenants and OP_CTV. Pizza and drinks after.',
     rsvpEnabled: true,
   }),
   ev('e-moms-bday',     '2027-01-07', "Mom's Birthday",       { allDay: true, groups: ['g-family'] }),
@@ -133,6 +133,9 @@ const PROFILE = {
   holidayCountries: ['us'],
   defaultReminder: 15,
   onboardingComplete: true,
+  encryptionNoticeSeen: true,
+  recoveryPhraseIntroSeen: true,
+  dragTipSeen: true,
   dark: PREFERS_DARK,
 }
 
@@ -207,6 +210,8 @@ function makeDb () {
     getBlindPeerKey:       () => resolve(null),
     setBlindPeerKey:       () => resolve(true),
     removeBlindPeerKey:    () => resolve(true),
+    getPairingStatus:      () => resolve(null),
+    buildInvite:           (id) => resolve('https://peerloomllc.com/join?group=' + id),
   }
 }
 
