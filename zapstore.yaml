@@ -3,15 +3,28 @@ repository: https://github.com/peerloomllc/pearcal-native
 name: PearCal
 summary: Peer-to-peer calendar — share events with people, not platforms
 description: |
-  PearCal is a private, peer-to-peer calendar app. Share events directly with
-  people you trust, with no server, no account, and no third party in the middle.
+  PearCal is a calendar you share with your family, your friends or your team.
+  There is no account and no company that can read your events. They are kept on
+  your devices and on the devices of the people in your groups.
+
+  Your devices connect straight to each other, encrypted end to end. When a
+  network does not allow that, a PeerLoom relay can pass on the encrypted data.
+  It cannot read it and keeps nothing, and you can turn it off.
 
   Features:
-  - Create and manage personal calendar events
-  - Share events with peer groups over a direct P2P connection
-  - Import public holidays for US, Canada, and UK
-  - Invite members via QR code or share link
-  - Fully offline-capable — your data stays on your device
+  - Groups with their own color and picture, invite people by link or QR code
+  - Say whether you are going, and see who else is
+  - Month, week and day views
+  - Reminders, places and meeting links
+  - Events that repeat daily, monthly, yearly, or on the weekdays you pick every
+    week or every two weeks
+  - Public holidays for the US, Canada and the UK
+  - Import and export (.ics)
+  - Link your phone and your Mac, Windows or Linux computer
+  - Works offline, syncs when your devices are online together
+  - Optional: a PeerLoom Seeder on a computer that stays on keeps a group in
+    sync. It holds an encrypted copy that it cannot read
+  - Free and open source, no ads, no tracking
 
 tags:
   - calendar
