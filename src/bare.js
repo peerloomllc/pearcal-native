@@ -4813,9 +4813,10 @@ async function leaveGroup (groupId, { leftElsewhere = false } = {}) {
 // be told from a row still to be sent (TODO #220). Consolidation writes the same
 // marker up to a minute later. Not on the first device: there, a missing marker
 // makes it back the row up into its own core.
-async function markPublished (type, key, value) {
+async function markPublished (type, key, value, fromKey) {
   const base = personalBase
   if (!base?.local || b4a.equals(base.local.key, base.key)) return
+  if (fromKey && b4a.equals(fromKey, base.local.key)) return
   const marker = type === 'reminders' ? { token: JSON.stringify(value) } : { updatedAt: value?.updatedAt ?? 0 }
   await db.put(publishedKey(type, key), marker).catch(() => {})
 }
@@ -4868,7 +4869,7 @@ function makePersonalApply ({ viewOnly = false } = {}) {
 
       if (val.op === 'put' && val.type === 'event' && val.key && val.value) {
         await mirrorToLocal('event', val.key, val.value, null)
-        await markPublished('event', val.key, val.value)
+        await markPublished('event', val.key, val.value, node.from?.key)
         continue
       }
       if (val.op === 'del' && val.type === 'event' && val.key) {
@@ -4905,7 +4906,7 @@ function makePersonalApply ({ viewOnly = false } = {}) {
 
       if (val.op === 'put' && val.type === 'reminders' && val.key) {
         await db.put(val.key, val.value).catch(() => {})
-        await markPublished('reminders', val.key, val.value)
+        await markPublished('reminders', val.key, val.value, node.from?.key)
         scheduleReminderRefresh()
         continue
       }
@@ -4917,7 +4918,7 @@ function makePersonalApply ({ viewOnly = false } = {}) {
 
       if (val.op === 'put' && val.type === 'note' && val.key) {
         await db.put(val.key, val.value).catch(() => {})
-        await markPublished('note', val.key, val.value)
+        await markPublished('note', val.key, val.value, node.from?.key)
         continue
       }
 
